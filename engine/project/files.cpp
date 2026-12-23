@@ -44,8 +44,7 @@ static Result<Id> identify(const Json& given, Id::Kind kind, const std::string& 
 
 // One component's fields, each known and checked. Defaults are still in, and a bad value is left out. path is what a fault
 // calls the component.
-static Json fields(const Schema& schema, const std::string& name, const Json& given, const std::string& path,
-                   std::vector<Error>& faults) {
+static Json fields(const Schema& schema, const std::string& name, const Json& given, const std::string& path, std::vector<Error>& faults) {
     Json values = Json::Map();
     auto component = schema.find(name);
     if (!component) {
@@ -127,7 +126,8 @@ static Reading assemble(const Json& file, const Schema& schema) {
     record.prefab = identified("prefab", Id::Kind::prefab);
     if (file.has("overrides")) {
         if (!file.has("prefab"))
-            faults.push_back({"invalid", "overrides", "Only an instance of a prefab has overrides. Add prefab, or take overrides out.", "", ""});
+            faults.push_back(
+                {"invalid", "overrides", "Only an instance of a prefab has overrides. Add prefab, or take overrides out.", "", ""});
         record.overrides = overriding(schema, file["overrides"], faults);
     }
 

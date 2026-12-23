@@ -11,6 +11,9 @@
 
 namespace orrery {
 
+class Project;
+class Schema;
+
 // The steps that bring a file written by an older Orrery up to date. kind is "object", "scene", "prefab" or "settings".
 class Migrations {
 public:
@@ -24,5 +27,9 @@ private:
     // By kind, then by the version each step starts from. 64 bits, as a file's v can be anything an integer holds.
     std::map<std::string, std::map<int64_t, std::function<void(Json&)>>, std::less<>> steps;
 };
+
+// Rewrites every file that is behind, where it is, and gives how many. All of them are read first, and if one can't be read
+// or lifted that's the error and nothing is written. A write that fails leaves the files before it rewritten.
+Result<int> migrate(Project& project, const Schema& schema, const Migrations& migrations);
 
 } // namespace orrery

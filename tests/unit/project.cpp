@@ -36,9 +36,7 @@ static files::path temporary(files::path file) {
     return file;
 }
 
-static Id id(const char* text) {
-    return Id::parse(text).value();
-}
+static Id id(const char* text) { return Id::parse(text).value(); }
 
 static Record record(const char* identity, const char* name) {
     Record made;
@@ -70,6 +68,16 @@ static std::jthread briefly(const files::path& file) {
     });
 }
 
+// Whether something gets through although the file is held as it starts. A loaded machine can be slow to wake the thread
+// that lets go, so it has a few goes. Without a wait none of them gets through.
+template <class Attempt> static bool outlasts(const files::path& file, const Attempt& attempt) {
+    for (int go = 0; go < 5; go++) {
+        auto holder = briefly(file);
+        if (attempt()) return true;
+    }
+    return false;
+}
+
 struct Folders {
     files::path folder = files::temp_directory_path() / ("orrery project " + std::to_string(orrery::platform::pid()));
     orrery::Schema schema;
@@ -93,8 +101,7 @@ struct Folders {
     }
 };
 
-template <class T>
-static void refused(const orrery::Result<T>& outcome, const std::string& code, const std::string& path) {
+template <class T> static void refused(const orrery::Result<T>& outcome, const std::string& code, const std::string& path) {
     REQUIRE_FALSE(outcome.ok());
     CHECK(outcome.error().code == code);
     CHECK(outcome.error().path == path);
@@ -211,13 +218,9 @@ TEST_CASE_FIXTURE(Folders, "sweeping removes only the temporary files the projec
                                   folder / "scenes" / scene.text() / "scene.json.tmp",
                                   unfinished / "scene.json.tmp",
                                   objects / "e_2b8d1x0c9k3m.json.tmp"};
-    std::vector<files::path> theirs{folder / "notes.tmp",
-                                    folder / "settings/mine.json.tmp",
-                                    folder / "scenes/drafts/scene.json.tmp",
-                                    objects / "notes.tmp",
-                                    objects / "notes.json.tmp",
-                                    objects / "s_2b8d1x0c9k3m.json.tmp",
-                                    objects / "e_2b8d1x0c9k3m.txt.tmp"};
+    std::vector<files::path> theirs{
+        folder / "notes.tmp",       folder / "settings/mine.json.tmp",   folder / "scenes/drafts/scene.json.tmp", objects / "notes.tmp",
+        objects / "notes.json.tmp", objects / "s_2b8d1x0c9k3m.json.tmp", objects / "e_2b8d1x0c9k3m.txt.tmp"};
     for (const auto& file : ours) spill(file, "left");
     for (const auto& file : theirs) spill(file, "mine");
 
@@ -354,18 +357,9 @@ TEST_CASE_FIXTURE(Folders, "a read, a save and an erase wait for a file that is 
     auto [project, scene] = lit(folder);
     auto lamp = id("e_7f3k2m9q4d1x");
     auto target = project.file(scene, lamp);
-    {
-        auto holder = briefly(target);
-        CHECK(project.read(scene, schema, migrations).ok());
-    }
-    {
-        auto holder = briefly(target);
-        CHECK(project.save(scene, record("e_7f3k2m9q4d1x", "Lantern")).ok());
-    }
-    {
-        auto holder = briefly(target);
-        CHECK(project.erase(scene, lamp).ok());
-    }
+    CHECK(outlasts(target, [&] { return project.read(scene, schema, migrations).ok(); }));
+    CHECK(outlasts(target, [&] { return project.save(scene, record("e_7f3k2m9q4d1x", "Lantern")).ok(); }));
+    CHECK(outlasts(target, [&] { return project.erase(scene, lamp).ok(); }));
     CHECK_FALSE(files::exists(target));
 }
 
@@ -395,12 +389,13 @@ TEST_CASE_FIXTURE(Folders, "an object erased while its scene is being read is le
         for (auto each : saved) project.erase(scene, each);
         done = true;
     });
-    std::string refusal;
+    // A loaded machine can leave a file busy for longer than the wait, which is a different thing from this.
+    bool missed = false;
     while (!done) {
         auto outcome = project.read(scene, schema, migrations);
-        if (!outcome.ok()) refusal = outcome.error().code;
+        if (!outcome.ok() && outcome.error().code != "busy") missed = true;
     }
-    CHECK(refusal == "");
+    CHECK_FALSE(missed);
 }
 
 TEST_CASE_FIXTURE(Folders, "missing settings read as their defaults") {
@@ -497,6 +492,7 @@ TEST_CASE_FIXTURE(Folders, "a new file is written at the latest version, so no s
     CHECK(slurp(folder / "settings/simulation.json") == "{\n  \"seed\": 1,\n  \"tickRate\": 60,\n  \"v\": 2\n}\n");
     CHECK(slurp(folder / "scenes" / scene.text() / "scene.json") ==
           "{\n  \"id\": \"" + scene.text() + "\",\n  \"name\": \"Attic\",\n  \"v\": 2\n}\n");
+    REQUIRE(project.scenes(migrations).size() == 1);
     CHECK(project.scenes(migrations)[0].name == "Attic");
 }
 

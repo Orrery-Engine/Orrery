@@ -15,8 +15,11 @@
 
 namespace orrery {
 
+// In levels, counting an object at the top as one. flecs is built for 128, and somewhere past 3000 it overflows the stack.
+inline constexpr int depthLimit = 100;
+
 // One scene's objects, stored in flecs. The schema has to outlive the world, and components can still be added to it.
-// create and reparent refuse with range whatever would put an object more than 100 levels deep.
+// create and reparent refuse with range whatever would put an object more than depthLimit levels deep.
 // name, rename, parent, components, children and destroy throw for an ID that isn't here. Ask has() first.
 class World {
 public:

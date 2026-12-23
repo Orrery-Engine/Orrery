@@ -42,10 +42,38 @@ public:
     // can open a project while the hub is saving, and would delete the file the hub was about to swap in.
     void sweep();
 
+    // What validate and migrate go through every file with. Paths are from the root.
+
+    // One of the files that isn't an object's, with the kind its migrations go under.
+    struct Document {
+        std::filesystem::path file;
+        std::string kind;
+        Id scene; // the folder's, for a scene.json
+    };
+    struct Contents {
+        // project.json, the settings, then a scene.json for every folder named by a scene ID, whether it's there or not.
+        std::vector<Document> documents;
+        // Folders that couldn't be listed, and ones with a scene.json that aren't named by a scene ID. Each path is the folder.
+        std::vector<Error> faults;
+    };
+    Contents contents() const;
+    // The object files of a scene, by name. None when there's no folder for them, as Git drops empty ones.
+    Result<std::vector<std::filesystem::path>> objects(Id scene) const;
+    static std::filesystem::path sceneFile(Id scene);                  // from the root
+    Result<std::string> text(const std::filesystem::path& file) const; // notFound when it isn't there
+    // Writes over a file the way save does.
+    Result<Ok> rewrite(const std::filesystem::path& file, const std::string& text);
+    // What a topic's settings are when the file says nothing. Empty for a topic the engine doesn't know.
+    static Json defaults(std::string_view topic, const Migrations& migrations);
+
 private:
     explicit Project(std::filesystem::path root) : base(std::move(root)) {}
 
     std::filesystem::path base;
 };
+
+// A fault in one of a project's files as an Error about the project has it: the file, from the root, in path, and where in
+// the file it went wrong at the front of detail.
+Error within(Error fault, const std::filesystem::path& file);
 
 } // namespace orrery

@@ -12,9 +12,6 @@
 
 namespace orrery {
 
-// In levels, counting an object at the top as one. flecs is built for 128, and somewhere past 3000 it overflows the stack.
-constexpr int depthLimit = 100;
-
 // flecs calls these to make, move and unmake components. Each is handed a run of them, and the hooks' ctx says which component.
 static const Component& described(const ecs_type_info_t* info) { return *static_cast<const Component*>(info->hooks.ctx); }
 
