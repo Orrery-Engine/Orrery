@@ -13,7 +13,7 @@ Orrery's promise that makers can merge their work rests on one property of our f
 
 Somebody runs `orrery validate` to see what a merge did to their project. If validating changed files as well, they couldn't tell the merge's changes from ours. That's why opening a project, loading a scene and validating a file all leave the disk as they found it, even when a file is in an old format.
 
-A file can hold anything. Its parent may have been deleted in a merge. A number may not be finite. The name may be in any script, and the line endings may be whatever somebody's editor saved. We catch all of that in `readObject` and `validate`, with the file and the line in the error, and the rest of the engine trusts what those two let through.
+A file can hold anything. Its parent may have been deleted in a merge. A number may not be finite. The name may be in any script, and the line endings may be whatever somebody's editor saved. We catch all of that in `readObject` and `validate`, and the rest of the engine trusts what those two let through. An error names the file. It gives the line when the text doesn't parse, and the path, such as `light.mass`, when a value is wrong.
 
 A hub builds a world in one order when it loads a scene, and a runner builds it in another. A replay only works if both end up identical, so nothing here depends on the order things happened to be made in. Two worlds holding the same objects have the same hash and list their objects in the same order.
 
