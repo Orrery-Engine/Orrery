@@ -28,3 +28,5 @@ The storage library, flecs, is on trial during stage 0. If it can't pass the wor
 ## Lessons
 
 Turn a path into text with `platform::spell`. In Task 7 a folder whose name wasn't valid Unicode made listing scenes throw, because `path::string()` and `u8string()` both throw on a name they can't spell, and Windows allows such names.
+
+When a rule is taken out and its test still passes, delete `build/dev/tests.exe` and run it again before you blame the test. In Task 8 the test program kept old engine code through several relinks. Incremental linking has been off since, and we never proved it was the cause.
