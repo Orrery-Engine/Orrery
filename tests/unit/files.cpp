@@ -353,15 +353,33 @@ static std::vector<Id> ids(const std::vector<Record>& records) {
     return every;
 }
 
-TEST_CASE("parents come first and what can't be placed comes last, however the records arrive") {
+TEST_CASE("parents come first and loops come last, however the records arrive") {
     auto id = [](uint64_t number) { return Id{number}; };
-    // 9 holds 5 and 3, 5 holds 1, 2's parent is missing, 6 and 7 are each other's, and 4 hangs from that loop.
-    std::vector<Record> records{bare(id(1), id(5)), bare(id(2), id(8)), bare(id(3), id(9)), bare(id(4), id(6)),
-                                bare(id(5), id(9)), bare(id(6), id(7)), bare(id(7), id(6)), bare(id(9))};
-    std::vector<Id> expected{id(9), id(3), id(5), id(1), id(2), id(4), id(6), id(7)};
+    // 9 holds 5 and 3, and 5 holds 1. The parent of 2 and of 12 is not here, and 12 holds 11. 6 and 7 are each other's, and 4
+    // hangs from that loop.
+    std::vector<Record> records{bare(id(1), id(5)), bare(id(2), id(8)), bare(id(3), id(9)), bare(id(4), id(6)),   bare(id(5), id(9)),
+                                bare(id(6), id(7)), bare(id(7), id(6)), bare(id(9)),        bare(id(11), id(12)), bare(id(12), id(8))};
+    std::vector<Id> expected{id(9), id(3), id(5), id(1), id(2), id(12), id(11), id(4), id(6), id(7)};
     CHECK(ids(orrery::ordered(records)) == expected);
     std::ranges::reverse(records);
     CHECK(ids(orrery::ordered(records)) == expected);
+}
+
+TEST_CASE_FIXTURE(Files, "a subtree taken out of a world can be put back under its old parent") {
+    orrery::World world(schema);
+    // Each child has a lower ID than its parent, so ID order alone would put the child first.
+    Id room{9}, shelf{3}, box{2}, coin{1};
+    REQUIRE(world.create(room, "Room").ok());
+    REQUIRE(world.create(shelf, "Shelf", room).ok());
+    REQUIRE(world.create(box, "Box", shelf).ok());
+    REQUIRE(world.create(coin, "Coin", box).ok());
+    auto before = orrery::hash(world);
+
+    std::vector<Record> taken;
+    for (auto id : {coin, box, shelf}) taken.push_back(orrery::take(world, id).value());
+    world.destroy(shelf);
+    for (const auto& record : orrery::ordered(taken)) REQUIRE(orrery::put(world, record).ok());
+    CHECK(orrery::hash(world) == before);
 }
 
 TEST_CASE("two records with one ID are both kept, in the same order either way round") {

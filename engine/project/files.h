@@ -34,7 +34,8 @@ std::string writeObject(const Record& record);
 Result<Record> take(const World& world, Id id);
 // The record's parent has to be in the world already. A refusal leaves the world as it was. prefab and overrides are not kept.
 Result<Ok> put(World& world, const Record& record);
-// Parents before children, for putting one at a time. What has no place (its parent isn't here, or parents loop) comes last.
+// Parents before children, for putting one at a time. The ones at the top come first with everything under them, then the ones
+// whose parent is not among the records (put may find it in the world) with everything under them. Loops come last.
 std::vector<Record> ordered(std::vector<Record> records);
 
 } // namespace orrery

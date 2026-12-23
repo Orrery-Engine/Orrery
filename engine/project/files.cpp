@@ -208,15 +208,24 @@ std::vector<Record> ordered(std::vector<Record> records) {
 
     // A list still to visit rather than recursion, as a file can hold a chain of any depth.
     std::vector<size_t> placed;
+    size_t visited = 0;
     auto place = [&](Id parent) {
         auto [first, last] = waiting.equal_range(parent);
         for (auto each = first; each != last; ++each) placed.push_back(each->second);
         waiting.erase(first, last);
     };
+    auto follow = [&] {
+        for (; visited < placed.size(); visited++) place(records[placed[visited]].id);
+    };
     place(Id{});
-    for (size_t each = 0; each < placed.size(); each++) place(records[placed[each]].id);
+    follow();
 
-    // Whatever no top object leads to, in ID order.
+    // Then what's under a parent that isn't among these, such as a deleted subtree going back under an object still in the world.
+    for (const auto& record : records)
+        if (!std::ranges::binary_search(records, record.parent, {}, &Record::id)) place(record.parent);
+    follow();
+
+    // What's left is in a loop or hangs from one.
     auto reached = placed.size();
     for (const auto& [parent, each] : waiting) placed.push_back(each);
     std::sort(placed.begin() + reached, placed.end());

@@ -309,6 +309,8 @@ TEST_CASE_FIXTURE(Fixture, "a hundred levels can be created and the next is refu
     CHECK(refused.error().code == "range");
     CHECK(refused.error().path == "parent");
     CHECK(refused.error().got == links.back().text());
+    CHECK(refused.error().detail == "Objects can only sit 100 levels deep. Put it higher up.");
+    CHECK(refused.error().want == "at most 100 levels");
     CHECK(world.count() == 100);
 }
 

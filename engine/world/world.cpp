@@ -105,7 +105,8 @@ static Error notHeld(Id id, std::string path) {
 }
 
 static Error tooDeep(Id parent) {
-    return {"range", "parent", "Objects can only sit 100 levels deep. Put it higher up.", "at most 100 levels", parent.text()};
+    auto limit = std::to_string(depthLimit) + " levels";
+    return {"range", "parent", "Objects can only sit " + limit + " deep. Put it higher up.", "at most " + limit, parent.text()};
 }
 
 // The level an object is at: 1 at the top, and 0 for the empty ID.
