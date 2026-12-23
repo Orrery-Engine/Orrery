@@ -11,7 +11,7 @@ This page is for a builder: somebody a department head has asked to build one jo
 
 Read the brief to the end. It gives you the files, the names and signatures to use, the values that are fixed, and the tests that prove the job. Use its names and values as written, since other jobs are built against them.
 
-Then say in a sentence what somebody will be able to do when you've finished. If you can't, or if two parts of the brief disagree, ask your head now. That question takes a minute and can save an afternoon.
+Then write one sentence about what somebody will be able to do when you've finished, like "a maker can ask for a new object and gets back an ID that never changes". If the sentence won't come, or two parts of the brief disagree, ask your head now. That question takes a minute and can save an afternoon.
 
 Open the files you'll touch and the one most like what you're about to write, so yours fits in beside it.
 
@@ -21,7 +21,7 @@ Write the test first and watch it fail. A test you've only ever seen pass might 
 
 Then write the least code that makes it pass, and stop at what the brief asked for. If you can see a simpler way to give the same result, or you think something is missing, tell your head and let them decide.
 
-Look up a library call before you use it. What we remember of a library can be from an older version, and a wrong guess costs a build to find.
+Look up a library call before you use it, with Context7 if you have it. What we remember of a library can be from an older version, and a wrong guess costs a build to find.
 
 Stay in the files you were given. Somebody else may be working in the others, and a change there that nobody was told about is how two jobs break each other.
 
@@ -41,7 +41,7 @@ A build uses the whole machine, so gather your changes and build once where you 
 
 ## Committing
 
-`how-we-write` says how a commit message reads. Commit the files you changed by name, and end the message with the attribution line your head gave you.
+`how-we-write` says how a commit message reads. Commit the files you changed by name, since other people's work may be sitting in the same folder, and end the message with the attribution line your own session asks for. Nothing gets pushed.
 
 ## Before you hand over
 

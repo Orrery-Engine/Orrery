@@ -9,9 +9,9 @@ Runtime builds what runs the game: the simulation in `engine/sim` and the `orrer
 
 ## The same run has to give the same result
 
-With the same build, the same seed and the same inputs, a runner is meant to end on the same hash every time. Everything an agent does to prove its work depends on that. A check that passes on one run and fails on the next teaches an agent to ignore checks.
+With the same build, the same seed and the same inputs, a runner is meant to end on the same hash every time. Everything an agent does to prove its work depends on that. An agent that sees a check pass on one run and fail on the next stops trusting checks.
 
-Zombies2 shows the cost of not having it. One of its play scripts "needs a good frame rate", and it waits until Blender has stopped using the machine. Our simulation will step in fixed ticks that have nothing to do with how fast the machine is. A check then gives the same answer on a loaded laptop, and a headless runner can go as fast as the processor allows.
+Zombies2 shows the cost of not having it. One of its play scripts "needs a good frame rate", and it waits until Blender has stopped using the machine. Our simulation will step in fixed ticks that have nothing to do with how fast the machine is. A check then gives the same answer on a loaded laptop, and a headless runner can go faster than real time.
 
 A few habits keep the promise. Time inside the simulation is the tick count, and nothing reads the wall clock. Randomness comes from `sim.random()` and nowhere else. Systems run in the order they were added. Anything that walks a collection walks it in ID order, since a hash table can hand things back in a different order on two runs.
 

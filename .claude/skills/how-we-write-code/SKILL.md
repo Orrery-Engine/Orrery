@@ -23,7 +23,7 @@ Build what the brief asks for. An extra option, or a guard against something tha
 
 Alejandro has been specific here, so this part is closer to a rule than the rest.
 
-He doesn't want snake case anywhere, and capitals with underscores least of all. `MAX_OBJECT_COUNT` looks like shouting to him, and it's the first thing that makes code look machine-written. Types are in PascalCase, like `Record` and `Hub`. Everything else is in camelCase, like `tickRate` and `fileLimit`, and that includes constants.
+He doesn't want snake case anywhere, and capitals with underscores least of all. He finds `MAX_OBJECT_COUNT` ugly to read, and he says it makes code look machine-written. Types are in PascalCase, like `Record` and `Hub`. Everything else is in camelCase, like `tickRate` and `fileLimit`, and that includes constants.
 
 He'd sooner read a short word, a dot and another short word than one long name. `record.parent`, `hub.notices`, `path.field`, `id.kind()`. When you catch yourself writing `objectParentIdentifier` or `getNoticeListForMaker`, the long name is doing the work of a struct or a namespace that doesn't exist yet. Give the thing a home and the name falls apart into short pieces, such as `notices.take(maker)`. In C++ the dot is for members, and `::` does the same job for namespaces and nested types, as in `platform::now()` and `Field::Kind`. The commands are named the same way: `object.set`, `scene.create`.
 
@@ -35,15 +35,15 @@ Once a thing has a name, use that name everywhere: in code, commands, files and 
 
 A name that comes from somewhere else keeps its own spelling. `ReadDirectoryChangesW`, `size_t` and doctest's `TEST_CASE` stay as they are, and so does `params`, which is JSON-RPC's own word for what a command carries. Respelling them would hide what they are. We don't write macros of our own.
 
-A name ending in `Manager`, `Handler`, `Helper` or `Util` usually means the thing hasn't been given a job yet. `Notices` says more than `NoticeManager` does.
+`Manager`, `Handler`, `Helper` or `Util` on the end of a name usually means the thing hasn't been given a job yet. `Notices` says more than `NoticeManager` does.
 
 ## Where things go
 
 The engine is split by topic, with a folder for each: `core`, `describe`, `world`, `project`, `command`, `hub` and `sim`. Includes point one way through that list, and `sim` uses `world` and `command`. A file in `world` never includes one from `hub`. If you find you need it to, the code you're writing belongs in a different folder.
 
-A file is about one thing, and you ought to be able to say what in a sentence. Somewhere past 300 lines, check whether a second job has moved in. If it has and you can name it, give it a file. A long file that does one job in order stays whole. Cut into pieces, it becomes several files passing the same five values between them, and that's harder to read than the long one was.
+A file is about one thing, and you ought to be able to say what in a sentence. Somewhere past 300 lines, which is our own guess at where to look, check whether a second job has moved in. If it has and you can name it, give it a file. A long file that does one job in order stays whole. Cut into pieces, it becomes several files passing the same five values between them, and that's harder to read than the long one was.
 
-We keep three kinds of code apart. Rules are plain functions and structs that need no files, no network and no clock: checking a value, applying a command, stepping the simulation. A test can run them in a moment, which is why most of the engine is meant to be rules. Edges are the parts that touch the outside, like the project folder, the HTTP server and `windows.cpp`. They're kept thin and they call the rules. Then there's data, which is anything somebody will want to tune. A limit or a tuning number is named once, at the top of the file that uses it, with a line giving its unit and why it has that value.
+We keep three kinds of code apart. Rules are plain functions and structs that need no files, no network and no clock: checking a value, applying a command, stepping the simulation. A test can run them in a moment, and most of the engine is meant to be rules for that reason. Edges are the parts that touch the outside, like the project folder, the HTTP server and `windows.cpp`. They're kept thin and they call the rules. Then there's data, which is anything somebody will want to tune. A limit or a tuning number is named once, at the top of the file that uses it, with a line giving its unit and why it has that value.
 
 Parts tell each other things through what they return and through events. The hub returns what changed, and the server never reaches inside a world to find out. When the HUD arrives it will listen to the game, and no game code will mention the HUD. Each can then be changed alone.
 
@@ -75,7 +75,7 @@ The same question applies to bigger things. A class is for state that has to sta
 
 ## An example
 
-Nothing in the engine is built yet, so this is how setting a value is planned to read.
+Setting a value isn't built yet, and this is how it's planned to read.
 
 ```cpp
 Result<Applied> Commands::set(World& world, const Command& command) const {

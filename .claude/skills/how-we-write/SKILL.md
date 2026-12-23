@@ -13,7 +13,7 @@ Most of this page is Alejandro's own writing rules from his studio, with the exa
 
 When you write without a clear thought, your hand fills the space with whatever it has written most often: a heading for each kind of fact, a list under each heading, a neat group of three, a summary of what you've already said. Each of those feels like writing, and none of them tells the reader anything they can use.
 
-When you catch yourself doing it, don't hunt for a different word. Stop and ask what you're trying to tell this person. Answer that out loud, in the words you'd use if they were sitting beside you, and write that down.
+If you catch yourself doing it, don't hunt for a different word. Stop and ask what you're trying to tell this person. Answer that out loud, in the words you'd use if they were sitting beside you, and write that down.
 
 ## Before you write
 
@@ -39,7 +39,7 @@ Code names go in backticks, as `Hub::run` or `tools/dev.ps1`.
 
 A report is a message to the person above you about a job. They want to know whether it's done, what you saw, what they need to watch out for, and what you didn't check. Start with whether it's done. Put bad news and anything you didn't run near the top, where it can't be missed.
 
-Write it the way you'd say it. This is the start of a real report from our first job, and it reads like a form:
+Write it the way you'd say it. This is the start of the first report written on Orrery, as it stood before the faults in it were fixed. It reads like a form:
 
 > **Implemented**
 > - `CMakeLists.txt`: `engine` (static, PCH, links flecs_static, yyjson, httplib, enkiTS, TracyClient), `tests` (links engine and doctest), `add_test(NAME unit)`.
@@ -53,7 +53,7 @@ Everything in it is true, and the head still has to dig for what matters. The sa
 >
 > Three things you'd want to know. A static library with only headers produces no `.lib`, and to get one I added `engine/pch.cpp`, which the brief doesn't list. Every `dev.ps1` run spends about 12 seconds on the developer shell and CMake before it compiles anything, though the rebuild itself takes 1.7. And `test` with a mistyped name runs no tests and still passes, which could fool somebody later.
 >
-> I haven't tried any of this on a second machine. The six libraries and the commits they're pinned to are in the table at the end.
+> I also ran it under Windows PowerShell 5.1, but that was before my last edit to `dev.ps1`, and it wants running again. The six libraries and the commits they're pinned to are in the table at the end.
 
 The reference material still goes in, after the part a person reads: the table of pinned versions, the failing output, the commands. A table is the right shape for six libraries.
 

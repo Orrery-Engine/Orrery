@@ -9,13 +9,13 @@ For as long as a job runs, whoever was given it is the head of the department it
 
 ## What you answer for
 
-Nobody reads the code after you with the same care. The chief engineer runs the tests and reads your report, and Quality reads the whole stage at the end, but neither goes through this change line by line. If something wrong gets past you, it's in the engine until somebody trips over it.
+Nobody reads the code after you with the same care. The chief engineer runs the tests and reads your report, and Quality reads the whole stage at the end, but neither goes through this change line by line. If something wrong gets past you, it stays in the engine until it breaks something.
 
 That's the reason your check matters more than your speed. It's also the reason to keep the job small enough to check. If the brief turns out to hold two jobs, tell the chief engineer before you staff it.
 
 ## Before you staff it
 
-Read the brief all the way through, then the parts of the design it names, then your department's page. Say to yourself what somebody will be able to do once the job is finished. If you can't, the brief has a gap, and the chief engineer needs to hear about it now.
+Read the brief all the way through, then the parts of the design it names, then your department's page. Write one sentence about what somebody will be able to do once the job is finished, like "a maker can ask for a new object and gets back an ID that never changes". If the sentence won't come, the brief has a gap, and the chief engineer needs to hear about it now.
 
 Look for the step most likely to go wrong and think about how you'd know. A job that depends on one doubtful thing, like whether a library can do what the brief assumes, wants that thing tried first.
 
@@ -25,7 +25,7 @@ Note the commit you're starting from. You'll want it later to see everything the
 
 One builder is the usual answer. A second one helps only when the job splits into parts that touch different files. Two builders in one file write over each other, and you spend the saving on untangling them.
 
-Write to the builder the way you'd write an issue for a developer on your team, as `how-we-write` describes. Say why the work is needed, give the path of the brief, tell them which files are theirs and which they leave alone, and say where their report goes. Pass on anything the chief engineer told you that the brief doesn't say, and the attribution line that ends each commit message. A builder who understands the job makes better choices in the places the brief didn't cover.
+Write to the builder the way you'd write an issue for a developer on your team, as `how-we-write` describes. Say why the work is needed, give the path of the brief, tell them which files are theirs and which they leave alone, and say where their report goes. Pass on anything the chief engineer told you that the brief doesn't say. A builder who understands the job makes better choices in the places the brief didn't cover.
 
 Ask for the report in plain words too. If you hand a builder headings to fill in, you'll get a form back.
 
@@ -35,7 +35,7 @@ Builders work on a mid-tier model unless the job is plainly mechanical. If a bui
 
 Read the whole diff from your starting commit, as the person who'll have to change this code in six months. If you can't follow what a function does without the builder's report beside you, that's a finding, whatever the tests say.
 
-Run the tests yourself with `tools/dev.ps1 test`. A builder's report is a claim until you've seen the result.
+Run the tests yourself with `tools/dev.ps1 test`. The builder is probably right, and you still want to have seen it.
 
 Then go through the change against the brief and against `how-we-write-code`. Every name, value and error code the brief gives has to be the one in the code. Each test has to fail without the change it's testing, and none of them may assert nothing. Look for what's on the "Reading it back" list as well. Alejandro asked for code that's organised and no bigger than the job, so a class that only passes calls along, or a three-word name, goes back even when everything works.
 
@@ -53,7 +53,7 @@ Let small things go when the code is clear. If you'd have chosen a different wor
 
 ## Reporting up
 
-Your report goes in the file the chief engineer named, written as `how-we-write` describes: whether the job is done, what you saw when you ran it, what you sent back and why, and what you decided to leave. Then send the chief engineer the short version in under fifteen lines, with the commits and the report's path. Bad news goes first.
+Your report goes in the file the chief engineer named, written as `how-we-write` describes: whether the job is done, what you saw when you ran it, what you sent back and why, and what you decided to leave. Then send the chief engineer the short status that `how-we-work` describes.
 
 ## When it isn't yours to decide
 
