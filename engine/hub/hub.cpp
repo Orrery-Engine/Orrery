@@ -75,9 +75,10 @@ Result<Json> Hub::run(const Command& command) {
     std::vector<std::shared_ptr<const Change>> found;
     auto result = answer(command, lock, found);
     if (result.ok()) {
-        // changes shows every write up to the seq it answers with. It counts under the same hold of the lock as the answer, so
-        // that no write lands in between.
-        if (command.method == "changes") notices.saw(command.maker, latest);
+        // changes shows every write after since, up to the seq it answers with. It counts under the same hold of the lock as the
+        // answer, so that no write lands in between.
+        if (command.method == "changes")
+            notices.saw(command.maker, static_cast<uint64_t>(command.params["since"].asInt()), latest);
         // A refusal has nowhere to carry notices, and they wait.
         auto waiting = notices.take(command.maker);
         if (command.method == "notices" || !waiting.empty()) result.value()["notices"] = std::move(waiting);

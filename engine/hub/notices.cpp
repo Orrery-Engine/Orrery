@@ -1,5 +1,7 @@
 #include "hub/notices.h"
 
+#include <algorithm>
+
 namespace orrery {
 
 void Notices::meet(const std::string& maker) { seen.try_emplace(maker); }
@@ -43,12 +45,20 @@ std::string Notices::unseen(Id object, const std::string& path, const std::strin
     if (!latest || latest->maker == maker) return "";
 
     const auto& shown = seen.at(maker);
+    if (latest->seq > shown.from && latest->seq <= shown.to) return "";
     auto one = shown.objects.find(object);
-    auto upTo = one != shown.objects.end() ? one->second : shown.all;
-    return latest->seq > upTo ? latest->maker : "";
+    return one != shown.objects.end() && latest->seq <= one->second ? "" : latest->maker;
 }
 
-void Notices::saw(const std::string& maker, uint64_t seq) { seen[maker] = {seq, {}}; }
+void Notices::saw(const std::string& maker, uint64_t since, uint64_t seq) {
+    auto& shown = seen[maker];
+    // A since past the end leaves a gap, and only the new part is kept. Somebody may be told once too often, which is the safe
+    // side.
+    shown.from = since > shown.to ? since : std::min(shown.from, since);
+    shown.to = seq;
+    // From 0, the range covers everything an object.get had shown.
+    if (shown.from == 0) shown.objects.clear();
+}
 
 void Notices::saw(const std::string& maker, Id object, uint64_t seq) { seen[maker].objects[object] = seq; }
 

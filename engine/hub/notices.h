@@ -24,7 +24,8 @@ public:
     // Ask before recording the write that replaces it. path is as object.set takes it.
     std::string unseen(Id object, const std::string& path, const std::string& maker) const;
 
-    void saw(const std::string& maker, uint64_t seq);            // every object, as of seq
+    // Every object, as changes shows them: the writes after since and no later than seq.
+    void saw(const std::string& maker, uint64_t since, uint64_t seq);
     void saw(const std::string& maker, Id object, uint64_t seq); // one object, as of seq
     void tell(const std::string& maker, Json notice);
     Json::List take(const std::string& maker); // the maker's waiting notices, which are then gone
@@ -36,8 +37,8 @@ private:
     };
 
     struct Seen {
-        uint64_t all = 0;
-        std::map<Id, uint64_t> objects; // those shown one at a time since then
+        uint64_t from = 0, to = 0;       // changes has shown the writes after from and no later than to
+        std::map<Id, uint64_t> objects; // the seq at which object.get last showed each
     };
 
     std::map<Id, std::map<std::string, Write>> writes; // the latest at each path of an object

@@ -537,12 +537,46 @@ TEST_CASE_FIXTURE(Desk, "getting one object doesn't count as seeing another") {
 
 TEST_CASE_FIXTURE(Desk, "a maker who has read the changes replaces a value without a notice") {
     open();
-    // An earlier look at the lamp alone, which the later read of the changes has to outrank.
-    REQUIRE(call("otis", "object.get", idOnly(lamp)).ok());
     call("remy", "object.set", setting(lamp, "light.lumens", "450"));
     REQUIRE(call("otis", "changes", R"({"since": 0})").ok());
     CHECK_FALSE(call("otis", "object.set", setting(lamp, "light.lumens", "300")).value().has("replaced"));
     CHECK(call("remy", "notices").value()["notices"].asList().empty());
+}
+
+TEST_CASE_FIXTURE(Desk, "changes asked from past what a maker was shown leave the rest unseen") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    auto at = call("otis", "status").value()["seq"];
+    Json since = Json::Map{{"since", at}};
+    CHECK(hub->run({"changes", since, "otis"}).value()["changes"] == Json(Json::List{}));
+    auto second = call("otis", "object.set", setting(lamp, "light.lumens", "300")).value();
+    CHECK(second["replaced"]["by"] == Json("remy"));
+}
+
+TEST_CASE_FIXTURE(Desk, "a client reading on from its last seq isn't told about what it read") {
+    open();
+    auto readOn = [&](Json since) {
+        return hub->run({"changes", Json::Map{{"since", since}}, "otis"}).value()["seq"];
+    };
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    auto first = readOn(0);
+    call("remy", "object.set", setting(lamp, "name", "\"Lantern\""));
+    auto next = readOn(first);
+    call("remy", "object.set", setting(door, "name", "\"Hatch\""));
+    readOn(next);
+    CHECK_FALSE(call("otis", "object.set", setting(lamp, "light.lumens", "300")).value().has("replaced"));
+    CHECK_FALSE(call("otis", "object.set", setting(lamp, "name", "\"Torch\"")).value().has("replaced"));
+    CHECK_FALSE(call("otis", "object.set", setting(door, "name", "\"Gate\"")).value().has("replaced"));
+}
+
+TEST_CASE_FIXTURE(Desk, "an object got before a gap in the changes stays seen") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    call("remy", "object.set", setting(door, "name", "\"Hatch\""));
+    REQUIRE(call("otis", "object.get", idOnly(lamp)).ok());
+    REQUIRE(call("otis", "changes", R"({"since": 2})").ok());
+    CHECK_FALSE(call("otis", "object.set", setting(lamp, "light.lumens", "300")).value().has("replaced"));
+    CHECK(call("otis", "object.set", setting(door, "name", "\"Gate\"")).value().has("replaced"));
 }
 
 TEST_CASE_FIXTURE(Desk, "a maker who renamed an object is still told about its lumens") {
