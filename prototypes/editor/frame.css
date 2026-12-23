@@ -4,7 +4,7 @@ body { display: grid; grid-template-rows: 44px minmax(0, 1fr); padding: 0 8px 8p
 
 .frame {
     display: grid;
-    grid-template: "scene view side" minmax(0, 1fr) "shelf shelf side" 184px / 256px minmax(0, 1fr) 336px;
+    grid-template: "scene view side" minmax(0, 1fr) "shelf shelf side" 184px / 256px minmax(0, 1fr) 360px;
     gap: 8px;
     min-height: 0;
 }
@@ -53,7 +53,7 @@ body { display: grid; grid-template-rows: 44px minmax(0, 1fr); padding: 0 8px 8p
 
 /* The scene: one row for each object, set in by how deep it sits. */
 .tree { flex: 1; overflow: auto; padding: 0 8px 8px; scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
-.row { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 6px 0 calc(4px + var(--depth) * 16px); border-radius: var(--tight); transition: background 150ms; }
+.row { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 6px 0 calc(8px + var(--depth) * 16px); border-radius: var(--tight); transition: background 150ms; }
 .row:hover { background: var(--fill); }
 .row .twist { display: grid; place-items: center; width: 16px; margin-right: -4px; color: var(--faint); }
 .row > .icon { color: var(--faint); }
@@ -66,51 +66,104 @@ body { display: grid; grid-template-rows: 44px minmax(0, 1fr); padding: 0 8px 8p
 .row[aria-selected="true"] { background: var(--accentWash); }
 .row[aria-selected="true"] > .icon { color: var(--accentBright); }
 
-/* The inspector: a heading for the object, then one folding section for each of its components. */
-.inspector { flex: none; padding-bottom: 16px; }
+/* The inspector: a heading for the object, then one folding section for each of its components.
+   It is as tall as what it holds, up to the point where the makers below would be squeezed. */
+.inspector { flex: none; max-height: calc(100% - 320px); overflow: hidden auto; padding-bottom: 16px; scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
+.inspector.arriving { overflow: hidden; }
+.inspector.arriving > * { animation: arrive 200ms var(--ease) both; }
+@keyframes arrive {
+    from { opacity: 0; transform: translateY(6px); }
+}
+
 .inspector .title { display: flex; align-items: center; gap: 12px; padding: 16px; }
 .inspector .title .kind { display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--round); background: var(--fill); color: var(--dim); }
 .inspector .title h2 { font-size: 15px; line-height: 20px; }
 .inspector .title code { color: var(--faint); user-select: text; }
 .inspector .title .tool { margin-left: auto; }
 
-.part { padding: 4px 16px 12px; border-top: 1px solid var(--line); }
-.part > button { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 36px; padding-right: 2px; font-size: 12px; font-weight: 600; }
-.part > button .icon { color: var(--faint); }
+.nothing { padding: 20px 16px 4px; }
+.nothing p { margin: 4px 0 0; color: var(--dim); }
 
-.value { display: grid; grid-template-columns: 72px minmax(0, 1fr) 16px; align-items: center; gap: 8px; min-height: 28px; margin-bottom: 8px; }
-.value > span:first-child { color: var(--dim); font-size: 12px; }
-.value > .dot { justify-self: center; width: 6px; height: 6px; }
-.value .lock { display: grid; place-items: center; color: var(--faint); }
-.value .lock[aria-pressed="true"] { color: var(--ink); }
+.part { padding: 4px 16px; border-top: 1px solid var(--line); }
+.fold { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 36px; padding-right: 2px; font-size: 12px; font-weight: 600; }
+.fold .icon { color: var(--faint); transition: transform 200ms var(--ease); }
+.fold[aria-expanded="false"] .icon { transform: rotate(-90deg); }
 
+/* A section shuts by squeezing its one grid row to nothing, which a browser can ease where it can't ease a height of "auto". */
+.rows { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 200ms var(--ease); }
+.fold[aria-expanded="false"] + .rows { grid-template-rows: 0fr; }
+.rows > div { min-height: 0; overflow: hidden; }
+
+/* Every control runs from the end of the names to the edge of the panel, so the rows line up with each other and with the button under them. */
+.value { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 28px; margin-bottom: 8px; }
+.value .name { display: flex; align-items: center; gap: 6px; color: var(--dim); font-size: 12px; }
+.value .dot { width: 6px; height: 6px; }
+.value .link { display: grid; place-items: center; width: 20px; height: 20px; margin-left: auto; border-radius: var(--tight); color: var(--faint); transition: color 150ms, background 150ms; }
+.value .link:hover { background: var(--fill); }
+.value .link[aria-pressed="true"] { color: var(--ink); }
+
+/* The three rows of a transform each have a shape of their own: letters for a position, dials for a rotation, and one number
+   for a scale until it is unlinked. The letters and dials carry the colours of the gizmo's arrows. */
 .trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
-.trio .field { gap: 0; padding: 0 8px 0 7px; }
-.trio .field span { color: var(--faint); font-size: 12px; }
-.field input.number { text-align: right; }
+.trio .all { grid-column: 1 / -1; }
+.field:has(.number) { cursor: ew-resize; }
+.field:has(.number:focus) { cursor: text; }
+/* A number being dragged stays lit after the pointer has left it. */
+.field.scrubbing { background: var(--fillHover); }
+.field .number { text-align: right; }
+.field .axis { color: var(--axis, var(--faint)); font-size: 12px; font-weight: 600; }
+.field .axis b { color: var(--axis); }
 .field .unit { color: var(--faint); font-size: 12px; }
+.dial { flex: none; fill: none; stroke: var(--axis); stroke-width: 1.5; stroke-linecap: round; }
+.dial circle { opacity: 0.4; }
+.dial line { transform: rotate(var(--turn)); transform-origin: 7px 7px; }
 
-.colour { width: 100%; padding-left: 4px; text-align: left; }
-.colour .swatch { width: 20px; height: 20px; border-radius: var(--tight); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16); }
+.colour { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 4px; }
+.colour .swatch { width: 28px; height: 28px; border-radius: var(--round); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.18); transition: transform 150ms var(--ease); }
+.colour .swatch:hover { transform: scale(1.06); }
+.colour .hex { text-transform: uppercase; }
 .swatch { display: inline-block; background: var(--paint); }
 
-/* A slider with some weight: a thick track, a filled run, and a knob that casts a shadow. */
-.range { display: grid; grid-template-columns: minmax(0, 1fr) 76px; align-items: center; gap: 12px; }
-.slider { position: relative; height: 28px; }
+/* A slider with some weight: a thick track, a filled run, and a knob that casts a shadow. The number beside it sits in the
+   same column as z in the rows above. */
+.range { display: grid; grid-template-columns: minmax(0, 1fr) calc((100% - 8px) / 3); align-items: center; gap: 4px; }
+.slider { position: relative; height: 28px; margin-right: 12px; border-radius: var(--tight); cursor: ew-resize; touch-action: none; }
 .slider::before, .slider::after { content: ""; position: absolute; top: 12px; left: 0; height: 4px; border-radius: 2px; }
 .slider::before { right: 0; background: var(--fillHover); }
-.slider::after { width: var(--at); background: var(--accent); }
-.slider i { position: absolute; top: 6px; left: var(--at); z-index: 1; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: #f4f4f5; box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.3), 0 1px 2px rgb(0 0 0 / 0.5), 0 3px 6px rgb(0 0 0 / 0.3); }
+.slider::after { width: var(--at); background: var(--accent); transition: width 200ms var(--ease); }
+.slider i { position: absolute; top: 6px; left: var(--at); z-index: 1; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: #f4f4f5; box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.3), 0 1px 2px rgb(0 0 0 / 0.5), 0 3px 6px rgb(0 0 0 / 0.3); transition: left 200ms var(--ease), transform 150ms var(--ease); }
+.slider:active i { transform: scale(1.12); }
+/* While the pointer holds it, a control keeps up with the pointer and nothing eases. */
+.slider.scrubbing::after, .slider.scrubbing i { transition: transform 150ms var(--ease); }
 
-.note { margin: -2px 24px 10px 80px; color: var(--faint); font-size: 12px; line-height: 16px; }
+.note { margin: -2px 0 10px 84px; color: var(--faint); font-size: 12px; line-height: 16px; }
+.note:empty { display: none; }
 
 .toggle { justify-self: start; width: 36px; height: 20px; padding: 2px; border-radius: 999px; background: var(--fillHover); transition: background 200ms; }
-.toggle::before { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: #f4f4f5; box-shadow: 0 1px 2px rgb(0 0 0 / 0.5); transition: transform 200ms; }
+.toggle::before { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: #f4f4f5; box-shadow: 0 1px 2px rgb(0 0 0 / 0.5); transition: transform 200ms var(--ease); }
 .toggle[aria-checked="true"] { background: var(--accent); }
 .toggle[aria-checked="true"]::before { transform: translateX(16px); }
 
-.add { display: flex; align-items: center; justify-content: center; gap: 6px; height: 28px; margin: 12px 16px 0; border-radius: var(--round); background: var(--fill); color: var(--dim); transition: background 150ms, color 150ms; }
+.add { display: flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: 28px; margin: 12px 16px 0; border-radius: var(--round); background: var(--fill); color: var(--dim); transition: background 150ms, color 150ms; }
 .add:hover { background: var(--fillHover); color: var(--ink); }
+
+/* The colour picker: a square of every strength and brightness of one hue, and a strip to choose the hue. */
+.picker { width: 232px; padding: 12px; }
+.shade, .hue { position: relative; border-radius: var(--round); touch-action: none; }
+.shade { height: 136px; background: linear-gradient(transparent, #000), linear-gradient(to right, #fff, hsl(var(--hue) 100% 50%)); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1); }
+.hue { height: 12px; margin: 12px 0 2px; border-radius: 6px; background: linear-gradient(to right, hsl(0 100% 50%), hsl(60 100% 50%), hsl(120 100% 50%), hsl(180 100% 50%), hsl(240 100% 50%), hsl(300 100% 50%), hsl(360 100% 50%)); }
+.shade i, .hue i { position: absolute; width: 14px; height: 14px; margin: -7px; border-radius: 50%; box-shadow: 0 0 0 2px #fff, 0 1px 4px rgb(0 0 0 / 0.6); }
+.shade i { top: var(--down); left: var(--across); }
+.hue i { top: 50%; left: calc(var(--hue) / 360 * 100%); background: hsl(var(--hue) 100% 50%); }
+
+/* The list of components to add. Typing narrows it, and Enter takes the first. */
+.adder { width: 328px; }
+.adder ul { margin-top: 8px; }
+.adder li button { display: flex; flex-direction: column; width: 100%; padding: 8px; border-radius: var(--tight); text-align: left; transition: background 150ms; }
+.adder li:first-child button, .adder li button:hover { background: var(--fill); }
+.adder li b { font-weight: 400; }
+.adder li span, .adder .none { color: var(--faint); font-size: 12px; line-height: 16px; }
+.adder .none { padding: 8px; }
 
 /* The makers: who is here and what each is working on, then every change as it lands, newest first. */
 .makers { flex: 1; }
@@ -121,7 +174,13 @@ body { display: grid; grid-template-rows: 44px minmax(0, 1fr); padding: 0 8px 8p
 .roster .on { color: var(--dim); font-size: 12px; }
 
 .feed { flex: 1; overflow: hidden; padding: 8px; border-top: 1px solid var(--line); mask-image: linear-gradient(#000 calc(100% - 56px), transparent); }
-.feed li { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 2px 8px; padding: 7px 8px; border-radius: var(--round); }
+/* A new line fades in at the top while the lines under it move down by its height. */
+.feed.landing li { animation: drop 250ms var(--ease); }
+.feed.landing li:first-child { animation: arrive 250ms var(--ease); }
+@keyframes drop {
+    from { transform: translateY(calc(-1 * var(--drop))); }
+}
+.feed li { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 2px 8px; padding: 8px; border-radius: var(--round); }
 .feed .dot { margin-top: 5px; }
 .feed .what { color: var(--dim); }
 .feed .what b { color: var(--ink); font-weight: 400; }

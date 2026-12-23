@@ -60,6 +60,7 @@
         </div>
 
         <div class="glass segments views" role="radiogroup" aria-label="View">
+            <i class="thumb"></i>
             <button role="radio" aria-checked="true">Game</button>
             <button role="radio" aria-checked="false">Scene</button>
             <button role="radio" aria-checked="false">Side by side</button>
@@ -96,6 +97,7 @@
     <section class="panel shelf" aria-label="Shelf">
         <header>
             <div class="segments" role="tablist">
+                <i class="thumb"></i>
                 <button role="tab" aria-selected="true">Content</button>
                 <button role="tab" aria-selected="false">Timeline</button>
                 <button role="tab" aria-selected="false">Console<span class="alert" title="1 error"></span></button>
@@ -107,9 +109,23 @@
     </section>
 </main>
 
+<div class="float picker" id="picker" popover aria-label="Colour">
+    <div class="shade"><i></i></div>
+    <div class="hue"><i></i></div>
+</div>
+
+<div class="float adder" id="adder" popover aria-label="Add component">
+    <label class="field"><i data-icon="search"></i><input placeholder="Find a component" aria-label="Find a component" spellcheck="false"></label>
+    <ul></ul>
+</div>
+
 <script src="icons.js"></script>
 <script src="scene.js"></script>
-<script src="editor.js"></script>
+<script src="values.js"></script>
+<script src="inspector.js"></script>
+<script src="picker.js"></script>
 <script src="viewport.js"></script>
+<script src="makers.js"></script>
+<script src="editor.js"></script>
 </body>
 </html>
