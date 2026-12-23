@@ -94,22 +94,6 @@ const coming = [
     { maker: "Otis", on: "Window", path: "mesh.shadows", now: false },
 ];
 
-// `crop` is a piece of the picture: left, top, width, height.
-const assets = [
-    { name: "Tall candle", kind: "mesh", used: 5, crop: [346, 733, 108, 81] },
-    { name: "Candle cluster", kind: "mesh", used: 1, crop: [742, 488, 128, 96] },
-    { name: "Linen sheet", kind: "mesh", used: 1, crop: [690, 618, 148, 111] },
-    { name: "Ribbon", kind: "mesh", used: 1, crop: [508, 703, 124, 93] },
-    { name: "Boards", kind: "mesh", used: 6, crop: [210, 330, 260, 195] },
-    { name: "Door frame", kind: "mesh", used: 1, crop: [676, 258, 284, 213] },
-    { name: "Revolver", kind: "mesh", used: 1, crop: [920, 478, 176, 132] },
-    { name: "Window sill", kind: "mesh", used: 1, crop: [330, 478, 148, 111] },
-    { name: "Wallpaper", kind: "material", used: 3, crop: [500, 350, 148, 111] },
-    { name: "Floor planks", kind: "material", used: 3, crop: [446, 782, 140, 105] },
-    { name: "Brick", kind: "material", used: 1, crop: [494, 560, 88, 66] },
-    { name: "Night sky", kind: "texture", used: 1, crop: [30, 338, 72, 54] },
-];
-
 // Key times are in seconds on an eight second timeline.
 const timeline = {
     name: "door-opens",

@@ -2,7 +2,7 @@
 // It changes the selected object's colour as the pointer moves and records one change when it closes.
 
 const picker = document.getElementById("picker");
-// The colour being changed: its path, what it was, and its hue, which a grey can't remember.
+// The colour being changed: whose it is, its path, what it was, and its hue, which a grey can't remember.
 let painting;
 
 // A colour as its hue in degrees, then how strong and how bright it is, each from 0 to 1.
@@ -26,7 +26,7 @@ function mixed(hue, strength, bright) {
 
 function pick(swatch) {
     const { path } = aim(swatch);
-    painting = { path, was: chosen.values[path], hue: tint(chosen.values[path])[0] };
+    painting = { object: chosen, path, was: chosen.values[path], hue: tint(chosen.values[path])[0] };
     shade();
     place(picker, swatch);
 }
@@ -56,7 +56,8 @@ picker.addEventListener("pointerdown", (press) => {
     follow(press, area, (across, event) => to(event), () => {});
 });
 
-// Closing the picker is what makes the change, so a long drag through many colours is still one change.
+// Closing the picker is what makes the change, so a long drag through many colours is still one change. The press that closed it may
+// have selected something else by now.
 picker.addEventListener("toggle", (event) => {
-    if (event.newState === "closed") record("You", chosen, painting.path, painting.was);
+    if (event.newState === "closed") record("You", painting.object, painting.path, painting.was);
 });

@@ -60,7 +60,9 @@ function control(object, path) {
 function section(object, component) {
     const rows = Object.keys(components[component]).map((name) => {
         const path = `${component}.${name}`;
-        const link = path === "transform.scale" ? `<button class="link" aria-pressed="${together}" title="Keep the three axes the same" aria-label="Keep the three axes the same">${icon("link-2", 14)}</button>` : "";
+        let link = "";
+        if (path === "transform.scale") link = `<button class="link" aria-pressed="${together}" title="Keep the three axes the same" aria-label="Keep the three axes the same">${icon("link-2", 14)}</button>`;
+        if (schema(path).type === "text") link = `<button class="lead" title="Show it in the shelf" aria-label="Show it in the shelf" ${named(object.values[path]) ? "" : "hidden"}>${icon("panel-bottom", 14)}</button>`;
         return `<div class="value" data-path="${path}"><span class="name">${words(name)}<span class="who"></span>${link}</span>${control(object, path)}</div><p class="note"></p>`;
     });
     const open = !folded.has(component);
@@ -87,9 +89,12 @@ function inspector(object, arrive) {
 
     if (object) credits(object);
     for (const segments of panel.querySelectorAll(".segments")) glide(segments, true);
-    if (!arrive || calm.matches) return;
+    if (arrive) grow(before);
+}
 
-    // The panel grows or shrinks to its new height while what's in it rises into place.
+// The panel grows or shrinks to its new height, from the one it had before, while what's in it rises into place.
+function grow(before) {
+    if (calm.matches) return;
     panel.classList.add("arriving");
     const sizing = shell.animate([{ height: `${before}px` }, { height: `${shell.offsetHeight}px` }], { duration: 200, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
     sizing.finished.then(() => panel.classList.remove("arriving"));
@@ -141,6 +146,7 @@ function sync(object, path) {
         row.querySelector(".toggle").setAttribute("aria-checked", value);
     } else if (field.type === "text") {
         row.querySelector("input").value = value;
+        row.querySelector(".lead").hidden = !named(value);
     } else {
         row.querySelector("input").value = figure(value) + degrees;
         const slider = row.querySelector(".slider");
@@ -298,6 +304,8 @@ panel.addEventListener("click", (event) => {
         adder.querySelector("input").focus();
     } else if (button.matches(".swatch")) {
         pick(button);
+    } else if (button.matches(".lead")) {
+        reveal(named(chosen.values[aim(button).path]));
     } else if (button.matches(".link")) {
         // Linking again makes the other two follow x, which is a change like any other.
         const was = chosen.values["transform.scale"];

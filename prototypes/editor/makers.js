@@ -6,7 +6,7 @@ let told = changes.length;
 function roster() {
     const others = makers.filter((maker) => maker.name !== "You");
     document.getElementById("presence").innerHTML = `<span class="dots">${others.map((maker) => dot(maker.name)).join("")}</span>${others.length} makers`;
-    document.getElementById("me").innerHTML = `${dot("You")}You<span>${chosen ? chosen.name : you.job}</span>`;
+    document.getElementById("me").innerHTML = `${dot("You")}You<span>${(chosen ?? taken)?.name ?? you.job}</span>`;
     // Each maker is shown by a picture of what they have in hand. A click selects it.
     const list = document.getElementById("roster");
     const focused = [...list.children].findIndex((item) => item.contains(document.activeElement));

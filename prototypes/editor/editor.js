@@ -1,7 +1,9 @@
 // Holds what is selected, sends every change to the panels that show it, and starts the page.
-// The scene list, the shelf and the undo button are drawn here too. The other panels have files of their own.
+// The scene list and the undo button are drawn here too. The other panels have files of their own.
 
 let chosen = objects.find((object) => object.name === "Lamp");
+// The asset whose card was pressed. An object and an asset are never selected at once.
+let taken = null;
 const you = makers.find((maker) => maker.name === "You");
 
 // The page pretends to open twelve seconds after the last change in scene.js, and its clock runs from there.
@@ -30,11 +32,6 @@ function tree() {
     if (focused) list.querySelector(`[data-id="${focused}"]`).focus();
 }
 
-function shelf() {
-    const sorts = { mesh: "box", material: "palette", texture: "image" };
-    document.getElementById("assets").innerHTML = assets.map((asset) => `<li title="${words(asset.kind)}, used ${asset.used} times"><div class="thumb" style="${cut(asset.crop)}">${icon(sorts[asset.kind], 14)}</div><span class="name">${asset.name}</span></li>`).join("");
-}
-
 // Undo is each maker's own and names what it would take back.
 function undo() {
     const verbs = { "object.set": "Set", "object.add": "Add", "object.create": "Create" };
@@ -51,6 +48,7 @@ function refresh(object, path) {
     feed();
     undo();
     marks();
+    if (taken) use(taken);
     if (object !== chosen || !path) return;
     sync(object, path);
     credits(object);
@@ -71,13 +69,16 @@ function record(maker, object, path, was) {
     refresh(object, path);
 }
 
-function select(object) {
-    if (object === chosen) return;
+function select(object, asset = null) {
+    if (object === chosen && asset === taken) return;
     chosen = object;
+    taken = asset;
     you.on = object?.name ?? "Nothing";
     tree();
     roster();
-    inspector(object, true);
+    if (asset) describe(asset);
+    else inspector(object, true);
+    ring();
     marks(true);
 }
 

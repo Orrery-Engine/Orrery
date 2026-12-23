@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="look.css">
 <link rel="stylesheet" href="frame.css">
 <link rel="stylesheet" href="viewport.css">
+<link rel="stylesheet" href="content.css">
 <script src="movement.js"></script>
 </head>
 <body>
@@ -121,10 +122,12 @@
                 <button role="tab" aria-selected="false">Timeline</button>
                 <button role="tab" aria-selected="false">Console<span class="alert" title="1 error"></span></button>
             </div>
-            <label class="field search"><i data-icon="search"></i><input placeholder="Find content" aria-label="Find content"></label>
+            <div class="segments kinds" id="kinds" role="radiogroup" aria-label="Kind of content"></div>
+            <label class="field search"><i data-icon="search"></i><input id="finder" placeholder="Find" aria-label="Find content" spellcheck="false"></label>
             <button class="tool" id="shut" title="Close the shelf"><i data-icon="chevron-down"></i></button>
         </header>
-        <ul class="assets" id="assets"></ul>
+        <ul class="assets" id="assets" role="listbox" aria-label="Content" aria-orientation="horizontal"></ul>
+        <p class="missing" id="missing" role="status"></p>
     </section>
 </main>
 
@@ -157,9 +160,14 @@
 
 <script src="icons.js"></script>
 <script src="scene.js"></script>
+<script src="assets.js"></script>
 <script src="values.js"></script>
 <script src="portraits.js"></script>
+<script src="studio.js"></script>
+<script src="stills.js"></script>
 <script src="inspector.js"></script>
+<script src="facts.js"></script>
+<script src="content.js"></script>
 <script src="picker.js"></script>
 <script src="camera.js"></script>
 <script src="light.js"></script>
