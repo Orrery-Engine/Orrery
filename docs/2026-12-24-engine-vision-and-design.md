@@ -2,8 +2,8 @@
 
 Author: Alejandro Vicente Vasquez
 Date: 24 December 2026
-Revision: 5
-Status: proposal. Nothing is built and nothing in it is approved.
+Revision: 6
+Status: approved by the owner. Stage 0 is being built.
 
 ## Tags and terms
 
@@ -185,6 +185,16 @@ Files also change outside the hub: a git pull, a hand edit, or the CLI working w
 
 Claims on an object ("Remy is working on this") and per-maker drafts inside a shared workspace come in stage 6. So does live editing across computers. Until then a hub answers only its own machine, and people on other machines work in workspaces of their own and merge.
 
+### Presence
+
+A maker can see where the others in the workspace are. Each editor tells the hub where its camera is and what it has selected, a few times a second [guess]. The hub passes that to every other client. In the viewport a colleague shows as a named camera in their own colour, with their selection outlined in it. Clicking one makes your view follow theirs. No picture is sent. Your machine draws the scene from their position, so following costs one more camera and no video [call].
+
+An agent has no camera, so the hub gives it a place from what it does. Its marker sits at the objects it last read or changed, and it carries a line the agent can set, such as "moving the lamps in the hall". Following an agent takes your view to wherever it works, as it works. Agents show as quiet markers until you hover over one or follow it, because twenty of them moving at once would hide the scene [call].
+
+Presence is no part of the world. It's never written to a file, it takes no place in the order of commands, and it's left out of replays and the state hash. A client that stops sending drops from view after a few seconds [call].
+
+When an agent starts a runner to check its change, the editor can show that run live in a small window. That comes in stage 2, when there's a game to run. Until stage 6 the makers you see are the editors and agents on your own machine. People on other computers appear when live editing across computers does.
+
 ### Simulation, captures and checks
 
 - **Fixed step** at 60 ticks a second. A headless runner can go faster than real time.
@@ -293,6 +303,8 @@ Built on Dear ImGui's docking branch with a custom style, ImGuizmo for the move,
 
 Panels: 3D viewport, game view, scene tree, inspector, content browser with thumbnails, timeline, HUD designer, state machine graph, console, and an activity panel showing which maker changed what.
 
+The viewport shows the other makers in the workspace, people and agents, and the activity panel lists them with what each is doing. Section 8 says how presence works.
+
 The list it has to pass comes from the differences between the two engines in that video, one built by GPT and one by Claude:
 
 - Click to select in the viewport, with a selection outline.
@@ -351,10 +363,12 @@ Each stage answers one question and ends in something that runs. No stage has a 
 
 **1. See and edit.** Can a person and an agent see the same change?
 - The first graphics tier, glTF import, editor with viewport, scene tree, inspector, content browser, gizmos and undo. Captures.
-- Done when an agent changes a lamp's colour and it shows in a running game, a capture of a room lit by ray-traced shadows matches its approved capture, and the stage 1 budgets pass.
+- Presence. The other makers show in the viewport, and a view can follow one.
+- Done when an agent changes a lamp's colour and it shows in a running game, a person following that agent in the editor is taken to the lamp as it changes, a capture of a room lit by ray-traced shadows matches its approved capture, and the stage 1 budgets pass.
 
 **2. Play.** Can an agent prove a gameplay change?
 - Input, physics, character controller, cameras, scripts with reload, events, input scripts, checks.
+- A live window in the editor onto the run an agent starts to check its change.
 - Done when a first-person room can be walked and shot in, its check passes headless, faster than real time, and the stage 2 budgets pass.
 
 **3. The reload.** Does the engine carry Zombies2's hardest feature?
@@ -371,6 +385,7 @@ Each stage answers one question and ends in something that runs. No stage has a 
 
 **6. Wider.** Can people on different computers edit one level together, each with their own agents?
 - Live editing across computers. A hub accepts connections over a network, each person signs in, and a person's agents work under that person's name. Commands are ordered and merged as they are on one machine.
+- Presence across computers. Each person sees the cameras, selections and agents of the others.
 - Claims and drafts on the hub, graph editors beyond state machines, the 2D toolkit, and a report for each change with before and after captures.
 - Done when two people on two computers, each with an agent, edit one scene at once and every command is applied or reported back to its maker.
 
@@ -386,7 +401,7 @@ Each stage answers one question and ends in something that runs. No stage has a 
 - **Luau.** The only debugger found is a small third-party project, and the bindings have to be generated in-house [summary].
 - **The HUD system.** Text layout and rendering are a lot of work to do well. If it stalls in stage 3, the fallback is RmlUi with the rule breaks written down.
 - **macOS.** NVRHI has no Metal backend [summary]. A Mac version needs MoltenVK or a second renderer.
-- **A hub on a network.** Live editing across computers means the hub accepts connections from outside its own machine. That needs sign-in, encryption and a decision about who may run commands, none of which the local hub has [call]. It is stage 6 work and gets a design of its own first.
+- **A hub on a network.** Live editing across computers means the hub accepts connections from outside its own machine. That needs sign-in, encryption and a decision about who may run commands, none of which the local hub has [call]. Presence then shows people what each other is looking at, so who may see whom is part of that decision. It is stage 6 work and gets a design of its own first.
 - **Upkeep.** Each library is a dependency somebody has to keep current.
 
 ## 14. Open decisions
