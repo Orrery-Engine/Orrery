@@ -1,0 +1,188 @@
+/* Where things sit. What they look like is in quiet.css, printed.css and typed.css. */
+
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; overflow: hidden; }
+button, input { font: inherit; color: inherit; background: none; border: 0; border-radius: 0; padding: 0; }
+button { text-align: left; cursor: pointer; white-space: nowrap; }
+button:disabled { cursor: default; }
+i, em { font-style: normal; }
+h1, h2, h3 { font-weight: 600; }
+kbd { font: inherit; }
+
+/* The strip that belongs to the prototype. Mid grey, since no look uses it. */
+#chooser { height: 36px; display: flex; align-items: center; gap: 28px; padding: 0 14px; background: #6a6a6a; color: #fff; font: 13px "Segoe UI Variable Text", "Segoe UI", sans-serif; }
+#chooser > div { display: flex; align-items: center; gap: 4px; }
+#chooser div > span { margin-right: 6px; }
+#chooser button { padding: 3px 9px; }
+#chooser button:hover { background: #595959; }
+#chooser button[aria-pressed="true"] { background: #fff; color: #222; }
+#chooser :focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+#chooser .choice { margin-left: auto; }
+#choice { width: 13ch; text-align: right; margin-right: 6px; }
+
+#frame { container-type: size; transform-origin: 0 0; background: var(--ground); }
+.editor { height: 100%; position: relative; display: grid; gap: var(--gap); background: var(--ground); color: var(--text); font: var(--size)/1.35 var(--font); font-variant-ligatures: none; }
+.editor :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.panel:focus { outline: none; }
+.panel:focus-visible h2, .panel:focus-visible [aria-selected="true"] { text-decoration: underline 2px var(--accent); text-underline-offset: 4px; }
+
+.bar { grid-area: bar; }
+.view { grid-area: view; }
+.tree { grid-area: tree; }
+.inspector { grid-area: inspector; }
+.activity { grid-area: activity; }
+.strip { grid-area: strip; }
+.dock { grid-area: dock; display: none; }
+
+/* 1 Familiar: tree on the left, inspector on the right, and activity under the inspector. */
+.editor[data-layout="1"] {
+    grid-template: "bar bar bar" auto "tree view inspector" var(--upper) "tree view activity" minmax(0, 1fr) "strip strip activity" clamp(186px, 25cqh, var(--lower))
+        / clamp(220px, 15.5cqw, 300px) minmax(0, 1fr) clamp(var(--side), 20cqw, 384px);
+}
+/* 2 Picture: the viewport has the frame, and each panel waits behind its name along the bottom. */
+.editor[data-layout="2"] { grid-template: "bar" auto "view" minmax(0, 1fr) "dock" auto / minmax(0, 1fr); row-gap: 0; }
+.editor[data-layout="2"] > .panel:not(.view) { display: none; grid-area: view; z-index: 1; margin-top: var(--head); }
+.editor[data-layout="2"][data-open~="scene"] { --left: clamp(230px, 16cqw, 300px); }
+.editor[data-layout="2"][data-open~="inspector"] { --right: clamp(320px, 20cqw, 384px); }
+.editor[data-layout="2"][data-open~="activity"] { --right: clamp(360px, 25cqw, 460px); }
+.editor[data-layout="2"][data-open~="strip"] { --under: clamp(190px, 27cqh, 280px); }
+.editor[data-layout="2"][data-open~="scene"] > .tree { display: flex; justify-self: start; width: var(--left); }
+.editor[data-layout="2"][data-open~="inspector"] > .inspector, .editor[data-layout="2"][data-open~="activity"] > .activity { display: flex; justify-self: end; width: var(--right); }
+.editor[data-layout="2"][data-open~="strip"] > .strip { display: flex; align-self: end; height: var(--under); margin: 0 var(--right, 0px) 0 var(--left, 0px); }
+/* The picture makes room for an open panel, so the selected object is never behind one. */
+.editor[data-layout="2"] .panes { margin: 0 var(--right, 0px) var(--under, 0px) var(--left, 0px); }
+.editor[data-layout="2"] .dock { display: flex; }
+/* 3 Makers: what the makers did takes the first and widest column. */
+.editor[data-layout="3"] {
+    grid-template: "bar bar bar" auto "activity view tree" 44cqh "activity view inspector" minmax(0, 1fr) "activity strip inspector" clamp(186px, 26cqh, var(--lower))
+        / clamp(400px, 33cqw, 640px) minmax(0, 1fr) clamp(300px, 18.5cqw, 356px);
+}
+
+.panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+.head { flex: none; height: var(--head); display: flex; align-items: center; gap: 12px; }
+.head h2 { white-space: nowrap; }
+.body { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--scroll) transparent; }
+.tabs, .tools, .filter, .options { display: flex; }
+
+.bar { display: flex; align-items: center; white-space: nowrap; }
+.place { display: flex; align-items: baseline; gap: 10px; }
+#undo { margin-left: auto; overflow: hidden; text-overflow: ellipsis; }
+#commands { display: flex; align-items: center; gap: 10px; }
+
+.camera { margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.panes { flex: 1; min-height: 0; display: flex; gap: 2px; }
+.pane { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+.pane svg { position: absolute; width: 100%; height: 100%; display: block; }
+[data-view="game"] .plan, [data-view="scene"] .game, [data-view="scene"] #focus { display: none; }
+.target { fill: transparent; stroke: none; cursor: pointer; }
+.target:hover { stroke: #fff; stroke-width: 1px; }
+.target *, .marks *, .plan svg * { vector-effect: non-scaling-stroke; }
+.marks { fill: none; pointer-events: none; }
+.outline { stroke: var(--mark); stroke-width: 2px; stroke-linejoin: round; }
+.outline.under { stroke: #000; stroke-opacity: .55; stroke-width: 5px; }
+.outline .dot { fill: var(--mark); }
+.outline.touched { stroke: #fff; stroke-width: 1.5px; stroke-dasharray: 5 4; }
+.lamp .dot { fill: #000; stroke: #fff; stroke-width: 1.5px; }
+.gizmo { stroke: #fff; stroke-width: 2px; }
+.gizmo path, .gizmo rect { fill: #fff; stroke: none; }
+.gizmo text { fill: #fff; stroke: #000; stroke-width: 2px; paint-order: stroke; text-anchor: middle; font-family: var(--font); }
+.tag { position: absolute; white-space: nowrap; pointer-events: none; }
+.unseen { position: absolute; left: 0; bottom: 0; }
+.unseen:empty { display: none; }
+.plan { background: var(--plan); }
+.plan svg { fill: none; stroke: var(--text); stroke-width: 1.25px; }
+.plan .grid { stroke: var(--line); stroke-width: 1px; }
+.plan .walls { stroke-width: 4px; }
+.plan text { fill: var(--text); stroke: none; font: .13px var(--font); }
+.plan .shape { cursor: pointer; pointer-events: all; }
+.plan .shape circle:first-child { pointer-events: stroke; }
+.plan .shape:hover { stroke-width: 2.5px; }
+.plan .current { stroke: var(--accent); stroke-width: 2.5px; }
+.plan .current text { fill: var(--accent); }
+.plan .dot { fill: currentColor; }
+
+.count { margin-left: auto; white-space: nowrap; }
+.row { display: flex; align-items: center; width: 100%; height: var(--row); padding-left: calc(var(--pad) + var(--depth) * var(--step)); padding-right: var(--pad); }
+.row span:last-child { margin-left: auto; }
+
+.title { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 0 var(--pad); }
+.title h1 { white-space: nowrap; }
+.component h3 { padding: 0 var(--pad); }
+.field { display: grid; grid-template-columns: var(--names) minmax(0, 1fr); align-items: center; min-height: var(--row); padding: 0 var(--pad); }
+.field input { width: 100%; min-width: 0; }
+.parts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.parts label { display: flex; align-items: center; min-width: 0; }
+.parts input { text-align: right; }
+.parts:has(.swatch) { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; }
+.amount { display: flex; align-items: center; }
+.credit { grid-column: 2; }
+.add > button, .add > input { width: 100%; }
+
+.filter { margin-left: auto; }
+.columns, .roster { display: none; }
+.editor[data-layout="3"] .roster { display: block; flex: none; }
+.editor[data-layout="3"] .filter { display: none; }
+.entry { display: grid; width: 100%; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 10px; }
+.entry .what { overflow: hidden; text-overflow: ellipsis; }
+.entry b, .latest b, .maker .name { font-weight: 600; }
+.undone .what, .undone .now, .undone .was, .beaten .now { text-decoration: line-through; }
+.entry .note { white-space: normal; }
+
+/* Time on the right, and the values under the sentence. */
+.entry .what { grid-area: 1 / 1 / 2 / 3; }
+.entry time { grid-area: 1 / 3; }
+.entry .now { grid-area: 2 / 1; }
+.entry .was { grid-area: 2 / 2 / 3 / 4; margin-left: 4px; }
+.entry .note { grid-area: 3 / 1 / 4 / 4; }
+
+/* With room for it, each change is one line, and the values line up in columns. */
+@container (min-width: 1600px) {
+    .editor[data-layout="3"] .columns, .editor[data-layout="3"] .entry { display: grid; grid-template-columns: var(--times) minmax(0, 1fr) var(--values) var(--values); column-gap: 12px; align-items: baseline; }
+    .editor[data-layout="3"] .entry time { grid-area: 1 / 1; }
+    .editor[data-layout="3"] .entry .what { grid-area: 1 / 2; }
+    .editor[data-layout="3"] .entry .was { grid-area: 1 / 3; margin: 0; text-align: right; }
+    .editor[data-layout="3"] .entry .now { grid-area: 1 / 4; text-align: right; }
+    .editor[data-layout="3"] .entry .note { grid-area: 2 / 2 / 3 / 5; }
+    .editor[data-layout="3"] .entry i { display: none; }
+    .columns span:nth-child(n + 3) { text-align: right; }
+}
+
+/* A maker's name, work and undo on one line, and under it the last ten minutes with a mark for each change. */
+.maker { display: grid; grid-template: "name job undo" auto "lane lane lane" 18px / var(--maker) auto minmax(0, 1fr); align-items: baseline; padding: 0 var(--pad); }
+.maker .name { grid-area: name; }
+.job { grid-area: job; }
+.lane { grid-area: lane; position: relative; align-self: stretch; }
+.undo { grid-area: undo; justify-self: end; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.job { white-space: nowrap; padding-right: 12px; }
+.tick { position: absolute; top: 0; bottom: 0; width: 9px; margin-left: -4px; }
+.tick::before { content: ""; position: absolute; inset: 3px; background: var(--dim); }
+.tick:hover::before { inset: 0 2px; background: var(--text); }
+.tick.current::before { background: var(--accent); inset: 0 3px; }
+.scale .lane { height: 18px; }
+.scale span { position: absolute; transform: translateX(-50%); }
+
+.asset svg { display: block; }
+.track { display: grid; grid-template-columns: var(--tracks) minmax(0, 1fr); width: 100%; height: var(--row); align-items: center; }
+.track > span { padding-left: var(--pad); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.keys { position: relative; height: 100%; margin-right: 24px; }
+.keys > * { position: absolute; }
+.keys b { top: calc(50% - 1px); height: 2px; background: var(--line); }
+.keys i { width: 9px; height: 9px; margin-left: -4.5px; top: calc(50% - 4.5px); background: var(--dim); transform: rotate(45deg); }
+.track.current i { background: var(--accent); }
+.ruler .keys, .marks .keys { cursor: pointer; }
+.ruler .keys span, .marks .keys span { top: 50%; transform: translateY(-50%); padding-left: 5px; border-left: 1px solid var(--dim); line-height: 1; }
+[data-shows="timeline"] { position: relative; }
+.playhead { position: absolute; inset: 0; height: auto; pointer-events: none; }
+.playhead em { width: 2px; margin-left: -1px; top: 0; bottom: 0; background: var(--accent); }
+[data-shows="console"] p { display: grid; grid-template-columns: var(--times) 7ch minmax(0, 1fr); column-gap: 12px; padding: 0 var(--pad); }
+.error b { color: var(--error); }
+
+.dock { align-items: center; height: var(--head); }
+.latest { margin: 0 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.palette { position: absolute; z-index: 2; top: 12cqh; left: 50%; transform: translateX(-50%); width: 580px; }
+.palette input { width: 100%; }
+.found button { display: grid; grid-template-columns: 17ch 1fr; width: 100%; align-items: center; height: var(--row); padding: 0 var(--pad); }
+.found b { font-weight: 600; }
+.found p { padding: 8px var(--pad); }

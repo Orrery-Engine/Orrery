@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Orrery editor, prototype</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="frame.css">
+<link rel="stylesheet" href="quiet.css">
+<link rel="stylesheet" href="printed.css">
+<link rel="stylesheet" href="typed.css">
+</head>
+<body>
+<div id="chooser">
+    <span>Prototype</span>
+    <div role="group" aria-label="Layout"><span>Layout</span>
+        <button data-layout="1">1 Familiar</button><button data-layout="2">2 Picture</button><button data-layout="3">3 Makers</button>
+    </div>
+    <div role="group" aria-label="Look"><span>Look</span>
+        <button data-look="1">1 Quiet</button><button data-look="2">2 Printed</button><button data-look="3">3 Typed</button>
+    </div>
+    <div class="choice"><input id="choice" readonly aria-label="Your choice"><button id="copy">Copy</button></div>
+</div>
+
+<div id="frame">
+<div class="editor">
+    <header class="bar">
+        <div class="place"><b>Zombies2</b><span>front-room</span></div>
+        <div class="tools" role="group" aria-label="Tools">
+            <button data-tool="select" title="Select (Q)"><kbd>Q</kbd>Select</button>
+            <button data-tool="move" title="Move (W)"><kbd>W</kbd>Move</button>
+            <button data-tool="rotate" title="Rotate (E)"><kbd>E</kbd>Rotate</button>
+            <button data-tool="scale" title="Scale (R)"><kbd>R</kbd>Scale</button>
+        </div>
+        <button id="snap" aria-pressed="false" title="Hold Ctrl to snap while you drag"><kbd>Ctrl</kbd>Snap 0.25 m</button>
+        <button id="undo" title="Undo your last change (Ctrl+Z)"></button>
+        <button id="commands"><span>Commands</span><kbd>Ctrl+K</kbd></button>
+        <button id="play" aria-pressed="false">Play</button>
+    </header>
+
+    <main class="panel view">
+        <div class="head">
+            <div class="tabs" role="tablist" aria-label="View">
+                <button role="tab" data-view="game">Game</button>
+                <button role="tab" data-view="scene">Scene</button>
+                <button role="tab" data-view="both">Side by side</button>
+            </div>
+            <span class="camera">Through the player's camera</span>
+            <button id="focus" aria-pressed="false" title="Focus on the selected object (F)"><kbd>F</kbd>Focus</button>
+        </div>
+        <div class="panes">
+            <div class="pane game"><svg></svg><div class="tag"></div><div class="tag touch"></div><p class="unseen"></p></div>
+            <div class="pane plan"><svg></svg></div>
+        </div>
+    </main>
+
+    <section class="panel tree" data-panel="scene" tabindex="-1" aria-label="Scene">
+        <div class="head"><h2><kbd>1</kbd>Scene</h2><span class="count"></span></div>
+        <div class="body"></div>
+    </section>
+
+    <section class="panel inspector" data-panel="inspector" tabindex="-1" aria-label="Inspector">
+        <div class="head"><h2><kbd>2</kbd>Inspector</h2></div>
+        <div class="body"></div>
+    </section>
+
+    <section class="panel activity" data-panel="activity" tabindex="-1" aria-label="Activity">
+        <div class="head"><h2><kbd>3</kbd>Activity</h2><div class="filter" role="group" aria-label="Show changes by"></div></div>
+        <div class="roster"></div>
+        <div class="columns"><span>Time</span><span>Change</span><span>Was</span><span>Now</span></div>
+        <div class="body"></div>
+    </section>
+
+    <section class="panel strip" tabindex="-1" aria-label="Content, timeline and console">
+        <div class="head"><div class="tabs" role="tablist" aria-label="Lower panel">
+            <button role="tab" data-tab="content"><kbd>4</kbd>Content</button>
+            <button role="tab" data-tab="timeline"><kbd>5</kbd>Timeline</button>
+            <button role="tab" data-tab="console"><kbd>6</kbd>Console</button>
+        </div></div>
+        <div class="body"></div>
+    </section>
+
+    <nav class="dock" aria-label="Panels put away">
+        <button data-open="scene"><kbd>1</kbd>Scene</button>
+        <button data-open="content"><kbd>4</kbd>Content</button>
+        <button data-open="timeline"><kbd>5</kbd>Timeline</button>
+        <button data-open="console"><kbd>6</kbd>Console</button>
+        <span class="latest"></span>
+        <button data-open="activity"><kbd>3</kbd>Activity</button>
+        <button data-open="inspector"><kbd>2</kbd>Inspector</button>
+    </nav>
+
+    <div class="palette" role="dialog" aria-label="Commands" hidden>
+        <input id="search" placeholder="Type a command" aria-label="Type a command" autocomplete="off" spellcheck="false">
+        <div class="found"></div>
+    </div>
+</div>
+</div>
+<script src="scene.js"></script>
+<script src="viewport.js"></script>
+<script src="editor.js"></script>
+</body>
+</html>

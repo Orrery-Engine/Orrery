@@ -1,0 +1,112 @@
+/* Look 3, Typed. For somebody whose hands stay on the keyboard. It comes from terminal programs such as
+   file managers and git clients: one typeface at one size, everything on the same grid of characters,
+   and no boxes. A panel starts with its number, its name and a line that runs to the edge, and stops
+   where the next line starts. The selected row gets a caret and coloured text and no fill. A number is
+   bare and lines up in its column. Rows are 20 px. The key for a thing is written beside it. */
+
+[data-look="3"] {
+    --font: "Cascadia Code", "Cascadia Mono", Consolas, monospace;
+    --size: 13px; --row: 20px; --head: 26px; --pad: 1ch; --step: 2ch; --gap: 0 2ch;
+    --names: 10ch; --times: 8ch; --values: 15ch; --tracks: 32ch; --maker: 8ch; --side: 376px; --upper: 40cqh; --lower: 210px;
+    --ground: #000; --text: #d6d6d6; --dim: #8f8f8f; --line: #4d4d4d; --scroll: #4d4d4d;
+    --accent: #ff8fc0; --mark: #ff8fc0; --error: #ff6a5c; --plan: #000;
+}
+[data-look="3"] .editor { line-height: 20px; padding: 0 1ch; }
+[data-look="3"] :is(h1, h2, h3) { font-size: 13px; }
+[data-look="3"] :is(b, h1, h2, h3, .maker .name) { font-weight: 600; }
+[data-look="3"] kbd { color: var(--accent); margin-right: 1ch; font-weight: 400; }
+[data-look="3"] :is(.count, .kind, .used, .credit, .job, time, .columns, .scale, .title span, .label, .ruler, .marks, .was, .camera, .place span, .field i, .entry i) { color: var(--dim); }
+[data-look="3"] button:hover:enabled { color: #fff; }
+[data-look="3"] button:is(.row, .entry, .asset, .track):hover { background: #1f1f1f; }
+
+/* The line that starts a panel. */
+[data-look="3"] .panel .head { gap: 1ch; }
+[data-look="3"] .panel .head::after { content: ""; flex: 1; order: 1; border-top: 1px solid var(--line); }
+[data-look="3"] .panel .head > :nth-child(n + 2) { order: 2; margin: 0; }
+
+[data-look="3"] .bar { height: 30px; gap: 4ch; padding: 0 1ch; }
+[data-look="3"] .tools { gap: 2ch; }
+[data-look="3"] .tools button[aria-pressed="true"] { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 5px; }
+[data-look="3"] .tools button[aria-pressed="true"] kbd { text-decoration: none; }
+[data-look="3"] :is(#snap, #focus, #play)[aria-pressed="true"] { color: var(--accent); }
+[data-look="3"] #undo::before { content: "Ctrl+Z "; color: var(--accent); }
+[data-look="3"] #commands { gap: 1ch; flex-direction: row-reverse; }
+[data-look="3"] #commands kbd { margin: 0; }
+
+[data-look="3"] .tabs { gap: 2ch; }
+[data-look="3"] .tabs button { color: var(--dim); }
+[data-look="3"] .tabs button[aria-selected="true"] { color: var(--text); font-weight: 600; }
+[data-look="3"] .tabs button::before { content: "\00a0"; }
+[data-look="3"] .tabs button::after { content: "\00a0"; }
+[data-look="3"] .tabs button[aria-selected="true"]::before { content: "["; color: var(--accent); }
+[data-look="3"] .tabs button[aria-selected="true"]::after { content: "]"; color: var(--accent); }
+[data-look="3"] .tag { background: #000; padding: 1px 1ch; }
+[data-look="3"] .tag b { color: var(--accent); }
+[data-look="3"] .tag.touch b { color: var(--text); }
+[data-look="3"] .unseen { background: #000; padding: 2px 1ch; }
+[data-look="3"] .plan .grid { stroke: #242424; }
+
+[data-look="3"] .row { position: relative; padding-left: calc(2ch + var(--depth) * var(--step)); }
+[data-look="3"] .row .recent { color: var(--text); }
+[data-look="3"] :is(.row, .found button)[aria-current="true"], [data-look="3"] :is(.row, .found button)[aria-current="true"] span { color: var(--accent); }
+[data-look="3"] .row[aria-current="true"] { font-weight: 600; }
+[data-look="3"] :is(.row, .found button)[aria-current="true"]::before { content: ">"; position: absolute; left: 0; }
+
+[data-look="3"] .title h1 { color: var(--accent); }
+[data-look="3"] .component { padding-top: 10px; }
+[data-look="3"] .field { grid-template-columns: var(--names) minmax(0, 32ch); padding-left: 3ch; }
+[data-look="3"] .field input { height: 20px; }
+[data-look="3"] .field input:hover { text-decoration: underline; text-underline-offset: 4px; }
+[data-look="3"] .field input:focus { outline: none; background: var(--accent); color: #000; }
+[data-look="3"] .parts { column-gap: 1ch; }
+[data-look="3"] .swatch { width: 3ch; height: 12px; align-self: center; }
+[data-look="3"] .amount input { width: 9ch; text-align: right; margin-right: 1ch; }
+[data-look="3"] .options { gap: 2ch; padding-left: 2ch; }
+[data-look="3"] .words input { padding-left: 2ch; }
+[data-look="3"] .options button { color: var(--dim); }
+[data-look="3"] .options button[aria-pressed="true"] { color: var(--text); text-decoration: underline var(--accent); text-underline-offset: 5px; }
+[data-look="3"] .credit { grid-column: 1 / 3; text-align: right; }
+[data-look="3"] .add { padding: 10px var(--pad); }
+[data-look="3"] .add > button::before { content: "+ "; color: var(--accent); }
+[data-look="3"] #filter { border-bottom: 1px solid var(--line); }
+[data-look="3"] #filter:focus { outline: none; border-color: var(--accent); }
+[data-look="3"] .add div { display: grid; padding-top: 4px; }
+
+[data-look="3"] .filter { gap: 1.5ch; }
+[data-look="3"] .filter button { color: var(--dim); }
+[data-look="3"] .filter button[aria-pressed="true"] { color: var(--accent); }
+[data-look="3"] .entry { padding: 0 var(--pad) 0 2ch; position: relative; }
+[data-look="3"] .entry.current .object { color: var(--accent); }
+[data-look="3"] .entry.current::before { content: ">"; color: var(--accent); position: absolute; left: 0; }
+[data-look="3"] [data-layout]:not([data-layout="3"]) .entry { padding-bottom: 6px; }
+[data-look="3"] :is(.beaten, .undone) :is(.now, .what) { color: var(--dim); }
+[data-look="3"] .columns { padding: 10px var(--pad) 0 2ch; }
+[data-look="3"] .maker { grid-template-rows: 20px 18px; padding: 0 var(--pad) 6px 2ch; }
+[data-look="3"] .maker .name[aria-pressed="true"] { color: var(--accent); }
+[data-look="3"] .undo { color: var(--dim); }
+[data-look="3"] .maker.scale { grid-template-rows: 0 20px; padding-bottom: 0; }
+[data-look="3"] .maker:not(.scale) .lane { border-bottom: 1px solid var(--line); }
+[data-look="3"] .tick:not(.current)::before { background: var(--text); inset: 6px 3px 0; }
+
+[data-look="3"] [data-shows="content"] { display: grid; grid-template-columns: repeat(auto-fill, minmax(34ch, 1fr)); column-gap: 3ch; align-content: start; padding-top: 4px; }
+[data-look="3"] .asset { display: grid; grid-template-columns: 54px 1fr auto; column-gap: 1ch; padding: 0 1ch 0 0; height: 44px; align-content: center; }
+[data-look="3"] .asset svg { grid-row: 1 / 3; width: 54px; height: 40px; }
+[data-look="3"] .asset .name { grid-column: 2 / 4; }
+[data-look="3"] .asset .kind { grid-column: 2; }
+[data-look="3"] .path { color: var(--dim); }
+[data-look="3"] .entry .path { color: inherit; }
+[data-look="3"] .keys i { background: var(--text); width: 7px; height: 7px; margin-left: -3.5px; top: 6.5px; transform: none; }
+[data-look="3"] .track.current i { background: var(--accent); }
+[data-look="3"] .track.current > span { color: var(--accent); }
+
+[data-look="3"] .dock { height: 30px; gap: 3ch; padding: 0 1ch; }
+[data-look="3"] .dock button[aria-pressed="true"] { color: var(--accent); font-weight: 600; }
+[data-look="3"] [data-layout="2"] > :is(.tree, .inspector, .activity, .strip) { background: #000; padding: 0 1ch; }
+[data-look="3"] .editor[data-layout="2"] { padding: 0; }
+[data-look="3"] [data-layout="2"] .view .head { padding: 0 1ch; }
+
+[data-look="3"] .palette { background: #000; border: 1px solid var(--dim); padding: 8px 1ch; }
+[data-look="3"] #search { height: 28px; padding: 0 2ch; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+[data-look="3"] .palette input:focus { outline: none; }
+[data-look="3"] .found button { position: relative; padding-left: 2ch; }
+[data-look="3"] .found button:hover:not([aria-current="true"]) { background: #1f1f1f; }
