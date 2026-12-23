@@ -17,6 +17,8 @@ const springs = {
     // How much of the shelf's height the scene gives up, and how much of the side column's width the shelf does.
     floor: { at: 1, speed: 0, pull: 7.5 },
     wall: { at: 1, speed: 0, pull: 8.2 },
+    // How far the shelf has grown for the timeline, which needs more height than the rest.
+    tall: { at: 0, speed: 0, pull: 8 },
     // The Play button, which leaves with the bar when only the view is wanted and stays, quietly, as Stop.
     play: { at: 0, speed: 0, pull: 8.5 },
     // How much of the view is the game's. The scene view has the rest.
@@ -49,7 +51,7 @@ const movers = document.querySelectorAll("body, .frame, .scene, .shelf, .spill, 
 
 function goals() {
     const open = !wanted.alone && !wanted.playing;
-    return { left: open && wanted.left, bottom: open && wanted.bottom, right: open && wanted.right, bar: open, marks: !wanted.playing, floor: wanted.bottom, wall: wanted.right, play: open || wanted.playing, game: wanted.playing ? 1 : views.shares[views.chosen] };
+    return { left: open && wanted.left, bottom: open && wanted.bottom, right: open && wanted.right, bar: open, marks: !wanted.playing, floor: wanted.bottom, wall: wanted.right, tall: tabs.chosen === "timeline", play: open || wanted.playing, game: wanted.playing ? 1 : views.shares[views.chosen] };
 }
 
 // Moves a spring on by some seconds, along the exact path of one that settles without swinging past. Says whether it's there.
@@ -89,6 +91,8 @@ function foresee() {
 function arrange() {
     const goal = goals();
     foresee();
+    // A preview nobody can stop, or see the time of, gives everything back.
+    if (!goal.bottom) preview.stop();
     // What is on its way out stops answering at once, and what is on its way in answers at once.
     document.querySelector(".bar").inert = !goal.bar;
     document.querySelector(".scene").inert = !goal.left;

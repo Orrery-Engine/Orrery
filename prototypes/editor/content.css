@@ -50,7 +50,7 @@
 .card:hover > .name { color: var(--ink); }
 .card[aria-selected="true"] > .name { background: var(--accentWash); color: var(--ink); }
 
-.missing { position: absolute; top: 44px; right: 0; bottom: 24px; left: 0; display: grid; place-items: center; margin: 0; color: var(--dim); pointer-events: none; }
+.missing { position: absolute; top: 0; right: 0; bottom: 24px; left: 0; display: grid; place-items: center; margin: 0; color: var(--dim); pointer-events: none; }
 .missing:not(:empty) { animation: arrive 200ms 60ms var(--ease) both; }
 
 /* Every picture has the same frame: a rim, brighter along the top where the light comes from. The rim lies over the picture. */

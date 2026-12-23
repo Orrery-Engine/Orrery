@@ -43,6 +43,7 @@ function entry(change, index) {
         "object.set": `${who} set ${on} <code>${change.path}</code>`,
         "object.add": `${who} added <code>${change.path}</code> to ${on}`,
         "object.remove": `${who} took <code>${change.path}</code> off ${on}`,
+        "timeline.move": `${who} moved a key of <code>${change.path}</code> in ${on}`,
         "object.create": `${who} created ${on}`,
         "object.delete": `${who} deleted ${on}`,
         "undo": `${who} undid <b>${change.of && called(change.of)}</b>`,
@@ -56,9 +57,12 @@ function entry(change, index) {
     const before = changes.findLast((other) => other.on === change.on && other.path === change.path && other.time < change.time);
     const replaced = "was" in change && before && before.maker !== change.maker && change.time - before.time < 60;
 
+    // A key is moved in time, whatever its value is measured in.
+    const unit = (change.of ?? change).command === "timeline.move" ? " s" : "";
+
     return `<li>
         ${dot(change.maker)}<span class="what">${sentences[change.command]}</span><time>${index ? clock(change.time).slice(0, 5) : clock(change.time)}</time>
-        ${"was" in change && !kept ? `<span class="change"><span class="was">${shown(change.path, change.was)}</span>${icon("arrow-right", 12)}<span class="now">${shown(change.path, change.now)}</span></span>` : ""}
+        ${"was" in change && !kept ? `<span class="change"><span class="was">${shown(change.path, change.was)}${unit}</span>${icon("arrow-right", 12)}<span class="now">${shown(change.path, change.now)}${unit}</span></span>` : ""}
         ${replaced ? `<span class="aside">Replaced ${before.maker === "You" ? "your" : before.maker + "'s"} ${shown(change.path, before.now)}, and ${before.maker === "You" ? "you were" : before.maker + " was"} told.</span>` : ""}
     </li>`;
 }
@@ -80,7 +84,7 @@ function feed() {
 }
 
 // A slider keeps the focus after it's let go, so focus alone doesn't mean somebody is busy. Typing does.
-const busy = () => held || document.querySelector(":popover-open") || (panel.contains(document.activeElement) && document.activeElement.matches("input"));
+const busy = () => held || preview.before || document.querySelector(":popover-open") || (panel.contains(document.activeElement) && document.activeElement.matches("input"));
 
 // A maker's change to a number counts through the values between, so the inspector, the marks and the light all go there together.
 const crossing = 1300;
@@ -126,7 +130,12 @@ function passage(object, path, from, to, lasting = crossing) {
     marks();
 }
 
-for (const kind of ["pointerdown", "keydown"]) panel.addEventListener(kind, () => arriving?.finish(), true);
+for (const kind of ["pointerdown", "keydown"]) panel.addEventListener(kind, (event) => {
+    arriving?.finish();
+    // Taking hold of a value ends a preview, so what's changed is what it was and not what the timeline made of it.
+    const plays = event.key === " " && !event.target.matches("button, input");
+    if (event.target.closest(".value") && event.key !== "Tab" && !plays) preview.finish();
+}, true);
 
 // One of the changes scene.js holds in `coming` arrives every few seconds. It waits while a person is in the middle of one of their own.
 function land() {

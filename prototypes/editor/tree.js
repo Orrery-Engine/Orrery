@@ -137,6 +137,8 @@ list.addEventListener("keydown", (event) => {
     const row = event.target.closest(".row");
     if (!row || event.target.closest(".care") || event.ctrlKey || event.altKey || event.metaKey) return;
     const object = picked(row);
+    // The row that's selected already leaves Space to the timeline.
+    if (event.key === " " && object === chosen && tabs.chosen === "timeline") return;
     const open = row.getAttribute("aria-expanded");
     if ((event.key === "ArrowLeft" && open === "true") || (event.key === "ArrowRight" && open === "false")) {
         event.preventDefault();

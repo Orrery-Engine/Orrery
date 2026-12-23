@@ -29,5 +29,5 @@ document.getElementById("focus").addEventListener("click", focus);
 
 // A button pressed with the pointer gives the keys back to the editor, or the next key would ring it.
 document.addEventListener("click", (event) => {
-    if (event.detail && event.target.closest(".view button, .bar button, .scene > header button")) document.activeElement.closest("button")?.blur();
+    if (event.detail && event.target.closest(".view button, .bar button, .scene > header button, #tabs button, .transport button")) document.activeElement.closest("button")?.blur();
 });

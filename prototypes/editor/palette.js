@@ -30,6 +30,7 @@ const smaller = 13 / 17;
 function summon() {
     if (held || wanted.playing) return;
     if (palette.wanted) return dismiss(true);
+    preview.finish();
     document.querySelector(":popover-open")?.hidePopover();
     palette.from = document.activeElement;
     palette.wanted = true;

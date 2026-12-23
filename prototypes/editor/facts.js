@@ -19,6 +19,7 @@ function describe(asset) {
     panel.innerHTML = `<div class="shown">${still(asset, { large: true })}</div>
         <div class="title"><div><h2>${asset.name}</h2><span>${titled(sort(asset).one)}</span></div></div>
         <section class="part"><dl>${Object.entries(facts).map(([name, fact]) => `<dt>${name}</dt><dd>${fact}</dd>`).join("")}</dl></section>
+        ${asset.name === timeline.name ? `<button class="unroll">${icon("panel-bottom", 14)}Open the timeline</button>` : ""}
         <section class="part used"><h3>Used by</h3><ul></ul></section>`;
     use(asset);
     panel.scrollTop = 0;
@@ -38,6 +39,7 @@ function use(asset) {
 }
 
 panel.addEventListener("click", (event) => {
+    if (event.target.closest(".unroll")) return tabs.show("timeline");
     const user = event.target.closest(".user");
     if (!user) return;
     const object = picked(user);

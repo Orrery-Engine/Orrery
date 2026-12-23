@@ -28,6 +28,7 @@ const past = {
 function called(change) {
     if (change.path === "editor.hidden") return `${change.now ? "Hide" : "Show"} ${change.on}`;
     if (change.path === "editor.locked") return `${change.now ? "Lock" : "Unlock"} ${change.on}`;
+    if (change.command === "timeline.move") return `Move a key in ${change.on}`;
     const verbs = { "object.set": "Set", "object.add": "Add", "object.remove": "Remove", "object.create": "Create", "object.delete": "Delete" };
     return `${verbs[change.command]} ${change.on} ${change.path ?? ""}`.trim();
 }
@@ -38,6 +39,7 @@ const since = (change, touches) => changes.slice(changes.indexOf(change) + 1).fi
 // Takes back the last change, or puts back the last one taken back.
 function back(command) {
     const undoing = command === "undo";
+    preview.finish();
     if (held || busy()) return;
     const change = (undoing ? past.done : past.undone).pop();
     if (!change) return;
@@ -46,7 +48,14 @@ function back(command) {
     const object = change.objects?.[0] ?? objects.find((object) => object.name === change.on);
     const reversal = { time: present(), maker: "You", command, of: change, on: change.on, path: change.path };
 
-    if (change.command === "object.set") {
+    if (change.command === "timeline.move") {
+        const [from, to] = undoing ? [change.now, change.was] : [change.was, change.now];
+        changes.push({ ...reversal, was: from, now: to });
+        tabs.show("timeline");
+        reel.take(change.key);
+        shift(change.key, to);
+        retake();
+    } else if (change.command === "object.set") {
         const [from, to] = undoing ? [change.now, change.was] : [change.was, change.now];
         if (!same(object.values[change.path] ?? false, from)) {
             const other = since(change, (other) => other.path === change.path);

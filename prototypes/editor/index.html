@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="frame.css">
 <link rel="stylesheet" href="viewport.css">
 <link rel="stylesheet" href="content.css">
+<link rel="stylesheet" href="shelf.css">
 <link rel="stylesheet" href="palette.css">
 <script src="movement.js"></script>
 </head>
@@ -129,18 +130,39 @@
     <section class="panel shelf" aria-label="Shelf">
         <i class="surface" data-lit="bottom"></i>
         <header>
-            <div class="segments" role="tablist">
+            <div class="segments" id="tabs" role="tablist" aria-label="Shelf">
                 <i class="thumb"></i>
-                <button role="tab" aria-selected="true">Content</button>
-                <button role="tab" aria-selected="false">Timeline</button>
-                <button role="tab" aria-selected="false">Console<span class="alert" title="1 error"></span></button>
+                <button role="tab" data-tab="content" aria-controls="pageContent" aria-selected="true">Content</button>
+                <button role="tab" data-tab="timeline" aria-controls="pageTimeline" aria-selected="false" tabindex="-1">Timeline</button>
+                <button role="tab" data-tab="console" aria-controls="pageConsole" aria-selected="false" tabindex="-1">Console<span class="alert" title="1 error"></span></button>
             </div>
-            <div class="segments kinds" id="kinds" role="radiogroup" aria-label="Kind of content"></div>
-            <label class="field search"><i data-icon="search"></i><input id="finder" placeholder="Find" aria-label="Find content" spellcheck="false"></label>
+            <div class="own" data-page="content">
+                <div class="segments kinds" id="kinds" role="radiogroup" aria-label="Kind of content"></div>
+                <label class="field search"><i data-icon="search"></i><input id="finder" placeholder="Find" aria-label="Find content" spellcheck="false"></label>
+            </div>
+            <div class="own transport" data-page="timeline" hidden inert>
+                <button class="tool" id="roll"></button>
+                <button class="tool" id="halt" title="Stop, and put everything back (Esc)" aria-label="Stop, and put everything back"><i data-icon="stop" data-size="14"></i></button>
+                <span class="now"><b id="clock">0.00</b> s</span><span id="whole"></span>
+                <span class="waiting" id="waiting" role="status">Only a preview. Makers' changes wait until you stop.</span>
+            </div>
+            <div class="own" data-page="console" hidden inert></div>
             <button class="tool" id="shut" title="Close the shelf"><i data-icon="chevron-down"></i></button>
         </header>
-        <ul class="assets" id="assets" role="listbox" aria-label="Content" aria-orientation="horizontal"></ul>
-        <p class="missing" id="missing" role="status"></p>
+        <div class="page" id="pageContent" data-page="content" role="tabpanel" aria-label="Content">
+            <ul class="assets" id="assets" role="listbox" aria-label="Content" aria-orientation="horizontal"></ul>
+            <p class="missing" id="missing" role="status"></p>
+        </div>
+        <div class="page reel" id="pageTimeline" data-page="timeline" role="tabpanel" aria-label="Timeline" hidden inert>
+            <ul class="tracks" id="tracks"></ul>
+            <div class="lanes" id="lanes">
+                <div class="ruler" aria-hidden="true"></div>
+                <div class="cues"></div>
+                <div class="strips"></div>
+                <div class="playhead" role="slider" tabindex="0" aria-label="Playhead" aria-valuemin="0" aria-valuemax="8"><i></i></div>
+            </div>
+        </div>
+        <div class="page" id="pageConsole" data-page="console" role="tabpanel" aria-label="Console" hidden inert></div>
     </section>
 </main>
 
@@ -208,7 +230,10 @@
 <script src="edges.js"></script>
 <script src="makers.js"></script>
 <script src="stage.js"></script>
+<script src="tabs.js"></script>
 <script src="offers.js"></script>
+<script src="preview.js"></script>
+<script src="reel.js"></script>
 <script src="palette.js"></script>
 <script src="keys.js"></script>
 <script src="editor.js"></script>

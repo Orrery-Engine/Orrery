@@ -95,16 +95,17 @@ const coming = [
     { maker: "Otis", on: "Window", path: "mesh.shadows", now: false },
 ];
 
-// Key times are in seconds on an eight second timeline.
+// A knock at the door. The draught puts the Lamp out for a moment and it flares, the player looks up, and the door swings open and lets
+// the moon in. Key times are in seconds on an eight second timeline, and `values` has the value at each of them.
 const timeline = {
     name: "door-opens",
     length: 8,
     marks: [{ name: "knock", time: 1.4 }, { name: "latch", time: 3.2 }, { name: "wide open", time: 5.6 }],
     tracks: [
-        { on: "Door", path: "transform.rotation", keys: [3.2, 4.1, 5.6] },
-        { on: "Lamp", path: "light.lumens", keys: [0, 1.4, 1.6, 3.4, 4.8] },
-        { on: "Camera", path: "transform.rotation", keys: [1.4, 2.1, 5.2, 6.4] },
-        { on: "Moon", path: "light.lumens", keys: [3.2, 5.6] },
+        { on: "Door", path: "script.openAngle", keys: [3.2, 4.1, 5.6], values: [0, 16, 105] },
+        { on: "Lamp", path: "light.lumens", keys: [0, 1.4, 1.6, 1.9, 3.4, 4.8], values: [450, 450, 50, 1400, 520, 260] },
+        { on: "Camera", path: "transform.rotation", keys: [1.4, 2.1, 5.2, 6.4], values: [[-3, -2, 0], [2, 5, 0], [4, 8, 1.5], [-3, -2, 0]] },
+        { on: "Moon", path: "light.lumens", keys: [3.2, 5.6], values: [200, 1500] },
     ],
 };
 

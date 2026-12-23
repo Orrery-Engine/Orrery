@@ -288,8 +288,13 @@ function actionOffers() {
     const sight = (name, label, about) => ({ name: label, picture: icon("image"), about, side: views.chosen === name ? "Showing" : "", run: () => views.show(name) });
     const side = (name, label) => ({ name: `${wanted[name] ? "Hide" : "Show"} ${label}`, picture: icon(`panel-${name}`), run: () => turn(name) });
     const movement = (choice, label, about) => ({ name: label, about, picture: icon("rotate-3d"), side: calm.choice === choice ? "Chosen" : "", run: () => choose(choice) });
+    const page = (name, about) => ({ name: `Open the ${name}`, picture: icon("panel-bottom"), about, side: tabs.chosen === name ? "Showing" : "", run: () => tabs.show(name) });
     const actions = [
         { name: "Play", picture: icon("play"), about: "Run the game in the whole window", run: () => turn("playing") },
+        page("content", "What the game is made of"),
+        page("timeline", `${timeline.name}, and what it does to the room`),
+        page("console", "What the engine has said"),
+        { name: `Preview ${timeline.name}`, picture: icon("play"), about: "Play the timeline over the scene", keys: ["Space"], run: () => (tabs.show("timeline"), preview.play()) },
         tool("select", "Select", "Q", "mouse-pointer-2"),
         tool("move", "Move", "W", "move-3d"),
         tool("rotate", "Rotate", "E", "rotate-3d"),

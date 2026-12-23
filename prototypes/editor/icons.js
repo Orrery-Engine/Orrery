@@ -37,8 +37,14 @@ const lucide = {
     "video": '<path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5" /> <rect x="2" y="6" width="14" height="12" rx="2" />',
 };
 
+// Drawn by hand to match, for what the set above has nothing for.
+const drawn = {
+    "pause": '<path d="M8 5v14" /> <path d="M16 5v14" />',
+    "stop": '<rect x="5" y="5" width="14" height="14" rx="2" />',
+};
+
 // Lucide draws on a 24 unit grid with a stroke of 2. look.css thins the stroke so a 16 pixel icon keeps a line of about one pixel.
-const icon = (name, size = 16) => `<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${lucide[name]}</svg>`;
+const icon = (name, size = 16) => `<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">${lucide[name] ?? drawn[name]}</svg>`;
 
 // Static markup asks for an icon with <i data-icon="search"></i>.
 function icons(root) {

@@ -152,6 +152,7 @@ const drags = {
 // Takes hold of a handle and carries the object with it until it's let go. Escape puts the object back.
 function grab(press, sight, handle) {
     arriving?.finish();
+    preview.finish();
     const object = chosen;
     const path = { move: "transform.position", rotate: "transform.rotation", scale: "transform.scale" }[tools.chosen];
     const was = object.values[path];

@@ -159,7 +159,7 @@ function take(asset) {
 
 // Leads from somewhere else in the editor to an asset's card, whatever the shelf was showing.
 function reveal(asset) {
-    if (!wanted.bottom) turn("bottom");
+    tabs.show("content");
     if (!fits(asset)) {
         finder.value = "";
         if (showing !== asset.kind) choosing("all");
@@ -175,6 +175,9 @@ strip.addEventListener("click", (event) => {
     const asset = carded(event.target);
     if (asset) take(asset);
 });
+
+// The one timeline that can be played opens from its card.
+strip.addEventListener("dblclick", (event) => carded(event.target)?.name === timeline.name && tabs.show("timeline"));
 
 // The next of a row's buttons or cards for a key, or nothing if the key isn't one that moves.
 function neighbour(row, from, key) {

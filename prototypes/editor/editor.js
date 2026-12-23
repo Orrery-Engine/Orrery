@@ -49,6 +49,7 @@ function select(object, asset = null) {
     if (asset) describe(asset);
     else inspector(object, true);
     ring();
+    reel.ring();
     marks(true);
 }
 
@@ -63,11 +64,13 @@ titles();
 inspector(chosen);
 label();
 rule();
+reel.build();
 for (const segments of document.querySelectorAll(".segments")) glide(segments, true);
 glide(dock, true);
 sized.observe(document.querySelector(".picture"));
 sized.observe(gameSight.pane);
 fitted.observe(scenePane);
+laid.observe(lanes);
 new ResizeObserver(foresee).observe(shell);
 addEventListener("resize", foresee);
 burning();
