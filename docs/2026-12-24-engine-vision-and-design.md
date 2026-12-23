@@ -2,7 +2,7 @@
 
 Author: Alejandro Vicente Vasquez
 Date: 24 December 2026
-Revision: 4
+Revision: 5
 Status: proposal. Nothing is built and nothing in it is approved.
 
 ## Tags and terms
@@ -183,7 +183,7 @@ Files also change outside the hub: a git pull, a hand edit, or the CLI working w
 - **Same job, same workspace.** Makers sharing a job connect to one hub and see each other's commands as they land. Each starts its own runner.
 - **Watching.** The editor can attach to any workspace's hub.
 
-Claims on an object ("Remy is working on this") and per-maker drafts inside a shared workspace come in stage 6.
+Claims on an object ("Remy is working on this") and per-maker drafts inside a shared workspace come in stage 6. So does live editing across computers. Until then a hub answers only its own machine, and people on other machines work in workspaces of their own and merge.
 
 ### Simulation, captures and checks
 
@@ -369,7 +369,10 @@ Each stage answers one question and ends in something that runs. No stage has a 
 - The second and third graphics tiers, settings menu, export.
 - Done when the owner accepts the front room against the target picture in Zombies2's roadmap, the stage 5 budgets pass, and an exported build starts on a second PC.
 
-**6. Wider.** Claims and drafts on the hub, graph editors beyond state machines, the 2D toolkit, and a report for each change with before and after captures.
+**6. Wider.** Can people on different computers edit one level together, each with their own agents?
+- Live editing across computers. A hub accepts connections over a network, each person signs in, and a person's agents work under that person's name. Commands are ordered and merged as they are on one machine.
+- Claims and drafts on the hub, graph editors beyond state machines, the 2D toolkit, and a report for each change with before and after captures.
+- Done when two people on two computers, each with an agent, edit one scene at once and every command is applied or reported back to its maker.
 
 **7. Other platforms.** Linux first.
 
@@ -383,6 +386,7 @@ Each stage answers one question and ends in something that runs. No stage has a 
 - **Luau.** The only debugger found is a small third-party project, and the bindings have to be generated in-house [summary].
 - **The HUD system.** Text layout and rendering are a lot of work to do well. If it stalls in stage 3, the fallback is RmlUi with the rule breaks written down.
 - **macOS.** NVRHI has no Metal backend [summary]. A Mac version needs MoltenVK or a second renderer.
+- **A hub on a network.** Live editing across computers means the hub accepts connections from outside its own machine. That needs sign-in, encryption and a decision about who may run commands, none of which the local hub has [call]. It is stage 6 work and gets a design of its own first.
 - **Upkeep.** Each library is a dependency somebody has to keep current.
 
 ## 14. Open decisions
