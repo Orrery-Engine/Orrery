@@ -16,8 +16,13 @@ add_link_options(/INCREMENTAL:NO)
 file(GLOB_RECURSE engineFiles CONFIGURE_DEPENDS engine/*.h engine/*.cpp)
 add_library(engine STATIC ${engineFiles})
 target_include_directories(engine PUBLIC engine)
-target_link_libraries(engine PUBLIC flecs::flecs_static yyjson httplib::httplib enkiTS Tracy::TracyClient)
+# bcrypt is Windows's own, for the random bytes in windows.cpp.
+target_link_libraries(engine PUBLIC flecs::flecs_static yyjson httplib::httplib enkiTS Tracy::TracyClient bcrypt)
 target_precompile_headers(engine PRIVATE engine/pch.h)
+
+add_executable(orrery-hub apps/hub/main.cpp)
+target_link_libraries(orrery-hub PRIVATE engine)
+target_sources(orrery-hub PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 
 file(GLOB_RECURSE testFiles CONFIGURE_DEPENDS tests/*.cpp)
 add_executable(tests ${testFiles})
@@ -27,3 +32,6 @@ target_sources(tests PRIVATE cmake/longPaths.manifest)
 
 enable_testing()
 add_test(NAME unit COMMAND tests)
+# The programs as somebody runs them. The script finds them in build/dev.
+find_program(powershell NAMES pwsh powershell REQUIRED)
+add_test(NAME cli COMMAND ${powershell} -NoProfile -File ${CMAKE_SOURCE_DIR}/tests/cli.ps1)

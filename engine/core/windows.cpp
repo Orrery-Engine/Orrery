@@ -3,7 +3,8 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
-// After windows.h, whose types it uses.
+// After windows.h, whose types they use.
+#include <bcrypt.h>
 #include <psapi.h>
 
 #include <chrono>
@@ -63,6 +64,30 @@ uint64_t memory() {
 
 double now() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+Result<Ok> random(std::span<uint8_t> bytes) {
+    auto status = BCryptGenRandom(nullptr, bytes.data(), static_cast<ULONG>(bytes.size()), BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+    if (status == 0) return Ok{};
+    return Error{"invalid", "", "Windows gave no random bytes. Restart the computer, then try again.", "",
+                 "Windows status " + std::to_string(status)};
+}
+
+void Unlock::operator()(void* file) const {
+    CloseHandle(file);
+}
+
+Result<Lock> lock(const std::filesystem::path& file) {
+    // Sharing nothing is what makes it a lock. The handle isn't inherited, so no child process can keep holding it.
+    HANDLE held = CreateFileW(file.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (held != INVALID_HANDLE_VALUE) return Lock(held);
+
+    auto failure = GetLastError();
+    auto refuse = [&](const char* code, const char* detail) {
+        return Error{code, spell(file), detail, "", "Windows error " + std::to_string(failure)};
+    };
+    if (failure == ERROR_SHARING_VIOLATION) return refuse("busy", "Another program holds this file.");
+    return refuse("invalid", "The file couldn't be opened. Check that the folder is there and you can write to it.");
 }
 
 } // namespace orrery::platform

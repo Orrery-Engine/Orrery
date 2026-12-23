@@ -151,6 +151,14 @@ TEST_CASE_FIXTURE(Desk, "each applied change takes the next number and reaches t
     CHECK(hub->seq() == 2);
 }
 
+TEST_CASE_FIXTURE(Desk, "opening a hub leaves a temporary file that another process may be about to swap in") {
+    auto temporary = file(lamp);
+    temporary += ".tmp";
+    spill(temporary, "half");
+    open();
+    CHECK(slurp(temporary) == "half");
+}
+
 TEST_CASE_FIXTURE(Desk, "two makers setting different properties of one object both keep their value") {
     open();
     call("remy", "object.set", setting(lamp, "light.lumens", "450"));
@@ -454,14 +462,6 @@ TEST_CASE_FIXTURE(Desk, "replaying the log into a fresh copy of the scene gives 
     REQUIRE(call("remy", "redo").ok());
     REQUIRE(call("remy", "undo").ok());
     CHECK(replayed() == hub->hash(scene));
-}
-
-TEST_CASE_FIXTURE(Desk, "opening a hub removes the temporary files that killed writes left") {
-    auto left = file(lamp);
-    left += ".tmp";
-    spill(left, "half");
-    open();
-    CHECK_FALSE(files::exists(left));
 }
 
 TEST_CASE_FIXTURE(Desk, "a file the hub writes or erases is no longer listed as a problem") {

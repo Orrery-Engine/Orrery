@@ -49,7 +49,6 @@ Hub::Hub(Project project, const Schema& schema, const Migrations& migrations)
 Result<std::unique_ptr<Hub>> Hub::open(const disk::path& workspace, const Schema& schema, const Migrations& migrations) {
     auto project = Project::open(workspace);
     if (!project.ok()) return project.error();
-    project.value().sweep();
     std::unique_ptr<Hub> hub(new Hub(std::move(project.value()), schema, migrations));
     const auto& files = hub->project;
 

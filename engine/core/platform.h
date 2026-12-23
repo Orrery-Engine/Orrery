@@ -4,6 +4,8 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
+#include <span>
 #include <string>
 
 // What the engine asks the operating system for. Each system gets one file that answers, and windows.cpp is the first.
@@ -21,5 +23,16 @@ uint32_t pid();
 bool alive(uint32_t pid); // true too for a process this one isn't allowed to open
 uint64_t memory();        // this process's working set, in bytes
 double now();             // seconds on a monotonic clock
+
+// Fills bytes from the system's secure generator, for what nobody may guess. Random in core/random.h is for replays.
+Result<Ok> random(std::span<uint8_t> bytes);
+
+// A file held so that nobody else can open it. The system lets go when the process ends, however it ends.
+struct Unlock {
+    void operator()(void* file) const;
+};
+using Lock = std::unique_ptr<void, Unlock>;
+// Makes the file when it isn't there, and leaves it there. busy when somebody else has it.
+Result<Lock> lock(const std::filesystem::path& file);
 
 } // namespace orrery::platform

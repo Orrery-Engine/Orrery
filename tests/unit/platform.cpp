@@ -2,7 +2,9 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <process.h>
@@ -160,4 +162,29 @@ TEST_CASE_FIXTURE(Folder, "a path that isn't valid Unicode is spelled with a rep
     CHECK(outcome.error().code == "notFound");
     auto folder = root.u8string();
     CHECK(outcome.error().path == std::string(folder.begin(), folder.end()) + "\\odd\xEF\xBF\xBD.json");
+}
+
+TEST_CASE("random bytes differ from one call to the next") {
+    std::array<uint8_t, 16> first{}, second{};
+    REQUIRE(platform::random(first).ok());
+    REQUIRE(platform::random(second).ok());
+    CHECK(first != second);
+}
+
+TEST_CASE_FIXTURE(Folder, "a locked file can't be locked again until the lock is let go") {
+    auto file = root / u8"lás";
+    {
+        auto held = platform::lock(file);
+        REQUIRE(held.ok());
+        auto again = platform::lock(file);
+        REQUIRE_FALSE(again.ok());
+        CHECK(again.error().code == "busy");
+    }
+    CHECK(platform::lock(file).ok());
+}
+
+TEST_CASE_FIXTURE(Folder, "a lock in a folder that isn't there is invalid") {
+    auto held = platform::lock(root / "gone" / "lock");
+    REQUIRE_FALSE(held.ok());
+    CHECK(held.error().code == "invalid");
 }
