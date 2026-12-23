@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <map>
@@ -181,10 +182,39 @@ TEST_CASE("doubles at the extremes read back as the same double") {
         CHECK(read == Json(number));
         CHECK_FALSE(read.isInt());
     }
-    // The shortest form wins, even where it's the one with an exponent.
-    CHECK(orrery::write(Json(100000.0)) == "1e+05\n");
+}
+
+TEST_CASE("sizes from a ten millionth up to 1e21 are written in plain digits") {
+    CHECK(orrery::write(Json(100000.0)) == "100000.0\n");
     CHECK(orrery::write(Json(800.0)) == "800.0\n");
+    CHECK(orrery::write(Json(1e-7)) == "0.0000001\n");
+    CHECK(orrery::write(Json(-1e-7)) == "-0.0000001\n");
+    CHECK(orrery::write(Json(std::nextafter(1e-7, 1.0))) == "0.00000010000000000000001\n");
+    CHECK(orrery::write(Json(std::nextafter(1e21, 0.0))) == "999999999999999900000.0\n");
+    CHECK(orrery::write(Json(-std::nextafter(1e21, 0.0))) == "-999999999999999900000.0\n");
+    CHECK(orrery::write(Json(1.2345678901234568e20)) == "123456789012345680000.0\n");
+}
+
+TEST_CASE("sizes outside that range are written with an exponent") {
+    CHECK(orrery::write(Json(std::nextafter(1e-7, 0.0))) == "9.999999999999998e-08\n");
+    CHECK(orrery::write(Json(-std::nextafter(1e-7, 0.0))) == "-9.999999999999998e-08\n");
     CHECK(orrery::write(Json(1e21)) == "1e+21\n");
+    CHECK(orrery::write(Json(-1e21)) == "-1e+21\n");
+    CHECK(orrery::write(Json(std::nextafter(1e21, 2e21))) == "1.0000000000000001e+21\n");
+    // Plain digits and an exponent are the same length here, and to_chars left to itself would pick plain.
+    CHECK(orrery::write(Json(1.2345678901234568e21)) == "1.2345678901234568e+21\n");
+}
+
+TEST_CASE("a number on either side of the switch reads back as the same double") {
+    for (double edge : {1e-7, std::nextafter(1e-7, 0.0), 1e21, std::nextafter(1e21, 0.0), 1.2345678901234568e21}) {
+        for (double number : {edge, -edge}) {
+            auto written = orrery::write(Json(number));
+            CAPTURE(written);
+            auto read = orrery::parse(written).value();
+            CHECK(read == Json(number));
+            CHECK_FALSE(read.isInt());
+        }
+    }
 }
 
 TEST_CASE("a number that is not finite is never written") {

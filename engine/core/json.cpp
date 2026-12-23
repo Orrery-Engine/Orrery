@@ -12,6 +12,9 @@ namespace orrery {
 
 // In bytes. An object file is far smaller, and this stops a wrong file from filling the hub's memory.
 constexpr size_t textLimit = 8 * 1024 * 1024;
+// The sizes a double is written in plain digits, from the first up to the second. People edit these files by hand, and outside
+// this range the zeros run long enough that an exponent is easier to read.
+constexpr double plainFrom = 1e-7, plainBelow = 1e21;
 
 // yyjson reads the buffer in place: its strings and numbers point into it, and how far in says where they were written.
 // It also changes the buffer as it goes, so lines are counted in the text as it arrived.
@@ -120,12 +123,33 @@ static void decimal(double value, std::string& out) {
     // Negative zero equals zero, so it has to write the same bytes.
     if (value == 0) value = 0;
 
-    // The longest shortest form of a double is 24 characters.
+    auto size = std::abs(value);
+    bool plain = value == 0 || (size >= plainFrom && size < plainBelow);
+    // Above 2^53, to_chars in plain digits prints the whole number exactly, which is more digits than reading it back needs.
+    bool padded = plain && size >= 0x1p53;
+    // Left to choose a form, to_chars takes whichever is shorter.
+    auto format = plain && !padded ? std::chars_format::fixed : std::chars_format::scientific;
+
+    // The longest either form gets here is under 32 characters.
     char digits[32];
-    std::string_view written(digits, std::to_chars(digits, digits + sizeof digits, value).ptr);
-    out += written;
-    // Without one of these it would be read back as an integer.
-    if (written.find_first_of(".e") == std::string_view::npos) out += ".0";
+    std::string_view written(digits, std::to_chars(digits, digits + sizeof digits, value, format).ptr);
+    if (!padded) {
+        out += written;
+        // Without a point in plain digits it would be read back as an integer.
+        if (plain && written.find('.') == std::string_view::npos) out += ".0";
+        return;
+    }
+
+    // The exponent form, such as -1.25e+20, has the fewest digits. They're kept and the zeros written out.
+    auto mark = written.find('e');
+    int exponent = 0;
+    std::from_chars(written.data() + mark + 2, written.data() + written.size(), exponent);
+    auto start = out.size();
+    out += written.substr(0, mark);
+    if (auto point = out.find('.', start); point != std::string::npos) out.erase(point, 1);
+    // A sign, then one digit more than the exponent.
+    out.append(start + (value < 0) + exponent + 1 - out.size(), '0');
+    out += ".0";
 }
 
 static void append(const Json& value, size_t indent, std::string& out) {
