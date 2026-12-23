@@ -34,3 +34,7 @@ The research notes in the Zombies2 project say Epic's agent server can be called
 ## Files changed outside the hub
 
 Editors and git write a file in several steps, and reading it halfway through gives us half a file. The watcher waits until a file has stopped changing before it reads, and a file that still fails its checks is reported while the hub keeps the last good version.
+
+## Lessons
+
+When makers can undo, test it by letting several of them loose on a few objects and then undoing everything back to the starting hash. In Task 10 our undo rules looked complete on paper, and two gaps came out while building them. A run like that caught the worse one, where an ID used twice let one maker's undo delete another's object with nobody told. Match the exact words of "There's nothing to undo." in such a test, because other refusals share its `notFound` code and the first version was fooled by one.
