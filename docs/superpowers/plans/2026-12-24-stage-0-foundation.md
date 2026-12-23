@@ -268,7 +268,7 @@ uint64_t fnv(std::string_view bytes);        // FNV-1a, 64 bit
 std::string hex(uint64_t value);             // 16 lowercase digits
 ```
 
-Writing rules: two-space indent, LF, one trailing LF, keys in bytewise order, each map entry on its own line, an array of numbers on one line as `[1.2, 0.0, 2.1]`, any other array one element per line. An integer writes with no point. A double writes in the shortest form that reads back to the same value (`std::to_chars`), with `.0` added when that form has no point or exponent. Negative zero writes as `0.0`.
+Writing rules: two-space indent, LF, one trailing LF, keys in bytewise order, each map entry on its own line, an array of numbers on one line as `[1.2, 0.0, 2.1]`, any other array one element per line. An integer writes with no point. A double writes with the fewest digits that read back to the same value (`std::to_chars`). It writes in plain digits when its size is at least 1e-7 and under 1e21, so 100000 lumens is `100000.0` in a file somebody edits by hand, and with an exponent outside that range. `.0` is added when the plain form has no point. Negative zero writes as `0.0`.
 
 Reading rules: a byte order mark and CRLF are accepted. A comment, a trailing comma or a duplicate key is `invalid`, with the line number in `detail`. `NaN`, `Infinity` and a number outside `double` are `range`. Text over 8 MiB is `invalid`.
 
