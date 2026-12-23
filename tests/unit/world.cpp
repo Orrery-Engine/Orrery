@@ -1,0 +1,291 @@
+#include "world/world.h"
+#include "describe/builtin.h"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <limits>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+struct Fixture {
+    orrery::Schema schema;
+    orrery::Random random{7};
+    Fixture() { orrery::builtin(schema); }
+    orrery::Id fresh() { return orrery::Id::make(orrery::Id::Kind::object, random); }
+};
+
+TEST_CASE_FIXTURE(Fixture, "destroying an object destroys everything under it") {
+    orrery::World world(schema);
+    auto room = fresh(), lamp = fresh(), bulb = fresh();
+    world.create(room, "Room");
+    world.create(lamp, "Lamp", room);
+    world.create(bulb, "Bulb", lamp);
+    CHECK(world.destroy(lamp).size() == 2);
+    CHECK(world.has(room));
+    CHECK_FALSE(world.has(bulb));
+}
+
+TEST_CASE_FIXTURE(Fixture, "an object can't be put under itself or its own child") {
+    orrery::World world(schema);
+    auto lamp = fresh(), bulb = fresh();
+    world.create(lamp, "Lamp");
+    world.create(bulb, "Bulb", lamp);
+    CHECK(world.reparent(lamp, bulb).error().code == "cycle");
+    CHECK(world.reparent(lamp, lamp).error().code == "cycle");
+}
+
+TEST_CASE_FIXTURE(Fixture, "creating an object with an ID in use is refused") {
+    orrery::World world(schema);
+    auto lamp = fresh();
+    world.create(lamp, "Lamp");
+    CHECK(world.create(lamp, "Again").error().code == "taken");
+}
+
+TEST_CASE_FIXTURE(Fixture, "a field reads back as its default until it is set") {
+    orrery::World world(schema);
+    auto lamp = fresh();
+    world.create(lamp, "Lamp");
+    world.add(lamp, "light");
+    CHECK(world.get(lamp, "light", "lumens").value() == orrery::Json(800.0));
+    world.set(lamp, "light", "lumens", orrery::Json(450.0));
+    CHECK(world.edit<orrery::Light>(lamp)->lumens == 450.0);
+    CHECK(world.get(lamp, "light", "mass").error().code == "unknown");
+}
+
+TEST_CASE_FIXTURE(Fixture, "two worlds with the same objects hash the same whatever the build order") {
+    orrery::World first(schema), second(schema);
+    auto lamp = fresh(), door = fresh();
+    first.create(lamp, "Lamp");
+    first.create(door, "Door");
+    second.create(door, "Door");
+    second.create(lamp, "Lamp");
+    CHECK(orrery::hash(first) == orrery::hash(second));
+    second.rename(door, "Gate");
+    CHECK(orrery::hash(first) != orrery::hash(second));
+}
+
+TEST_CASE_FIXTURE(Fixture, "ten thousand objects list in ID order") {
+    orrery::World world(schema);
+    for (int each = 0; each < 10000; each++) world.create(fresh(), "Thing");
+    auto all = world.all();
+    CHECK(all.size() == 10000);
+    CHECK(std::is_sorted(all.begin(), all.end()));
+}
+
+TEST_CASE_FIXTURE(Fixture, "moving and destroying objects shows in parents, children and count") {
+    orrery::World world(schema);
+    auto room = fresh(), hall = fresh(), lamp = fresh(), bulb = fresh();
+    world.create(room, "Room");
+    world.create(hall, "Hall");
+    world.create(lamp, "Lamp", room);
+    world.create(bulb, "Lamp", room); // two siblings can share a name
+
+    CHECK(world.name(lamp) == world.name(bulb));
+    auto both = std::vector{lamp, bulb};
+    std::ranges::sort(both);
+    CHECK(world.children(room) == both);
+
+    REQUIRE(world.reparent(lamp, hall).ok());
+    CHECK(world.parent(lamp) == hall);
+    CHECK(world.children(room) == std::vector{bulb});
+    REQUIRE(world.reparent(lamp, {}).ok());
+    CHECK_FALSE(world.parent(lamp));
+    CHECK(world.children(hall).empty());
+
+    REQUIRE(world.reparent(lamp, bulb).ok());
+    auto gone = std::vector{room, bulb, lamp};
+    std::ranges::sort(gone);
+    CHECK(world.destroy(room) == gone);
+    CHECK(world.all() == std::vector{hall});
+    CHECK(world.count() == 1);
+}
+
+TEST_CASE_FIXTURE(Fixture, "each refusal carries its code, path and the ID it is about") {
+    orrery::World world(schema);
+    auto lamp = fresh(), bulb = fresh(), nobody = fresh();
+    world.create(lamp, "Lamp");
+    world.create(bulb, "Bulb", lamp);
+    world.add(lamp, "light");
+
+    auto refused = [](const auto& outcome, const char* code, const char* path, orrery::Id about = {}) {
+        REQUIRE_FALSE(outcome.ok());
+        CHECK(outcome.error().code == code);
+        CHECK(outcome.error().path == path);
+        CHECK_FALSE(outcome.error().detail.empty());
+        CHECK(outcome.error().got == (about ? about.text() : ""));
+    };
+    refused(world.create(lamp, "Again"), "taken", "id", lamp);
+    refused(world.create(fresh(), "Lost", nobody), "notFound", "parent", nobody);
+    refused(world.reparent(nobody, lamp), "notFound", "id", nobody);
+    refused(world.reparent(lamp, nobody), "notFound", "parent", nobody);
+    refused(world.reparent(lamp, bulb), "cycle", "parent", bulb);
+    refused(world.add(nobody, "light"), "notFound", "id", nobody);
+    refused(world.add(lamp, "wings"), "unknown", "wings");
+    refused(world.add(lamp, "light"), "taken", "light", lamp);
+    refused(world.remove(nobody, "light"), "notFound", "id", nobody);
+    refused(world.remove(lamp, "wings"), "unknown", "wings");
+    refused(world.remove(bulb, "light"), "notFound", "light", bulb);
+    refused(world.get(nobody, "light", "lumens"), "notFound", "id", nobody);
+    refused(world.get(lamp, "wings", "span"), "unknown", "wings.span");
+    refused(world.get(lamp, "light", "mass"), "unknown", "light.mass");
+    refused(world.get(bulb, "light", "lumens"), "notFound", "light.lumens", bulb);
+    refused(world.set(nobody, "light", "lumens", 1.0), "notFound", "id", nobody);
+    refused(world.set(lamp, "light", "mass", 1.0), "unknown", "light.mass");
+    refused(world.set(bulb, "light", "lumens", 1.0), "notFound", "light.lumens", bulb);
+    CHECK(world.count() == 2);
+}
+
+TEST_CASE_FIXTURE(Fixture, "asking about an object that isn't there throws where no error can be returned") {
+    orrery::World world(schema);
+    auto nobody = fresh();
+    CHECK_THROWS_AS(world.name(nobody), std::out_of_range);
+    CHECK_THROWS_AS(world.rename(nobody, "Lamp"), std::out_of_range);
+    CHECK_THROWS_AS(world.parent(nobody), std::out_of_range);
+    CHECK_THROWS_AS(world.components(nobody), std::out_of_range);
+    CHECK_THROWS_AS(world.children(nobody), std::out_of_range);
+    CHECK_THROWS_AS(world.destroy(nobody), std::out_of_range);
+}
+
+TEST_CASE_FIXTURE(Fixture, "typed access gives nothing when the object or component is absent") {
+    orrery::World world(schema);
+    auto lamp = fresh();
+    world.create(lamp, "Lamp");
+    struct Unregistered {};
+    CHECK(world.edit<orrery::Light>(lamp) == nullptr);
+    CHECK(world.edit<Unregistered>(lamp) == nullptr);
+    CHECK(world.edit<orrery::Light>(fresh()) == nullptr);
+    world.add(lamp, "light");
+    CHECK(world.edit<orrery::Light>(lamp) != nullptr);
+    REQUIRE(world.remove(lamp, "light").ok());
+    CHECK(world.edit<orrery::Light>(lamp) == nullptr);
+    CHECK(world.components(lamp).empty());
+}
+
+// Counts itself so that a test can tell whether every value made inside flecs was also destroyed.
+struct Note {
+    static inline int made = 0, gone = 0;
+    std::string text = "longer than fifteen characters, so it is on the heap";
+    Note() { made++; }
+    Note(Note&& other) noexcept : text(std::move(other.text)) { made++; }
+    Note& operator=(Note&&) noexcept = default;
+    ~Note() { gone++; }
+};
+
+TEST_CASE_FIXTURE(Fixture, "a text component survives its object moving around and is destroyed once") {
+    schema.add<Note>("note", "", {orrery::field("text", &Note::text)});
+    Note::made = Note::gone = 0;
+    const std::string written = "a second long string that also has to live on the heap";
+    {
+        // Added after the world was made, as a runner's sample components are.
+        orrery::World world(schema);
+        auto first = fresh(), kept = fresh(), last = fresh();
+        for (auto id : {first, kept, last}) {
+            world.create(id, "Sign");
+            world.add(id, "note");
+        }
+        world.set(kept, "note", "text", written);
+
+        world.add(kept, "light");
+        world.add(kept, "transform");
+        world.remove(kept, "light");
+        world.destroy(first);
+        world.reparent(kept, last);
+        CHECK(world.get(kept, "note", "text").value() == orrery::Json(written));
+        world.remove(last, "note");
+    }
+    CHECK(Note::made > 0);
+    CHECK(Note::made == Note::gone);
+}
+
+struct Late {
+    int count = 3;
+};
+
+TEST_CASE_FIXTURE(Fixture, "a component registered after the world was made can be used") {
+    orrery::World world(schema);
+    auto lamp = fresh();
+    world.create(lamp, "Lamp");
+    schema.add<Late>("late", "", {orrery::field("count", &Late::count)});
+    REQUIRE(world.add(lamp, "late").ok());
+    CHECK(world.get(lamp, "late", "count").value() == orrery::Json(3));
+    CHECK(world.components(lamp) == std::vector<std::string>{"late"});
+}
+
+TEST_CASE_FIXTURE(Fixture, "parents, component order and destroyed objects leave the hash alone") {
+    orrery::World first(schema), second(schema);
+    auto room = fresh(), lamp = fresh(), passing = fresh();
+
+    first.create(room, "Room");
+    first.create(lamp, "Lamp", room);
+    first.add(lamp, "light");
+    first.add(lamp, "transform");
+
+    second.create(passing, "Passing");
+    second.add(passing, "transform");
+    second.create(lamp, "Lamp");
+    second.add(lamp, "transform");
+    second.add(lamp, "light");
+    second.create(room, "Room", passing);
+    second.reparent(lamp, room);
+    second.reparent(room, {});
+    second.destroy(passing);
+
+    CHECK(second.components(lamp) == std::vector<std::string>{"light", "transform"});
+    CHECK(orrery::hash(first) == orrery::hash(second));
+    second.reparent(lamp, {});
+    CHECK(orrery::hash(first) != orrery::hash(second));
+}
+
+TEST_CASE_FIXTURE(Fixture, "the same object under another ID hashes differently") {
+    orrery::World first(schema), second(schema);
+    first.create(fresh(), "Lamp");
+    second.create(fresh(), "Lamp");
+    CHECK(orrery::hash(first) != orrery::hash(second));
+}
+
+struct Aim {
+    orrery::Id target;
+};
+
+TEST_CASE_FIXTURE(Fixture, "whatever a system leaves in memory hashes without throwing") {
+    schema.add<Aim>("aim", "", {orrery::field("target", &Aim::target)});
+    orrery::World world(schema);
+    auto lamp = fresh();
+    world.create(lamp, "Lamp");
+    world.add(lamp, "light");
+    world.add(lamp, "transform");
+    world.add(lamp, "aim");
+    auto healthy = orrery::hash(world);
+
+    constexpr double nan = std::numeric_limits<double>::quiet_NaN(), infinity = std::numeric_limits<double>::infinity();
+    auto spoiled = [&](auto&& spoil) {
+        orrery::Light light = *world.edit<orrery::Light>(lamp);
+        orrery::Transform transform = *world.edit<orrery::Transform>(lamp);
+        spoil();
+        uint64_t once = 0, twice = 0;
+        CHECK_NOTHROW(once = orrery::hash(world));
+        CHECK_NOTHROW(twice = orrery::hash(world));
+        CHECK(once == twice);
+        CHECK(once != healthy);
+        *world.edit<orrery::Light>(lamp) = light;
+        *world.edit<orrery::Transform>(lamp) = transform;
+        world.edit<Aim>(lamp)->target = {};
+        return once;
+    };
+
+    auto notANumber = spoiled([&] { world.edit<orrery::Light>(lamp)->lumens = nan; });
+    auto above = spoiled([&] { world.edit<orrery::Light>(lamp)->lumens = infinity; });
+    auto below = spoiled([&] { world.edit<orrery::Light>(lamp)->lumens = -infinity; });
+    CHECK(notANumber != above);
+    CHECK(above != below);
+    spoiled([&] { world.edit<orrery::Transform>(lamp)->position[1] = nan; });
+    auto seven = spoiled([&] { world.edit<orrery::Light>(lamp)->kind = 7; });
+    CHECK(seven != spoiled([&] { world.edit<orrery::Light>(lamp)->kind = 8; }));
+    // The top four bits of an ID pick its letter, and there are only three.
+    spoiled([&] { world.edit<Aim>(lamp)->target.bits = ~uint64_t{0}; });
+
+    CHECK(orrery::hash(world) == healthy);
+}

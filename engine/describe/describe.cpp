@@ -19,6 +19,8 @@ void Schema::add(Component component) {
     if (std::ranges::find(reserved, component.name) != std::end(reserved))
         throw std::logic_error("A component can't be called " + component.name + ", which object files already use.");
     if (components.contains(component.name)) throw std::logic_error("There is already a component called " + component.name + ".");
+    // Typed access has only the struct to go on, so each struct is one component.
+    if (auto taken = find(component.type)) throw std::logic_error(component.name + " is made from the same struct as " + taken->name + ".");
 
     std::ranges::sort(component.fields, {}, &Field::name);
     auto twice = std::ranges::adjacent_find(component.fields, {}, &Field::name);
@@ -31,6 +33,12 @@ void Schema::add(Component component) {
 const Component* Schema::find(std::string_view name) const {
     auto found = components.find(name);
     return found == components.end() ? nullptr : &found->second;
+}
+
+const Component* Schema::find(std::type_index type) const {
+    for (const auto& [name, component] : components)
+        if (component.type == type) return &component;
+    return nullptr;
 }
 
 std::vector<const Component*> Schema::all() const {

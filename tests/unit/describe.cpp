@@ -8,6 +8,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 using orrery::Field;
@@ -82,6 +83,15 @@ struct Probe {
     double tint[4]{0, 0, 0, 1};
     orrery::Id target;
 };
+
+// As many different types as a test needs, since a type can be registered only once.
+template <int number> struct Filler {
+    int count = 0;
+};
+
+template <int... numbers> void fill(orrery::Schema& schema, std::integer_sequence<int, numbers...>) {
+    (schema.add<Filler<numbers>>("filler" + std::to_string(numbers), "", {}), ...);
+}
 
 static std::vector<Field> probeFields() {
     return {orrery::field("on", &Probe::on),       orrery::field("count", &Probe::count),  orrery::field("total", &Probe::total),
@@ -362,7 +372,7 @@ TEST_CASE("a component found earlier is still there after more are added") {
     orrery::Schema schema;
     schema.add<Probe>("probe", "", probeFields());
     auto found = schema.find("probe");
-    for (int each = 0; each < 100; each++) schema.add<Probe>("probe" + std::to_string(each), "", probeFields());
+    fill(schema, std::make_integer_sequence<int, 100>());
     CHECK(schema.find("probe") == found);
     CHECK(found->name == "probe");
 }
@@ -371,6 +381,19 @@ TEST_CASE("a component or a field added twice is refused") {
     auto schema = everything();
     CHECK_THROWS_AS(schema.add<Probe>("probe", "", {}), std::logic_error);
     auto twice = orrery::field("count", &Probe::count);
-    CHECK_THROWS_AS(schema.add<Probe>("other", "", {twice, orrery::field("on", &Probe::on), twice}), std::logic_error);
+    CHECK_THROWS_AS(schema.add<Filler<0>>("other", "", {twice, orrery::field("on", &Probe::on), twice}), std::logic_error);
     CHECK(schema.find("other") == nullptr);
+}
+TEST_CASE("a struct registered under a second name is refused") {
+    auto schema = everything();
+    CHECK_THROWS_AS(schema.add<Probe>("again", "", {}), std::logic_error);
+    CHECK(schema.find("again") == nullptr);
+    CHECK(schema.find(typeid(Probe)) == schema.find("probe"));
+}
+
+TEST_CASE("a ref holding a kind that doesn't exist reads as the bare number") {
+    auto field = orrery::field("target", &Probe::target);
+    Probe probe;
+    probe.target.bits = uint64_t{3} << 60;
+    CHECK(field.read(&probe) == Json(uint64_t{3} << 60));
 }

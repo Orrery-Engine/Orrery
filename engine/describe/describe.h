@@ -10,10 +10,12 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <new>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <typeindex>
 #include <utility>
 #include <vector>
 
@@ -54,7 +56,10 @@ template <class T, class Member> Field field(std::string name, Member T::* membe
         entry.kind = Field::Kind::ref;
         entry.read = [member](const void* object) {
             auto id = static_cast<const T*>(object)->*member;
-            return id ? Json(id.text()) : Json();
+            if (!id) return Json();
+            // A system can leave any bits here, and text() has no letter for a kind that doesn't exist. Those read as the bare number.
+            if (id.kind() > Id::Kind::prefab) return Json(id.bits);
+            return Json(id.text());
         };
         entry.write = [member](void* object, const Json& value) {
             static_cast<T*>(object)->*member = value.isNull() ? Id{} : Id::parse(value.asText()).value();
@@ -132,12 +137,22 @@ template <class T> Field quat(std::string name, double (T::*member)[4]) {
     return entry;
 }
 
+// How a component's struct is made and unmade where the engine holds it only as bytes.
+struct Lifetime {
+    void (*construct)(void* at);
+    void (*relocate)(void* to, void* from); // move-constructs into bare memory
+    void (*assign)(void* to, void* from);   // move-assigns onto a live value
+    void (*destroy)(void* at);
+};
+
 // The one description of a component.
 struct Component {
     std::string name, note;
     int version = 1;
     size_t size = 0, align = 0;
     std::vector<Field> fields; // sorted by name
+    std::type_index type = typeid(void);
+    Lifetime lifetime{};
 
     const Field* field(std::string_view wanted) const;
 };
@@ -146,10 +161,16 @@ struct Component {
 class Schema {
 public:
     template <class T> void add(std::string name, std::string note, std::vector<Field> fields) {
-        add(Component{std::move(name), std::move(note), 1, sizeof(T), alignof(T), std::move(fields)});
+        Component component{std::move(name), std::move(note), 1, sizeof(T), alignof(T), std::move(fields), typeid(T)};
+        component.lifetime.construct = [](void* at) { ::new (at) T{}; };
+        component.lifetime.relocate = [](void* to, void* from) { ::new (to) T(std::move(*static_cast<T*>(from))); };
+        component.lifetime.assign = [](void* to, void* from) { *static_cast<T*>(to) = std::move(*static_cast<T*>(from)); };
+        component.lifetime.destroy = [](void* at) { static_cast<T*>(at)->~T(); };
+        add(std::move(component));
     }
     const Component* find(std::string_view name) const;
-    std::vector<const Component*> all() const; // sorted by name
+    const Component* find(std::type_index type) const; // the component made from this struct
+    std::vector<const Component*> all() const;         // sorted by name
 
 private:
     void add(Component component);
