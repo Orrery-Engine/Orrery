@@ -50,9 +50,8 @@ Result<std::unique_ptr<Hub>> Hub::open(const disk::path& workspace, const Schema
             if (hub->holding(record.id)) continue;
             auto loaded = put(*world, record);
             if (loaded.ok()) continue;
-            auto file = files.file(scene.id, record.id).lexically_relative(files.root());
             const auto& refusal = loaded.error();
-            hub->faults.push_back({platform::spell(file.generic_wstring()), 0, refusal.code, refusal.path, refusal.detail});
+            hub->faults.push_back({hub->place(scene.id, record.id), 0, refusal.code, refusal.path, refusal.detail});
         }
         hub->scenes.emplace(scene.id, Opened{scene.name, std::move(world)});
     }
@@ -207,7 +206,7 @@ Result<std::vector<Applied>> Hub::commit(Id scene, const std::vector<Command>& w
             auto restored = store(scene, each);
             if (restored.ok()) continue;
             const auto& error = restored.error();
-            faults.push_back({error.path, 0, error.code, "",
+            faults.push_back({place(scene, each), 0, error.code, "",
                               "It couldn't be put back after a command failed, so it no longer matches the hub. " + error.detail});
         }
         return stored.error();
@@ -219,10 +218,22 @@ Result<std::vector<Applied>> Hub::commit(Id scene, const std::vector<Command>& w
 
 Result<Ok> Hub::store(Id scene, Id object) {
     const World& world = *scenes.at(scene).world;
-    if (!world.has(object)) return project.erase(scene, object);
-    auto record = take(world, object, migrations);
-    if (!record.ok()) return record.error();
-    return project.save(scene, record.value());
+    Result<Ok> stored = Ok{};
+    if (!world.has(object)) {
+        stored = project.erase(scene, object);
+    } else {
+        auto record = take(world, object, migrations);
+        if (!record.ok()) return record.error();
+        stored = project.save(scene, record.value());
+    }
+    // What was wrong with the old file went with it. A shared ID is the other scene's file too, so it stays.
+    if (stored.ok())
+        std::erase_if(faults, [&, file = place(scene, object)](const Problem& each) { return each.file == file && each.code != "taken"; });
+    return stored;
+}
+
+std::string Hub::place(Id scene, Id object) const {
+    return platform::spell(project.file(scene, object).lexically_relative(project.root()).generic_wstring());
 }
 
 void Hub::append(const Command& command, Id scene) {

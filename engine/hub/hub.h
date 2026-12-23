@@ -57,6 +57,7 @@ private:
     Result<Id> named(const Json& scene) const;
     Id holding(Id object) const; // the scene whose world has it, or empty
     bool taken(Id object) const;
+    std::string place(Id scene, Id object) const; // an object's file as a Problem names it
 
     Project project;
     const Schema& schema;

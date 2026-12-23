@@ -240,6 +240,9 @@ TEST_CASE_FIXTURE(Desk, "an ID used in two scenes loads from the earlier one onl
     auto listed = call("kit", "object.list", R"({"scene": "Yard"})").value()["objects"];
     CHECK(listed.asList().empty());
     CHECK(call("kit", "object.get", idOnly(lamp)).value()["name"] == Json("Lamp"));
+    // Writing the lamp's file doesn't settle it, with the same ID still in the other scene.
+    REQUIRE(call("remy", "object.set", setting(lamp, "light.lumens", "450")).ok());
+    CHECK(hub->problems().size() == 2);
 }
 
 TEST_CASE_FIXTURE(Desk, "a new object gets its ID written into the logged params") {
@@ -380,11 +383,17 @@ TEST_CASE_FIXTURE(Desk, "a file that can't be put back after a refusal is listed
     auto blocked = file(door);
     blocked += ".tmp";
     files::create_directory(blocked);
-    Hold hold(file(lamp));
-    CHECK_FALSE(call("remy", "object.delete", idOnly(room)).ok());
+    {
+        Hold hold(file(lamp));
+        CHECK_FALSE(call("remy", "object.delete", idOnly(room)).ok());
+    }
     REQUIRE(hub->problems().size() == 1);
     CHECK(hub->problems()[0].file == "scenes/" + scene.text() + "/objects/" + door + ".json");
     CHECK(hub->seq() == 0);
+
+    files::remove(blocked);
+    REQUIRE(call("remy", "object.set", setting(door, "name", "\"Hatch\"")).ok());
+    CHECK(hub->problems().empty());
 }
 
 TEST_CASE_FIXTURE(Desk, "an object too big for its file is refused and nothing changes") {
@@ -439,4 +448,16 @@ TEST_CASE_FIXTURE(Desk, "opening a hub removes the temporary files that killed w
     spill(left, "half");
     open();
     CHECK_FALSE(files::exists(left));
+}
+
+TEST_CASE_FIXTURE(Desk, "a file the hub writes or erases is no longer listed as a problem") {
+    // Good objects on one line each, which the hub lays out its own way when it next writes them.
+    spill(file(lamp), "{\"id\": \"" + lamp + "\", \"name\": \"Lamp\", \"v\": 1}");
+    spill(file(door), "{\"id\": \"" + door + "\", \"name\": \"Door\", \"v\": 1}");
+    open();
+    REQUIRE(hub->problems().size() == 2);
+    REQUIRE(call("remy", "object.set", setting(lamp, "name", "\"Lantern\"")).ok());
+    CHECK(hub->problems().size() == 1);
+    REQUIRE(call("remy", "object.delete", idOnly(door)).ok());
+    CHECK(hub->problems().empty());
 }
