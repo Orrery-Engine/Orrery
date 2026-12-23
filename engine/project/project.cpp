@@ -42,10 +42,8 @@ static Json defaults(std::string_view topic) {
     return Json::Map();
 }
 
-// u8string, as string() throws on a name the machine's code page can't spell.
 static std::string spelled(const disk::path& path) {
-    auto text = path.generic_u8string();
-    return {text.begin(), text.end()};
+    return platform::spell(path.generic_wstring());
 }
 
 static Error refusal(const char* code, const disk::path& path, const char* detail) {

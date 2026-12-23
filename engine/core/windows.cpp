@@ -12,14 +12,22 @@
 
 namespace orrery::platform {
 
+std::string spell(const std::filesystem::path& path) {
+    const auto& wide = path.native();
+    if (wide.empty()) return {};
+    // Without WC_ERR_INVALID_CHARS, half of a surrogate pair comes out as U+FFFD.
+    auto units = static_cast<int>(wide.size());
+    std::string text(WideCharToMultiByte(CP_UTF8, 0, wide.data(), units, nullptr, 0, nullptr, nullptr), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wide.data(), units, text.data(), static_cast<int>(text.size()), nullptr, nullptr);
+    return text;
+}
+
 Result<Ok> replace(const std::filesystem::path& from, const std::filesystem::path& to) {
     if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return Ok{};
     auto failure = GetLastError();
 
     auto refuse = [&](const char* code, const char* detail) {
-        // u8string, as string() throws on a name the machine's code page can't spell.
-        auto path = to.u8string();
-        return Error{code, std::string(path.begin(), path.end()), detail, "", "Windows error " + std::to_string(failure)};
+        return Error{code, spell(to), detail, "", "Windows error " + std::to_string(failure)};
     };
 
     // The same two numbers come back when it's the folder of to that's missing, so look for from.

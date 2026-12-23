@@ -376,3 +376,22 @@ TEST_CASE_FIXTURE(Folders, "a project whose root is over 260 characters works") 
     CHECK(again.scenes().size() == 1);
     CHECK(again.read(scene, schema, migrations).value().size() == 1);
 }
+
+TEST_CASE_FIXTURE(Folders, "names that aren't valid Unicode are passed over or spelled, and nothing throws") {
+    auto [project, scene] = lit(folder);
+    // Half of a surrogate pair, which Windows allows in a name.
+    auto stray = folder / "scenes" / L"odd\xD800";
+    spill(stray / "scene.json", "{}");
+    spill(stray / "scene.json.tmp", "mine");
+    auto objects = folder / "scenes" / scene.text() / "objects";
+    spill(objects / L"odd\xD800.json.tmp", "mine");
+
+    CHECK(project.scenes().size() == 1);
+    project.sweep();
+    CHECK(files::exists(stray / "scene.json.tmp"));
+    CHECK(files::exists(objects / L"odd\xD800.json.tmp"));
+    CHECK(project.read(scene, schema, migrations).value().size() == 1);
+
+    spill(objects / L"odd\xD800.json", "{ not json");
+    refused(project.read(scene, schema, migrations), "invalid", "scenes/" + scene.text() + "/objects/odd\xEF\xBF\xBD.json");
+}

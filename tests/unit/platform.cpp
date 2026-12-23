@@ -150,3 +150,14 @@ TEST_CASE_FIXTURE(Folder, "a file more than 260 characters down can be written a
     REQUIRE(platform::replace(deep / "lamp.tmp", deep / "lamp.json").ok());
     CHECK(slurp(deep / "lamp.json") == "new");
 }
+
+TEST_CASE_FIXTURE(Folder, "a path that isn't valid Unicode is spelled with a replacement character") {
+    // Half of a surrogate pair, which Windows allows in a name.
+    auto target = root / L"odd\xD800.json";
+    files::remove(from);
+    auto outcome = platform::replace(from, target);
+    REQUIRE_FALSE(outcome.ok());
+    CHECK(outcome.error().code == "notFound");
+    auto folder = root.u8string();
+    CHECK(outcome.error().path == std::string(folder.begin(), folder.end()) + "\\odd\xEF\xBF\xBD.json");
+}
