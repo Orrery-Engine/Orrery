@@ -106,9 +106,9 @@
 <main>
 
 <h1>Thursday morning</h1>
-<p class="when">Orrery, 24 December 2026. Written at 07:05 by the chief engineer, and brought up to date at 08:22. Nothing has been pushed.</p>
+<p class="when">Orrery, 24 December 2026. Written at 07:05 by the chief engineer, and brought up to date at 10:30. Nothing has been pushed.</p>
 
-<p class="lead">Stage 0 isn't finished, and it won't be by 11. Nine of its sixteen jobs are accepted and the tenth, the hub, is a third built. At 04:33 I told you 10:30 to 11:30, and I was wrong. The jobs get bigger as they go, and the eighth took three hours on its own.</p>
+<p class="lead">Stage 0 isn't finished, and it won't be by 11. Ten of its sixteen jobs are accepted, and the eleventh, the server and command line, has started. At 04:33 I told you 10:30 to 11:30, and I was wrong. The jobs get bigger as they go, and the eighth took three hours on its own.</p>
 <p class="lead">The editor's look is finished, and its head would put their name to it. One idea carries it: the room lights the editor. Change the Lamp and the room changes with it, and the edges of the panels catch that light.</p>
 
 <div class="first">
@@ -127,7 +127,7 @@
 </div>
 
 <h2>Stage 0, job by job</h2>
-<p class="under">The first seven went through between 02:30 and 04:15. The eighth was accepted at 07:15 after three hours. The ninth took 25 minutes. Six more are waiting behind the tenth, which is the biggest job in the stage. This evening is my honest guess for the last of them.</p>
+<p class="under">The first seven went through between 02:30 and 04:15. The eighth was accepted at 07:15 after three hours. The ninth took 25 minutes. The tenth, the hub, was the biggest job in the stage and took two hours and forty minutes. The eleventh has started and five more wait behind it. This evening is my honest guess for the last of them.</p>
 
 <div class="board">
     <div class="job done"><b>1</b><span>Build and conventions</span><em>✓ Accepted</em></div>
@@ -139,8 +139,8 @@
     <div class="job done"><b>7</b><span>The project folder</span><em>✓ Accepted</em></div>
     <div class="job done"><b>8</b><span>Validation and migration</span><em>✓ Accepted</em></div>
     <div class="job done"><b>9</b><span>Commands</span><em>✓ Accepted</em></div>
-    <div class="job check"><b>10</b><span>The hub</span><em>◐ Being built</em></div>
-    <div class="job wait"><b>11</b><span>Server and command line</span><em>Waiting</em></div>
+    <div class="job done"><b>10</b><span>The hub</span><em>✓ Accepted</em></div>
+    <div class="job check"><b>11</b><span>Server and command line</span><em>◐ Being built</em></div>
     <div class="job wait"><b>12</b><span>Edits from outside</span><em>Waiting</em></div>
     <div class="job wait"><b>13</b><span>Prefabs</span><em>Waiting</em></div>
     <div class="job wait"><b>14</b><span>Simulation and replays</span><em>Waiting</em></div>
@@ -204,7 +204,7 @@
 <p class="under">Every number here was measured on this laptop during the night. I ran the tests myself after each accepted job. The last run was at 07:15, after Task 8, with the test program relinked from nothing.</p>
 
 <div class="tiles">
-    <div class="tile"><b>197</b><span>tests passing, up from 158 after Task 7</span></div>
+    <div class="tile"><b>283</b><span>tests passing, up from 158 after Task 7</span></div>
     <div class="tile"><b>300</b><span>saves killed halfway, and the object was whole every time</span></div>
     <div class="tile"><b>600,000</b><span>damaged files read without one crash</span></div>
     <div class="tile"><b>76 ms</b><span>to hash a world of 10,000 objects</span></div>
@@ -259,7 +259,7 @@
     <article><div>
         <h3>A save is slower than the command budget</h3>
         <p>Either the budget grows, or a command answers first and writes its file a moment later. Answering first means a hub that's killed could lose a change it had already confirmed.</p>
-        <p class="pick">I'd grow the budget, once Task 16 has measured it. The hub is being built with the file written first.</p>
+        <p class="pick">I'd grow the budget, once Task 16 has measured it. The hub is built with the file written first.</p>
     </div></article>
     <article><div>
         <h3>Saves survive a killed program, and a power cut isn't promised</h3>
@@ -284,7 +284,7 @@
 </div>
 
 <h2>What happens next</h2>
-<p>Hub is building the hub itself now, where the order of changes, the notices and undo live. The server and the watcher follow it, then prefabs, the simulation, and Quality's tests and benchmarks.</p>
+<p>The hub now orders every change, tells a maker when their value is replaced, and gives each maker undo. It has only run under tests. Hub is building the server and the command line now, which is what lets a person type a command at it. The watcher follows, then prefabs, the simulation, and Quality's tests and benchmarks.</p>
 <p>I'll tell you when a job is accepted, when the editor's next piece is ready to look at, and straight away if something goes wrong.</p>
 
 </main>
