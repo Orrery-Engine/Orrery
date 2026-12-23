@@ -1,10 +1,20 @@
 /* The view: the game's picture, the marks drawn on it, and the controls that float over it. */
 
-.view { position: relative; overflow: hidden; container-type: size; border-radius: calc(var(--wide) * var(--bar)); background: #000; box-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 16px 40px -12px rgb(0 0 0 / 0.7); }
+.view { position: relative; overflow: hidden; container-type: size; border-radius: calc(var(--wide) * var(--bar)); background: #000; }
+
+/* What lies round the view on the backdrop: the dark line of the recess it sits in, with a lip along the bottom. The gaps beside and under the view take a little of its light too. The two at the sides run in behind the view as far as its round
+   corners, and the one below goes on under the scene list until the light gives out. edges.js puts it where the view comes to rest, and
+   it fades there while the view moves, since stretching it along with the view cost Play several frames a second. */
+.spill { position: fixed; border-radius: var(--wide); box-shadow: 0 0 0 1px var(--well), 0 1px 0 1px var(--edge); opacity: var(--bar); }
+.spill i { position: absolute; background: var(--lit); opacity: 0.2; }
+.spill [data-lit="left"] { top: 0; bottom: 0; left: -8px; width: calc(8px + var(--wide)); }
+.spill [data-lit="right"] { top: 0; right: -8px; bottom: 0; width: calc(8px + var(--wide)); }
+.spill [data-lit="bottom"] { right: -8px; bottom: -8px; left: -264px; height: 8px; }
 
 /* The picture covers the view whatever shape the view is, and everything drawn on it is placed in the picture's own 1600 by 900.
-   When the sides are cut off, more is cut from the right, where the room is dark. */
-.picture { --unit: 1; --across: max(100cqw, 100cqh * 16 / 9); position: absolute; top: calc((100cqh - var(--across) * 9 / 16) / 2); left: calc((100cqw - var(--across)) * 0.3); width: var(--across); aspect-ratio: 16 / 9; }
+   When the sides are cut off, more is cut from the right, where the room is dark. It runs a pixel or two past the view, or its
+   last row falls between two of the screen's and the layers of light over it don't agree on who covers it. */
+.picture { --unit: 1; --across: calc(max(100cqw, 100cqh * 16 / 9) + 4px); position: absolute; top: calc((100cqh - var(--across) * 9 / 16) / 2); left: calc((100cqw - var(--across)) * 0.3); width: var(--across); aspect-ratio: 16 / 9; }
 /* The photograph keeps its own size and is scaled to fit, which the graphics card can do without painting it again. Nothing drawn
    on it is scaled, so lines and names keep their weight. */
 .photo { position: absolute; isolation: isolate; width: 1600px; height: 900px; transform: scale(calc(1 / var(--unit))); transform-origin: 0 0; will-change: transform; }
@@ -12,8 +22,9 @@
 /* light.js draws what the light does to the picture: how much each spot is dimmed, then how much it is lifted. */
 .light { position: absolute; inset: 0; mix-blend-mode: multiply; pointer-events: none; }
 .light + .light { mix-blend-mode: color-dodge; }
-/* The rim sits over the picture, so the view keeps an edge where the room is as dark as the backdrop. */
-.view::after { --bar: inherit; content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.06); opacity: var(--bar); pointer-events: none; }
+/* The view is let into the frame like a window, so the frame throws a thin shadow on the top of it. The rim keeps an edge where the
+   room is as dark as the backdrop. */
+.view::after { --bar: inherit; content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(rgb(0 0 0 / 0.55), transparent) 0 0 / 100% 5px no-repeat; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07); opacity: var(--bar); pointer-events: none; }
 
 /* `--marks` goes from 1 to 0 as the game starts, and everything that belongs to the editor leaves the picture with it. */
 .marks, .tags { position: absolute; inset: 0; width: 100%; height: 100%; opacity: var(--marks); pointer-events: none; }
@@ -63,9 +74,9 @@
 .origin { fill: #fff; stroke: rgb(0 0 0 / 0.5); stroke-width: calc(1px * var(--unit)); }
 
 /* Controls over the picture are the only glass in the frame. They float over something worth seeing through to. */
-.glass { position: absolute; border-radius: 999px; background: rgb(26 26 28 / 0.55); box-shadow: var(--float); backdrop-filter: blur(24px) saturate(1.6); }
+.glass { position: absolute; border-radius: 999px; background: rgb(26 26 28 / 0.55); box-shadow: var(--floating); backdrop-filter: blur(24px) saturate(1.6); }
 @supports not (backdrop-filter: blur(1px)) {
-    .glass { background: #1c1c1e; }
+    .glass { background: var(--float); }
 }
 
 .view .segments.views { top: 12px; left: 12px; padding: 3px; }
@@ -95,7 +106,7 @@
 .label .icon { color: var(--accentBright); }
 .label span { color: rgb(255 255 255 / 0.62); font-weight: 400; }
 .label .dot { width: 6px; height: 6px; margin-left: 2px; }
-.tag { display: flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 6px 6px 6px 0; background: rgb(20 20 22 / 0.72); color: rgb(255 255 255 / 0.8); font-size: 12px; line-height: 20px; translate: 0 calc(-100% - 4px); }
+.tag { display: flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 6px 6px 6px 0; background: rgb(20 20 22 / 0.72); color: rgb(255 255 255 / 0.8); font-size: var(--small); line-height: 20px; translate: 0 calc(-100% - 4px); }
 .tag .dot { width: 6px; height: 6px; }
 .tag.lit { animation: named 1800ms ease-out both; }
 @keyframes named {

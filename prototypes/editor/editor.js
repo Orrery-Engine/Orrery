@@ -14,11 +14,14 @@ function tree() {
 
     document.getElementById("count").textContent = objects.length;
     list.innerHTML = objects.map((object, index) => {
-        const parent = objects[index + 1]?.depth > object.depth;
+        const holds = objects[index + 1]?.depth > object.depth;
+        // A little room before a new branch, so the list falls into the groups it is made of.
+        const apart = index && !object.depth && (holds || objects[index - 1].depth);
+        const look = holds ? "holds" : object.kind === "mesh" ? "plain" : "";
         const here = makers.filter((maker) => maker.on === object.name && maker.name !== "You");
-        return `<li class="row" role="treeitem" tabindex="0" data-id="${object.id}" aria-selected="${object === chosen}" style="--depth: ${object.depth}">
-            <span class="twist">${parent ? icon("chevron-down", 12) : ""}</span>
-            ${icon(glyph(object))}
+        return `<li class="row ${look} ${apart ? "apart" : ""}" role="treeitem" tabindex="0" data-id="${object.id}" aria-selected="${object === chosen}" style="--depth: ${object.depth}">
+            <span class="twist">${holds ? icon("chevron-down", 12) : ""}</span>
+            ${object.kind === "light" ? `<span class="bulb" ${shining(object)}>${icon(glyph(object))}</span>` : icon(glyph(object), look === "plain" ? 14 : 16)}
             <span class="name">${object.name}</span>
             <span class="care"><button title="Hide">${icon("eye", 14)}</button><button title="Lock">${icon("lock-open", 14)}</button></span>
             ${here.map((maker) => dot(maker.name, `${maker.name} is working on this`)).join("")}
@@ -29,12 +32,7 @@ function tree() {
 
 function shelf() {
     const sorts = { mesh: "box", material: "palette", texture: "image" };
-    document.getElementById("assets").innerHTML = assets.map((asset) => {
-        const [left, top, width, height] = asset.crop;
-        const size = `${(1600 / width) * 100}% ${(900 / height) * 100}%`;
-        const place = `${(left / (1600 - width)) * 100}% ${(top / (900 - height)) * 100}%`;
-        return `<li title="${words(asset.kind)}, used ${asset.used} times"><div class="thumb" style="background-size: ${size}; background-position: ${place}">${icon(sorts[asset.kind], 14)}</div><span class="name">${asset.name}</span></li>`;
-    }).join("");
+    document.getElementById("assets").innerHTML = assets.map((asset) => `<li title="${words(asset.kind)}, used ${asset.used} times"><div class="thumb" style="${cut(asset.crop)}">${icon(sorts[asset.kind], 14)}</div><span class="name">${asset.name}</span></li>`).join("");
 }
 
 // Undo is each maker's own and names what it would take back.
@@ -109,7 +107,8 @@ undo();
 inspector(chosen);
 for (const segments of document.querySelectorAll(".segments")) glide(segments, true);
 sized.observe(document.querySelector(".picture"));
+new ResizeObserver(foresee).observe(shell);
+addEventListener("resize", foresee);
 burning();
-// The room is seen dark for a moment before the frame settles round it.
-setTimeout(arrange, calm.matches ? 0 : 280);
+setTimeout(arrange, calm.matches ? 0 : hush);
 setTimeout(land, 3000);

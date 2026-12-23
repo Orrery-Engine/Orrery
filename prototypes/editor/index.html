@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="look.css">
 <link rel="stylesheet" href="frame.css">
 <link rel="stylesheet" href="viewport.css">
+<script src="movement.js"></script>
 </head>
 <body>
 
@@ -38,6 +39,9 @@
             <button data-side="bottom" aria-pressed="true" title="Shelf"><i data-icon="panel-bottom"></i></button>
             <button data-side="right" aria-pressed="true" title="Inspector and makers"><i data-icon="panel-right"></i></button>
         </div>
+        <div class="pill">
+            <button popovertarget="settings" title="How the editor looks"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h9"/><path d="M18 7h3"/><circle cx="15" cy="7" r="3"/><path d="M3 17h3"/><path d="M12 17h9"/><circle cx="9" cy="17" r="3"/></svg></button>
+        </div>
     </div>
 </header>
 
@@ -48,6 +52,7 @@
 
 <main class="frame">
     <section class="panel scene" aria-label="Scene">
+        <i class="surface" data-lit="left"></i>
         <header>
             <h2>Scene</h2><span class="count" id="count"></span>
             <button class="tool" title="Find an object"><i data-icon="search"></i></button>
@@ -56,6 +61,7 @@
         <ul class="tree" id="tree" role="tree"></ul>
     </section>
 
+    <div class="spill" aria-hidden="true"><i data-lit="left"></i><i data-lit="bottom"></i><i data-lit="right"></i></div>
     <section class="view" id="view" aria-label="Game view">
         <div class="picture">
             <div class="photo">
@@ -94,15 +100,20 @@
     </section>
 
     <aside class="side">
-        <section class="panel inspector" id="inspector" aria-label="Inspector"></section>
+        <section class="panel inspector" aria-label="Inspector">
+            <i class="surface" data-lit="right"></i>
+            <div class="body" id="inspector"></div>
+        </section>
         <section class="panel makers" aria-label="Makers">
-            <header><h2>Makers</h2><span class="count">3 at work</span></header>
+            <i class="surface" data-lit="right"></i>
+            <header><h2>Makers</h2><span class="count">3 at work</span><span class="me" id="me"></span></header>
             <ul class="roster" id="roster"></ul>
             <ol class="feed" id="feed"></ol>
         </section>
     </aside>
 
     <section class="panel shelf" aria-label="Shelf">
+        <i class="surface" data-lit="bottom"></i>
         <header>
             <div class="segments" role="tablist">
                 <i class="thumb"></i>
@@ -117,6 +128,23 @@
     </section>
 </main>
 
+<div class="quiet" id="quiet" role="status" hidden>
+    <span>Windows has animations turned off.</span>
+    <button id="move">Show movement</button>
+    <button id="leave">Keep still</button>
+</div>
+
+<div class="float settings" id="settings" popover aria-label="How the editor looks">
+    <div class="value"><span class="name">Movement</span>
+        <div class="segments" role="radiogroup" aria-label="Movement">
+            <i class="thumb"></i>
+            <button role="radio" data-movement="system" aria-checked="true">Follow Windows</button>
+            <button role="radio" data-movement="on" aria-checked="false">On</button>
+            <button role="radio" data-movement="off" aria-checked="false">Off</button>
+        </div>
+    </div>
+</div>
+
 <div class="float picker" id="picker" popover aria-label="Colour">
     <div class="shade"><i></i></div>
     <div class="hue"><i></i></div>
@@ -130,11 +158,13 @@
 <script src="icons.js"></script>
 <script src="scene.js"></script>
 <script src="values.js"></script>
+<script src="portraits.js"></script>
 <script src="inspector.js"></script>
 <script src="picker.js"></script>
 <script src="camera.js"></script>
 <script src="light.js"></script>
 <script src="viewport.js"></script>
+<script src="edges.js"></script>
 <script src="makers.js"></script>
 <script src="stage.js"></script>
 <script src="editor.js"></script>

@@ -3,12 +3,13 @@
 // value a maker has just sent and a field being typed in is left alone.
 
 const panel = document.getElementById("inspector");
+// The panel itself, which holds the part that scrolls.
+const shell = panel.parentElement;
 const adder = document.getElementById("adder");
 
 const axes = ["x", "y", "z"];
 // How far a value moves for each pixel the pointer travels. Anything without a unit here is in metres or is a plain number.
 const steps = { degrees: 1, lm: 5 };
-const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
 const folded = new Set();
 // Scale is one number for all three axes until somebody unlinks it.
@@ -72,11 +73,11 @@ function section(object, component) {
 const owned = (object) => Object.keys(components).filter((component) => Object.keys(object.values).some((path) => path.startsWith(component + ".")));
 
 function inspector(object, arrive) {
-    const before = panel.offsetHeight;
+    const before = shell.offsetHeight;
 
     panel.innerHTML = object
         ? `<div class="title">
-            <span class="kind">${icon(glyph(object), 18)}</span>
+            ${portrait(object)}
             <div><h2>${object.name}</h2><code>${object.id}</code></div>
             <button class="tool copy" title="Copy the ID" aria-label="Copy the ID">${icon("copy")}</button>
         </div>
@@ -90,7 +91,7 @@ function inspector(object, arrive) {
 
     // The panel grows or shrinks to its new height while what's in it rises into place.
     panel.classList.add("arriving");
-    const sizing = panel.animate([{ height: `${before}px` }, { height: `${panel.offsetHeight}px` }], { duration: 200, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
+    const sizing = shell.animate([{ height: `${before}px` }, { height: `${shell.offsetHeight}px` }], { duration: 200, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" });
     sizing.finished.then(() => panel.classList.remove("arriving"));
 }
 
@@ -146,8 +147,7 @@ function sync(object, path) {
         slider?.style.setProperty("--at", `${((value - field.least) / (field.most - field.least)) * 100}%`);
         slider?.setAttribute("aria-valuenow", value);
     }
-    // A light's icon follows its kind.
-    panel.querySelector(".kind").innerHTML = icon(glyph(object), 18);
+    if (object.kind === "light") relight(object);
 }
 
 // Which value a control changes: its path, what the engine says about it, and which axis if it is one of three.

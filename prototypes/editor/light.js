@@ -230,11 +230,15 @@ function ready(canvas, brighten) {
 // The shortest time between two drawings, in milliseconds. A flame moves slowly, and drawing it at every refresh of a fast screen
 // takes the graphics card away from the frame while that is moving.
 const rest = 24;
+// The same while the frame slides, when nobody can see a flame waver and the slide needs the graphics card more.
+const sliding = 80;
 // How long the light takes to follow a change, in milliseconds. A flame has a little weight to it.
 const lag = 90;
 // When each flame catches after the page opens, in milliseconds. The Lamp's own comes last.
 const caught = flames.map((flame, index) => 150 + index * 62);
 const catchesLast = 1150;
+// How long the opening takes, until the last of them burns steadily.
+const opening = 2200;
 
 const lampObject = objects.find((object) => object.name === "Lamp");
 const moonObject = objects.find((object) => object.name === "Moon");
@@ -259,35 +263,44 @@ function breath(index, seconds) {
     return 1 + 0.055 * sway - 0.14 * gutter;
 }
 
+// When the candles were lit. Forgetting it puts the room in the dark, and they catch again.
+let struck;
+const strike = () => (struck = undefined);
+
 function burning() {
     const canvases = [...document.querySelectorAll(".light")];
     const draws = canvases.map((canvas, index) => ready(canvas, index === 1));
     // Without the canvases the picture stands as it was taken.
-    const without = () => canvases.forEach((canvas) => canvas.remove());
+    const without = () => {
+        canvases.forEach((canvas) => canvas.remove());
+        graze({ lamp: [1, 1, 1], moon: [1, 1, 1], candles: 1 });
+    };
     if (draws.includes(undefined)) return without();
     for (const canvas of canvases) canvas.addEventListener("webglcontextlost", without);
 
     const wish = () => ({ lamp: lampObject.values["transform.position"].map((part, index) => hearth[index] + part - pictured.get(lampObject)["transform.position"][index]), glow: gain(lampObject), moon: gain(moonObject) });
     const shown = wish();
     const nobody = flames.map(() => 0);
-    let start;
     let last;
 
     if (!calm.matches) for (const draw of draws) draw({ ...shown, glow: [0, 0, 0], burn: nobody });
 
     requestAnimationFrame(function frame(time) {
         requestAnimationFrame(frame);
-        if (time - last < rest) return;
-        start ??= time;
+        const settled = time - struck > opening;
+        if (time - last < (moving && settled ? sliding : rest)) return;
+        struck ??= time;
         const follow = calm.matches ? 1 : 1 - Math.exp(-(time - (last ?? time)) / lag);
         last = time;
         const goal = wish();
         for (const name of Object.keys(goal)) shown[name] = shown[name].map((part, index) => part + (goal[name][index] - part) * follow);
 
-        const since = time - start;
+        const since = time - struck;
         const life = (index, from) => (calm.matches ? 1 : kindled(since - from) * breath(index, since / 1000));
         const flare = life(flames.length, catchesLast);
         const light = { ...shown, glow: shown.glow.map((part) => part * flare), burn: caught.map((from, index) => life(index, from)) };
         for (const draw of draws) draw(light);
+        // The panels keep the light they have while they slide, as painting it again would cost the slide its smoothness.
+        if (!moving || !settled) graze({ lamp: light.glow, moon: light.moon, candles: light.burn.reduce((sum, part) => sum + part, 0) / flames.length });
     });
 }

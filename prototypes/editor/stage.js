@@ -21,9 +21,11 @@ const springs = {
     play: { at: 0, speed: 0, pull: 8.5 },
 };
 let moving = false;
+// How long the room is seen dark before the frame settles round it, in milliseconds.
+const hush = 280;
 
 // Everything whose style reads one of those numbers.
-const movers = document.querySelectorAll("body, .frame, .scene, .shelf, .view, .marks, .tags, .view > .glass, .play");
+const movers = document.querySelectorAll("body, .frame, .scene, .shelf, .spill, .quiet, .view, .marks, .tags, .view > .glass, .play");
 
 function goals() {
     const open = !wanted.alone && !wanted.playing;
@@ -50,14 +52,25 @@ function step(time, before) {
     if (moving) requestAnimationFrame((next) => step(next, time));
 }
 
+// Where the light falls is worked out once for where everything is going, and not again for every frame on the way there.
+function foresee() {
+    const goal = goals();
+    if (!goal.bar) return;
+    for (const mover of movers) for (const name in goal) mover.style.setProperty(`--${name}`, Number(goal[name]));
+    survey();
+    for (const mover of movers) for (const name in goal) mover.style.setProperty(`--${name}`, springs[name].at.toFixed(4));
+}
+
 function arrange() {
     const goal = goals();
+    foresee();
     // What is on its way out stops answering at once, and what is on its way in answers at once.
     document.querySelector(".bar").inert = !goal.bar;
     document.querySelector(".scene").inert = !goal.left;
     document.querySelector(".shelf").inert = !goal.bottom;
     document.querySelector(".side").inert = !goal.right;
     view.inert = wanted.playing;
+    document.getElementById("quiet").inert = !goal.bar;
     play.inert = !goal.play;
 
     for (const button of document.querySelectorAll("[data-side]")) button.setAttribute("aria-pressed", wanted[button.dataset.side]);
@@ -69,6 +82,17 @@ function arrange() {
     if (moving) return;
     moving = true;
     requestAnimationFrame((time) => step(time, time));
+}
+
+// Opens the page again from the dark, for somebody who has only now asked to see it move.
+function replay() {
+    document.getElementById("settings").hidePopover();
+    for (const name of ["left", "bottom", "right", "bar", "marks", "play"]) {
+        Object.assign(springs[name], { at: 0, speed: 0 });
+        for (const mover of movers) mover.style.setProperty(`--${name}`, 0);
+    }
+    strike();
+    setTimeout(arrange, hush);
 }
 
 const alone = document.getElementById("alone");

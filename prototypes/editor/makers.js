@@ -6,10 +6,26 @@ let told = changes.length;
 function roster() {
     const others = makers.filter((maker) => maker.name !== "You");
     document.getElementById("presence").innerHTML = `<span class="dots">${others.map((maker) => dot(maker.name)).join("")}</span>${others.length} makers`;
-    document.getElementById("roster").innerHTML = makers.map((maker) => `<li>${dot(maker.name)}<span class="name">${maker.name}</span><span class="job">${maker.job}</span><span class="on">${maker.on}</span></li>`).join("");
+    document.getElementById("me").innerHTML = `${dot("You")}You<span>${chosen ? chosen.name : you.job}</span>`;
+    // Each maker is shown by a picture of what they have in hand. A click selects it.
+    const list = document.getElementById("roster");
+    const focused = [...list.children].findIndex((item) => item.contains(document.activeElement));
+    list.innerHTML = others.map((maker) => {
+        const object = objects.find((object) => object.name === maker.on);
+        return `<li><button class="hand ${tone(maker.name)} ${lit.has(maker.name) ? "lit" : ""}" data-id="${object.id}" title="Select ${object.name}">
+            ${portrait(object, 1.5)}<span class="on">${object.name}</span>
+            <span class="name">${dot(maker.name)}${maker.name}</span><span class="job">${maker.job}</span>
+        </button></li>`;
+    }).join("");
+    if (focused >= 0) list.children[focused].firstElementChild.focus();
 }
 
-function entry(change) {
+document.getElementById("roster").addEventListener("click", (event) => {
+    const hand = event.target.closest(".hand");
+    if (hand) select(picked(hand));
+});
+
+function entry(change, index) {
     const who = `<b>${change.maker}</b>`;
     const on = `<b>${change.on}</b>`;
     const sentences = {
@@ -23,8 +39,8 @@ function entry(change) {
     const replaced = "was" in change && before && before.maker !== change.maker && change.time - before.time < 60;
 
     return `<li>
-        ${dot(change.maker)}<span class="what">${sentences[change.command]}</span><time>${clock(change.time)}</time>
-        ${"was" in change ? `<span class="change"><span class="was">${shown(change.path, change.was)}</span>${icon("arrow-right", 12)}<span>${shown(change.path, change.now)}</span></span>` : ""}
+        ${dot(change.maker)}<span class="what">${sentences[change.command]}</span><time>${index ? clock(change.time).slice(0, 5) : clock(change.time)}</time>
+        ${"was" in change ? `<span class="change"><span class="was">${shown(change.path, change.was)}</span>${icon("arrow-right", 12)}<span class="now">${shown(change.path, change.now)}</span></span>` : ""}
         ${replaced ? `<span class="aside">Replaced ${before.maker === "You" ? "your" : before.maker + "'s"} ${shown(change.path, before.now)}, and ${before.maker === "You" ? "you were" : before.maker + " was"} told.</span>` : ""}
     </li>`;
 }
