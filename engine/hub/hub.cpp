@@ -74,13 +74,14 @@ Result<Json> Hub::run(const Command& command) {
     notices.meet(command.maker);
     std::vector<std::shared_ptr<const Change>> found;
     auto result = answer(command, lock, found);
-    // Under the same hold of the lock as the answer, so that no write lands between the seq it gives and what counts as seen.
-    // A refusal has nowhere to carry notices, and they wait.
     if (result.ok()) {
+        // changes shows every write up to the seq it answers with. It counts under the same hold of the lock as the answer, so
+        // that no write lands in between.
+        if (command.method == "changes") notices.saw(command.maker, latest);
+        // A refusal has nowhere to carry notices, and they wait.
         auto waiting = notices.take(command.maker);
         if (command.method == "notices" || !waiting.empty()) result.value()["notices"] = std::move(waiting);
     }
-    notices.saw(command.maker, latest);
     lock.unlock();
 
     // Only the pointers were copied under the lock. Laying out a long log would hold up every writer.
@@ -168,6 +169,8 @@ Result<Json> Hub::object(const Command& command) {
     if (!commands.writes(sent.method)) {
         auto read = commands.apply(*scenes.at(scene).world, sent, ids);
         if (!read.ok()) return read.error();
+        // object.get shows the whole object. The other reads show too little of one to count.
+        if (sent.method == "object.get") notices.saw(sent.maker, target.value(), latest);
         return std::move(read.value().result);
     }
 
@@ -267,6 +270,7 @@ Result<std::vector<Applied>> Hub::commit(Id scene, const std::vector<Command>& w
     for (size_t each = 0; each < wanted.size(); each++) {
         append(wanted[each], scene);
         notices.wrote(done[each].touched, wanted[each].maker, latest);
+        for (auto object : done[each].erased) notices.forget(object);
     }
     return done;
 }

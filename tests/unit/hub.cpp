@@ -495,13 +495,80 @@ TEST_CASE_FIXTURE(Desk, "a maker who had seen the earlier value replaces it with
     CHECK(call("remy", "notices").value()["notices"].asList().empty());
 }
 
-TEST_CASE_FIXTURE(Desk, "a request that was refused still counts as having seen what came before") {
+TEST_CASE_FIXTURE(Desk, "asking for status doesn't count as seeing a value") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    REQUIRE(call("otis", "status").ok());
+    auto second = call("otis", "object.set", setting(lamp, "light.lumens", "300")).value();
+    CHECK(second["replaced"]["by"] == Json("remy"));
+    CHECK(second["replaced"]["value"] == Json(450.0));
+    CHECK(call("remy", "notices").value()["notices"].asList().size() == 1);
+}
+
+TEST_CASE_FIXTURE(Desk, "a list, a call for notices or a new scene doesn't count as seeing") {
+    open();
+    const std::vector<std::pair<std::string, std::string>> requests = {
+        {"scene.list", "{}"}, {"object.list", "{}"}, {"notices", "{}"}, {"scene.create", R"({"name": "Yard"})"}};
+    for (const auto& [method, params] : requests) {
+        CAPTURE(method);
+        call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+        REQUIRE(call("otis", method, params).ok());
+        CHECK(call("otis", "object.set", setting(lamp, "light.lumens", "300")).value().has("replaced"));
+    }
+}
+
+TEST_CASE_FIXTURE(Desk, "a refused command doesn't count as seeing a value") {
     open();
     call("remy", "object.set", setting(lamp, "light.lumens", "450"));
     CHECK_FALSE(call("otis", "object.get", idOnly("e_222222222222")).ok());
+    CHECK_FALSE(call("otis", "object.set", setting(lamp, "light.lumens", "\"dim\"")).ok());
+    CHECK_FALSE(call("otis", "changes", R"({"since": 9})").ok());
+    auto second = call("otis", "object.set", setting(lamp, "light.lumens", "300")).value();
+    CHECK(second["replaced"]["by"] == Json("remy"));
+}
+
+TEST_CASE_FIXTURE(Desk, "getting one object doesn't count as seeing another") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    REQUIRE(call("otis", "object.get", idOnly(door)).ok());
+    auto second = call("otis", "object.set", setting(lamp, "light.lumens", "300")).value();
+    CHECK(second["replaced"]["by"] == Json("remy"));
+}
+
+TEST_CASE_FIXTURE(Desk, "a maker who has read the changes replaces a value without a notice") {
+    open();
+    // An earlier look at the lamp alone, which the later read of the changes has to outrank.
+    REQUIRE(call("otis", "object.get", idOnly(lamp)).ok());
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    REQUIRE(call("otis", "changes", R"({"since": 0})").ok());
     CHECK_FALSE(call("otis", "object.set", setting(lamp, "light.lumens", "300")).value().has("replaced"));
-    CHECK_FALSE(call("kit", "scene.list", R"({"nmae": 1})").ok());
-    CHECK_FALSE(call("kit", "object.set", setting(lamp, "light.lumens", "200")).value().has("replaced"));
+    CHECK(call("remy", "notices").value()["notices"].asList().empty());
+}
+
+TEST_CASE_FIXTURE(Desk, "a maker who renamed an object is still told about its lumens") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    CHECK_FALSE(call("otis", "object.set", setting(lamp, "name", "\"Lantern\"")).value().has("replaced"));
+    auto second = call("otis", "object.set", setting(lamp, "light.lumens", "300")).value();
+    CHECK(second["replaced"]["by"] == Json("remy"));
+    CHECK(second["replaced"]["value"] == Json(450.0));
+    // The lumens are his own write now.
+    CHECK_FALSE(call("otis", "object.set", setting(lamp, "light.lumens", "200")).value().has("replaced"));
+}
+
+TEST_CASE_FIXTURE(Desk, "an object created again with the same ID holds its new maker's writes") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    REQUIRE(call("otis", "object.get", idOnly(lamp)).ok());
+    REQUIRE(call("kit", "object.delete", idOnly(lamp)).ok());
+    Json again = Json::Map{{"id", lamp},
+                           {"name", "Lamp"},
+                           {"scene", "Room"},
+                           {"components", Json::Map{{"light", Json::Map{{"lumens", 500}}}}}};
+    REQUIRE(hub->run({"object.create", again, "kit"}).ok());
+    auto second = call("otis", "object.set", setting(lamp, "light.lumens", "300")).value();
+    CHECK(second["replaced"]["by"] == Json("kit"));
+    CHECK(second["replaced"]["value"] == Json(500.0));
 }
 
 TEST_CASE_FIXTURE(Desk, "a value given when an object was created is its maker's write") {
@@ -522,6 +589,15 @@ TEST_CASE_FIXTURE(Desk, "an added component is its maker's write, and another wi
     auto second = call("kit", "object.set", setting(door, "light.lumens", "300")).value();
     CHECK(second["replaced"]["by"] == Json("remy"));
     CHECK(second["replaced"]["value"] == Json(800.0));
+}
+
+TEST_CASE_FIXTURE(Desk, "adding a component keeps who wrote a component with a longer name") {
+    schema.add<Lighting>("lighting", "", {orrery::field("level", &Lighting::level)});
+    spill(file(door), "{\n  \"id\": \"" + door + "\",\n  \"lighting\": {},\n  \"name\": \"Door\",\n  \"v\": 1\n}\n");
+    open();
+    call("remy", "object.set", setting(door, "lighting.level", "2"));
+    REQUIRE(call("otis", "object.add", "{\"id\": \"" + door + "\", \"component\": \"light\"}").ok());
+    CHECK(call("kit", "object.set", setting(door, "lighting.level", "3")).value()["replaced"]["by"] == Json("remy"));
 }
 
 TEST_CASE_FIXTURE(Desk, "a notice about a name or a parent carries the old and new ones") {
