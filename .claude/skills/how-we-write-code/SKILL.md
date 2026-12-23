@@ -75,43 +75,43 @@ The same question applies to bigger things. A class is for state that has to sta
 
 ## An example
 
-Setting a value isn't built yet, and this is how it's planned to read.
+This is how deleting an object reads, from `engine/command/command.cpp`.
 
 ```cpp
-Result<Applied> Commands::set(World& world, const Command& command) const {
-    auto id = Id::parse(command.params["id"].asText());
+static Result<Applied> destroy(World& world, const Json& params, Random&, const Migrations& migrations) {
+    auto id = existing(world, params, "id");
     if (!id.ok()) return id.error();
-    if (!world.has(id.value())) return Error{"notFound", "id", id.value().text(), "", ""};
 
-    auto path = Path::parse(command.params["path"].asText());
-    auto component = schema.find(path.component);
-    auto field = component ? component->field(path.field) : nullptr;
-    if (!field) return Error{"unknown", path.text, "", "", ""};
-
-    auto value = check(*field, command.params["value"]);
-    if (!value.ok()) return value.error();
-
-    auto was = world.get(id.value(), path.component, path.field).value();
-    if (command.params.has("expect")) {
-        auto expect = check(*field, command.params["expect"]);
-        if (!expect.ok()) return expect.error();
-        bool stale = expect.value() != was;
-        if (stale) return Error{"stale", path.text, "", write(expect.value()), write(was)};
+    // Every object is taken before any is destroyed, as take can refuse.
+    auto going = below(world, id.value());
+    going.push_back(id.value());
+    std::vector<Record> records;
+    for (auto each : going) {
+        auto record = take(world, each, migrations);
+        if (!record.ok()) return record.error();
+        records.push_back(std::move(record.value()));
     }
 
-    world.set(id.value(), path.component, path.field, value.value());
-
     Applied applied;
-    applied.result["was"] = was;
-    applied.touched = {{id.value(), path.text}};
-    applied.saved = {id.value()};
+    applied.erased = world.destroy(id.value());
+    Json::List deleted;
+    for (auto each : applied.erased) {
+        deleted.push_back(each.text());
+        applied.touched.push_back({each, ""});
+    }
+    applied.result["deleted"] = std::move(deleted);
+    for (const auto& record : ordered(std::move(records))) applied.inverse.push_back(recreate(record));
     return applied;
 }
 ```
 
-Each block is one step, in the order you'd explain it to somebody: find the object, find the field, check the new value, check nobody changed it first, then make the change and say what happened. A blank line marks where one step stops. Every check that can fail returns straight away with a code the caller can act on, and nothing in the world changes until all of them have passed.
+Each block is one step, in the order you'd explain it to somebody: find the object, keep a record of everything that's about to go, then delete and say what happened. A blank line marks where one step stops. Everything that can fail comes first and returns straight away with an error the caller can act on, and nothing in the world changes until all of it has passed.
 
-`was` has a name, being read three times. `stale` has one to let the `if` read as a question. `expect` goes through `check` like any other value from outside, since a client that sends `800` means the stored `800.0`, and comparing them raw would call it stale. `path` is a small struct, which is why the function can say `path.component` and `path.field` and never needs a `componentNameFromPath`.
+The one comment is there for the order. Destroying first and taking the records afterwards would look the same to a reader, and a `take` that refused halfway would leave the world with a hole in it and no way to undo.
+
+`going` and `records` have names, being read more than once. `each` is the loop's word when no better one is free. The records go through `ordered` on their way into the inverse, as an undo has to create parents before their children.
+
+`existing`, `below` and `recreate` are functions for different reasons. Every method that takes an ID starts with the same parse and the same `notFound`, so `existing` has six callers and they have to change together. `below` and `recreate` have plain names that let this function be read without opening them.
 
 ## Comments
 
