@@ -1,0 +1,442 @@
+#include "hub/hub.h"
+
+#include "command/command.h"
+#include "core/platform.h"
+#include "describe/builtin.h"
+#include "project/files.h"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <future>
+#include <map>
+#include <memory>
+#include <share.h>
+#include <string>
+#include <thread>
+#include <vector>
+
+using orrery::Hub;
+using orrery::Id;
+using orrery::Json;
+namespace files = std::filesystem;
+
+namespace {
+
+const std::string room = "e_jjm925ftyp4e", door = "e_ddykaf3a78p6", lamp = "e_kk91haf11gg0";
+
+std::string slurp(const files::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+void spill(const files::path& file, const std::string& text) {
+    files::create_directories(file.parent_path());
+    std::ofstream(file, std::ios::binary) << text;
+}
+
+// Every file under a folder with its bytes. The .tmp that a refused swap leaves is not one of the project's files.
+std::map<files::path, std::string> snapshot(const files::path& root) {
+    std::map<files::path, std::string> found;
+    for (const auto& entry : files::recursive_directory_iterator(root))
+        if (entry.is_regular_file() && entry.path().extension() != ".tmp") found[entry.path()] = slurp(entry.path());
+    return found;
+}
+
+// Holds a file so that nothing else can open, replace or delete it.
+struct Hold {
+    FILE* held;
+    explicit Hold(const files::path& file) : held(_wfsopen(file.c_str(), L"rb", _SH_DENYRW)) { REQUIRE(held); }
+    ~Hold() { fclose(held); }
+};
+
+struct Desk {
+    files::path folder = files::temp_directory_path() / ("orrery hub " + std::to_string(orrery::platform::pid()));
+    orrery::Schema schema;
+    orrery::Migrations migrations;
+    const Id scene = Id::parse("s_8xshnvnfwaxp").value();
+    std::unique_ptr<Hub> hub;
+
+    Desk() {
+        orrery::builtin(schema);
+        files::remove_all(folder);
+        auto sample = files::path(__FILE__).parent_path().parent_path().parent_path() / "samples" / "minimal";
+        files::copy(sample, folder, files::copy_options::recursive);
+    }
+    ~Desk() {
+        std::error_code ignored;
+        files::remove_all(folder, ignored);
+    }
+
+    // Each test calls this once its files are as it wants them.
+    void open() { hub = std::move(Hub::open(folder, schema, migrations).value()); }
+
+    orrery::Result<Json> call(const std::string& maker, const std::string& method, const std::string& params = "{}") {
+        return hub->run({method, orrery::parse(params).value(), maker});
+    }
+
+    files::path file(const std::string& object, Id in = {}) const {
+        return folder / "scenes" / (in ? in : scene).text() / "objects" / (object + ".json");
+    }
+
+    // The hash of a scene as its files hold it.
+    uint64_t reloaded(Id in) const {
+        auto project = orrery::Project::open(folder).value();
+        orrery::World world(schema);
+        for (const auto& record : orrery::ordered(project.read(in, schema, migrations).value())) REQUIRE(orrery::put(world, record).ok());
+        return orrery::hash(world);
+    }
+
+    Id addScene(const std::string& name) {
+        auto made = call("remy", "scene.create", "{\"name\": \"" + name + "\"}").value();
+        return Id::parse(made["id"].asText()).value();
+    }
+
+    Json value(const std::string& object, const std::string& component, const std::string& field) {
+        return call("kit", "object.get", "{\"id\": \"" + object + "\"}").value()[component][field];
+    }
+};
+
+std::string idOnly(const std::string& id) { return "{\"id\": \"" + id + "\"}"; }
+
+std::string setting(const std::string& id, const std::string& path, const std::string& value) {
+    return "{\"id\": \"" + id + "\", \"path\": \"" + path + "\", \"value\": " + value + "}";
+}
+
+std::string prefabbed(const std::string& id) {
+    return "{\n  \"id\": \"" + id + "\",\n  \"name\": \"Crate\",\n  \"prefab\": \"p_222222222222\",\n  \"v\": 1\n}\n";
+}
+
+std::string child(const std::string& id, const std::string& parent) {
+    return "{\n  \"id\": \"" + id + "\",\n  \"name\": \"Lid\",\n  \"parent\": \"" + parent + "\",\n  \"v\": 1\n}\n";
+}
+
+} // namespace
+
+TEST_CASE_FIXTURE(Desk, "each applied change takes the next number and reaches the disk before the call returns") {
+    open();
+    auto set = call("remy", "object.set", setting(lamp, "light.lumens", "450")).value();
+    CHECK(set["seq"] == Json(1));
+    CHECK(slurp(file(lamp)).find("\"lumens\": 450.0") != std::string::npos);
+    CHECK(reloaded(scene) == hub->hash(scene));
+    CHECK(call("remy", "object.add", "{\"id\": \"" + door + "\", \"component\": \"light\"}").value()["seq"] == Json(2));
+    CHECK(hub->seq() == 2);
+}
+
+TEST_CASE_FIXTURE(Desk, "two makers setting different properties of one object both keep their value") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    call("otis", "object.set", setting(lamp, "transform.position", "[0, 2, 0]"));
+    CHECK(value(lamp, "light", "lumens") == Json(450.0));
+    CHECK(orrery::write(value(lamp, "transform", "position")) == orrery::write(orrery::parse("[0.0, 2.0, 0.0]").value()));
+}
+
+TEST_CASE_FIXTURE(Desk, "a command for an object another maker just deleted is refused and its file stays gone") {
+    open();
+    REQUIRE(call("remy", "object.delete", idOnly(lamp)).ok());
+    CHECK(call("otis", "object.set", setting(lamp, "light.lumens", "300")).error().code == "notFound");
+    CHECK_FALSE(files::exists(file(lamp)));
+    CHECK(hub->seq() == 1);
+}
+
+TEST_CASE_FIXTURE(Desk, "a reading command changes no file and no number") {
+    open();
+    auto before = snapshot(folder);
+    auto held = hub->hash(scene);
+    CHECK(call("remy", "object.get", idOnly(lamp)).ok());
+    CHECK(call("remy", "object.list").value()["objects"].asList().size() == 3);
+    CHECK(call("remy", "scene.list").ok());
+    CHECK(call("remy", "changes", R"({"since": 0})").ok());
+    auto status = call("otis", "status").value();
+    CHECK(status["seq"] == Json(0));
+    CHECK(status["makers"] == Json(Json::List{"otis", "remy"}));
+    CHECK(status["problems"].asList().empty());
+    CHECK(status["memory"].asInt() > 0);
+    CHECK(snapshot(folder) == before);
+    CHECK(hub->hash(scene) == held);
+    CHECK(hub->seq() == 0);
+}
+
+TEST_CASE_FIXTURE(Desk, "waiting for changes returns as soon as one is applied") {
+    open();
+    auto waiting = std::async(std::launch::async, [&] { return call("kit", "changes", R"({"since": 0, "wait": 30000})").value(); });
+    // Long enough for the waiter to be waiting, so that a hub that held its lock there would hold this write up.
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    auto start = orrery::platform::now();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    auto got = waiting.get();
+    CHECK(orrery::platform::now() - start < 5);
+    CHECK(got["seq"] == Json(1));
+    REQUIRE(got["changes"].asList().size() == 1);
+    CHECK(got["changes"][0]["seq"] == Json(1));
+    CHECK(got["changes"][0]["maker"] == Json("remy"));
+    CHECK(got["changes"][0]["method"] == Json("object.set"));
+    CHECK(got["changes"][0]["scene"] == Json(scene.text()));
+    CHECK(got["changes"][0]["params"]["value"] == Json(450));
+}
+
+TEST_CASE_FIXTURE(Desk, "a wait with nothing to report ends with an empty list") {
+    open();
+    auto got = call("kit", "changes", R"({"since": 0, "wait": 20})").value();
+    CHECK(got["changes"] == Json(Json::List{}));
+    CHECK(got["seq"] == Json(0));
+}
+
+TEST_CASE_FIXTURE(Desk, "asking for changes from a number the hub hasn't reached is stale at once") {
+    open();
+    auto start = orrery::platform::now();
+    CHECK(call("kit", "changes", R"({"since": 1, "wait": 10000})").error().code == "stale");
+    CHECK(orrery::platform::now() - start < 5);
+}
+
+TEST_CASE_FIXTURE(Desk, "a project with one broken file opens with the rest and lists the problem") {
+    spill(file(door), "{ not json");
+    open();
+    REQUIRE(hub->problems().size() == 1);
+    CHECK(hub->problems()[0].file == "scenes/" + scene.text() + "/objects/" + door + ".json");
+    CHECK(call("kit", "object.list").value()["objects"].asList().size() == 2);
+}
+
+TEST_CASE_FIXTURE(Desk, "creating with the ID of a broken file is refused and the file keeps its bytes") {
+    const std::string broken = "{ not json, and somebody's afternoon";
+    spill(file(door), broken);
+    open();
+    auto made = call("remy", "object.create", "{\"name\": \"Door\", \"scene\": \"Room\", \"id\": \"" + door + "\"}");
+    REQUIRE_FALSE(made.ok());
+    CHECK(made.error().code == "taken");
+    CHECK(made.error().path == "id");
+    CHECK(slurp(file(door)) == broken);
+    CHECK(hub->seq() == 0);
+}
+
+TEST_CASE_FIXTURE(Desk, "creating with an ID that another scene has is refused") {
+    open();
+    addScene("Yard");
+    auto made = call("remy", "object.create", "{\"name\": \"Copy\", \"scene\": \"Yard\", \"id\": \"" + lamp + "\"}");
+    CHECK(made.error().code == "taken");
+}
+
+TEST_CASE_FIXTURE(Desk, "a prefab's instance and its child are both listed as problems") {
+    spill(file("e_222222222222"), prefabbed("e_222222222222"));
+    spill(file("e_333333333333"), child("e_333333333333", "e_222222222222"));
+    open();
+    std::vector<std::string> named;
+    for (const auto& problem : hub->problems()) named.push_back(files::path(problem.file).stem().string());
+    std::ranges::sort(named);
+    CHECK(named == std::vector<std::string>{"e_222222222222", "e_333333333333"});
+}
+
+TEST_CASE_FIXTURE(Desk, "an ID used in two scenes loads from the earlier one only") {
+    const auto later = Id::parse("s_zzzzzzzzzzzz").value();
+    spill(folder / "scenes" / later.text() / "scene.json",
+          "{\n  \"id\": \"" + later.text() + "\",\n  \"name\": \"Yard\",\n  \"v\": 1\n}\n");
+    spill(file(lamp, later), "{\n  \"id\": \"" + lamp + "\",\n  \"name\": \"Other\",\n  \"v\": 1\n}\n");
+    open();
+    // One for each of the two files, and no more.
+    CHECK(hub->problems().size() == 2);
+    auto listed = call("kit", "object.list", R"({"scene": "Yard"})").value()["objects"];
+    CHECK(listed.asList().empty());
+    CHECK(call("kit", "object.get", idOnly(lamp)).value()["name"] == Json("Lamp"));
+}
+
+TEST_CASE_FIXTURE(Desk, "a new object gets its ID written into the logged params") {
+    open();
+    auto made = call("remy", "object.create", R"({"name": "Chair", "scene": "Room"})").value();
+    auto id = made["id"].asText();
+    CHECK(files::exists(file(id)));
+    auto logged = call("kit", "changes", R"({"since": 0})").value()["changes"][0];
+    CHECK(logged["params"]["id"] == Json(id));
+    CHECK_FALSE(logged["params"].has("scene"));
+    CHECK(logged["scene"] == Json(scene.text()));
+}
+
+TEST_CASE_FIXTURE(Desk, "a new scene is listed with its objects and logged with its ID") {
+    open();
+    auto yard = call("remy", "scene.create", R"({"name": "Yard"})").value();
+    CHECK(yard["seq"] == Json(1));
+    auto id = yard["id"].asText();
+    REQUIRE(call("remy", "object.create", "{\"name\": \"Tree\", \"scene\": \"" + id + "\"}").ok());
+
+    auto scenes = call("kit", "scene.list").value()["scenes"].asList();
+    REQUIRE(scenes.size() == 2);
+    for (const auto& each : scenes) {
+        CHECK(each["name"] == Json(each["id"] == Json(id) ? "Yard" : "Room"));
+        CHECK(each["objects"] == Json(each["id"] == Json(id) ? 1 : 3));
+    }
+    auto logged = call("kit", "changes", R"({"since": 0})").value()["changes"][0];
+    CHECK(logged["method"] == Json("scene.create"));
+    CHECK(logged["params"]["id"] == Json(id));
+    CHECK(logged["scene"] == Json(id));
+    CHECK(call("kit", "object.list").value()["objects"].asList().size() == 4);
+    CHECK(call("kit", "object.list", R"({"scene": "Yard"})").value()["objects"].asList().size() == 1);
+}
+
+TEST_CASE_FIXTURE(Desk, "a new object goes where its parent is, and a scene that says otherwise is refused") {
+    open();
+    auto yard = addScene("Yard");
+    auto under = "{\"name\": \"Shelf\", \"parent\": \"" + room + "\"";
+    auto shelf = call("remy", "object.create", under + "}").value();
+    CHECK(files::exists(file(shelf["id"].asText())));
+    CHECK(call("remy", "object.create", under + ", \"scene\": \"Room\"}").ok());
+
+    auto refused = call("remy", "object.create", under + ", \"scene\": \"Yard\"}");
+    CHECK(refused.error().code == "invalid");
+    CHECK(refused.error().path == "scene");
+    CHECK(call("remy", "object.list", "{\"under\": \"" + room + "\", \"scene\": \"Yard\"}").error().path == "scene");
+    CHECK(call("remy", "object.create", R"({"name": "Loose"})").error().path == "scene");
+    CHECK(call("remy", "object.create", R"({"name": "Loose", "scene": "Attic"})").error().code == "notFound");
+    CHECK(call("remy", "object.create", R"({"name": "Loose", "parent": "e_222222222222"})").error().path == "parent");
+    CHECK(call("remy", "object.set", "{\"id\": \"" + lamp + "\", \"scene\": \"Room\"}").error().code == "unknown");
+    CHECK(hub->hash(yard) == reloaded(yard));
+}
+
+TEST_CASE_FIXTURE(Desk, "a name two scenes share is refused and says to use the ID") {
+    open();
+    addScene("Room");
+    auto made = call("remy", "object.create", R"({"name": "Chair", "scene": "Room"})");
+    REQUIRE_FALSE(made.ok());
+    CHECK(made.error().path == "scene");
+    CHECK(made.error().detail.find("ID") != std::string::npos);
+    CHECK(call("remy", "object.create", "{\"name\": \"Chair\", \"scene\": \"" + scene.text() + "\"}").ok());
+}
+
+TEST_CASE_FIXTURE(Desk, "the hub's own methods refuse unknown params and an empty maker") {
+    open();
+    for (std::string method : {"scene.list", "scene.create", "changes", "status"}) {
+        CAPTURE(method);
+        auto extra = call("remy", method, R"({"nmae": "x"})");
+        CHECK(extra.error().code == "unknown");
+        CHECK(extra.error().path == "nmae");
+        CHECK(call("", method).error().path == "maker");
+    }
+    CHECK(call("remy", "scene.create").error().path == "name");
+    CHECK(call("remy", "changes").error().path == "since");
+    CHECK(call("remy", "changes", R"({"since": 0, "wait": 30001})").error().path == "wait");
+    CHECK(hub->seq() == 0);
+}
+
+TEST_CASE_FIXTURE(Desk, "several makers writing at once use every number once and the disk matches") {
+    open();
+    constexpr int makers = 6, writes = 20;
+    std::vector<std::future<std::vector<int64_t>>> running;
+    for (int maker = 0; maker < makers; maker++)
+        running.push_back(std::async(std::launch::async, [&, maker] {
+            std::vector<int64_t> taken;
+            for (int each = 0; each < writes; each++) {
+                auto name = "maker" + std::to_string(maker);
+                auto done = each % 2 ? call(name, "object.set", setting(lamp, "light.lumens", std::to_string(maker * 100 + each)))
+                                     : call(name, "object.create", "{\"name\": \"Box\", \"parent\": \"" + room + "\"}");
+                taken.push_back(done.ok() ? done.value()["seq"].asInt() : -1);
+            }
+            return taken;
+        }));
+    std::vector<int64_t> every;
+    for (auto& each : running) {
+        auto taken = each.get();
+        every.insert(every.end(), taken.begin(), taken.end());
+    }
+    std::ranges::sort(every);
+    REQUIRE(every.size() == makers * writes);
+    for (size_t index = 0; index < every.size(); index++) CHECK(every[index] == static_cast<int64_t>(index + 1));
+    CHECK(reloaded(scene) == hub->hash(scene));
+}
+
+TEST_CASE_FIXTURE(Desk, "a save refused because the file is held changes nothing and takes no number") {
+    open();
+    auto before = snapshot(folder);
+    auto held = hub->hash(scene);
+    {
+        Hold hold(file(lamp));
+        CHECK(call("remy", "object.set", setting(lamp, "light.lumens", "450")).error().code == "busy");
+    }
+    CHECK(snapshot(folder) == before);
+    CHECK(hub->hash(scene) == held);
+    CHECK(hub->seq() == 0);
+    CHECK(hub->problems().empty());
+    CHECK(call("kit", "changes", R"({"since": 0})").value()["changes"].asList().empty());
+}
+
+TEST_CASE_FIXTURE(Desk, "a delete with one file held open leaves the world, the files and the number as they were") {
+    open();
+    auto before = snapshot(folder);
+    auto held = hub->hash(scene);
+    {
+        // The lamp's file is the last of the three to be erased.
+        Hold hold(file(lamp));
+        CHECK(call("remy", "object.delete", idOnly(room)).error().code == "busy");
+    }
+    CHECK(snapshot(folder) == before);
+    CHECK(hub->hash(scene) == held);
+    CHECK(hub->seq() == 0);
+    CHECK(hub->problems().empty());
+}
+
+TEST_CASE_FIXTURE(Desk, "a file that can't be put back after a refusal is listed as a problem") {
+    open();
+    // A folder where the door's temporary file goes, so that the door can be erased and not written again.
+    auto blocked = file(door);
+    blocked += ".tmp";
+    files::create_directory(blocked);
+    Hold hold(file(lamp));
+    CHECK_FALSE(call("remy", "object.delete", idOnly(room)).ok());
+    REQUIRE(hub->problems().size() == 1);
+    CHECK(hub->problems()[0].file == "scenes/" + scene.text() + "/objects/" + door + ".json");
+    CHECK(hub->seq() == 0);
+}
+
+TEST_CASE_FIXTURE(Desk, "an object too big for its file is refused and nothing changes") {
+    open();
+    auto before = snapshot(folder);
+    auto held = hub->hash(scene);
+    // Small enough to be a value, and over the limit once the rest of the file is around it.
+    Json params = Json::Map{{"id", lamp}, {"path", "name"}, {"value", std::string(orrery::textLimit - 16, 'x')}};
+    auto set = hub->run({"object.set", params, "remy"});
+    REQUIRE_FALSE(set.ok());
+    CHECK(set.error().code == "invalid");
+    CHECK(snapshot(folder) == before);
+    CHECK(hub->hash(scene) == held);
+    CHECK(hub->seq() == 0);
+}
+
+TEST_CASE_FIXTURE(Desk, "replaying the log into a fresh copy of the scene gives the same objects") {
+    auto copy = folder;
+    copy += " copy";
+    files::remove_all(copy);
+    files::copy(folder, copy, files::copy_options::recursive);
+    open();
+
+    addScene("Yard");
+    REQUIRE(call("remy", "object.create", R"({"name": "Tree", "scene": "Yard"})").ok());
+    auto chair = call("remy", "object.create", R"({"name": "Chair", "scene": "Room", "components": {"light": {"lumens": 5}}})")
+                     .value()["id"]
+                     .asText();
+    REQUIRE(call("otis", "object.create", "{\"name\": \"Cushion\", \"parent\": \"" + chair + "\"}").ok());
+    REQUIRE(call("otis", "object.set", setting(lamp, "light.lumens", "450")).ok());
+    REQUIRE(call("otis", "object.remove", "{\"id\": \"" + lamp + "\", \"component\": \"transform\"}").ok());
+    REQUIRE(call("remy", "object.add", "{\"id\": \"" + door + "\", \"component\": \"light\"}").ok());
+    REQUIRE(call("remy", "object.delete", idOnly(chair)).ok());
+
+    auto project = orrery::Project::open(copy).value();
+    orrery::World world(schema);
+    for (const auto& record : orrery::ordered(project.read(scene, schema, migrations).value())) REQUIRE(orrery::put(world, record).ok());
+    orrery::Commands commands(schema, migrations);
+    orrery::Random ids(1);
+    const auto log = call("kit", "changes", R"({"since": 0})").value();
+    for (const auto& change : log["changes"].asList()) {
+        if (change["scene"] != Json(scene.text())) continue;
+        CHECK(commands.apply(world, {change["method"].asText(), change["params"], change["maker"].asText()}, ids).ok());
+    }
+    CHECK(orrery::hash(world) == hub->hash(scene));
+    files::remove_all(copy);
+}
+
+TEST_CASE_FIXTURE(Desk, "opening a hub removes the temporary files that killed writes left") {
+    auto left = file(lamp);
+    left += ".tmp";
+    spill(left, "half");
+    open();
+    CHECK_FALSE(files::exists(left));
+}

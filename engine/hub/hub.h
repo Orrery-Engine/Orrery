@@ -1,0 +1,78 @@
+#pragma once
+
+#include "command/command.h"
+#include "project/validate.h"
+
+#include <condition_variable>
+#include <cstdint>
+#include <deque>
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace orrery {
+
+// The one holder of a project while it's being changed. It puts every maker's commands in one order, and each is on disk
+// before run returns.
+class Hub {
+public:
+    // The schema and the migrations have to outlive the hub.
+    static Result<std::unique_ptr<Hub>> open(const std::filesystem::path& workspace, const Schema& schema, const Migrations& migrations);
+
+    Result<Json> run(const Command& command); // safe to call from any thread
+    uint64_t seq() const;                     // goes up by one for each applied writing command
+    uint64_t hash(Id scene) const;            // throws for a scene the hub doesn't have
+    std::vector<Problem> problems() const;
+
+private:
+    struct Opened {
+        std::string name; // empty when its scene.json can't be read
+        std::unique_ptr<World> world;
+    };
+
+    // A command as it was applied. Never altered once logged, so that changes can lay it out without the lock.
+    struct Change {
+        uint64_t seq;
+        std::string maker, method;
+        Json params;
+        Id scene;
+    };
+
+    Hub(Project project, const Schema& schema, const Migrations& migrations);
+
+    // All of these are called with the lock held.
+    Result<Json> object(const Command& command);
+    Result<Json> listAll(const Command& command);
+    Result<Json> createScene(const Command& command);
+    Result<Json> listScenes() const;
+    Result<Json> status() const;
+    Result<Json> changes(const Json& params, std::unique_lock<std::mutex>& lock); // lets go of it to wait and to answer
+    Result<std::vector<Applied>> commit(Id scene, const std::vector<Command>& wanted);
+    Result<Ok> store(Id scene, Id object);
+    void append(const Command& command, Id scene);
+    Result<Id> named(const Json& scene) const;
+    Id holding(Id object) const; // the scene whose world has it, or empty
+    bool taken(Id object) const;
+
+    Project project;
+    const Schema& schema;
+    const Migrations& migrations;
+    Commands commands;
+
+    mutable std::mutex guard; // over everything below
+    std::condition_variable arrived;
+    Random ids = Random::fresh();
+    std::map<Id, Opened> scenes;
+    World nowhere;           // never holds anything, for apply to refuse in when no scene has what a command names
+    std::vector<Id> folders; // every folder named as a scene, with a scene.json or without
+    std::vector<Problem> faults;
+    std::set<std::string> makers;
+    std::deque<std::shared_ptr<const Change>> log;
+    uint64_t latest = 0;
+};
+
+} // namespace orrery
