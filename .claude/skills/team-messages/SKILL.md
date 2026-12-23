@@ -17,6 +17,7 @@ The director decides what Orrery is. The chief engineer is the main session, the
 | Hub | `hub-head` | commands, the hub, the local server, the `orrery` command line tool |
 | Runtime | `runtime-head` | the simulation, replays, the `orrery-run` program |
 | Quality | `quality-head` | pass-mark tests, benchmarks, budgets, the read of a whole stage |
+| Editor | `editor-head` | the editor program, its panels, the look of the application |
 
 A head's builders are `builder` agents, and they exist for one job.
 
@@ -30,7 +31,7 @@ If you need something from another department, such as a change in one of their 
 
 ## The shape of a message
 
-A message opens with a short greeting on a line of its own, using the other person's handle: "Hey @Foundation," to a head, by their department, "Hey @Chief," to the chief engineer, and "Hey @Builder," to a builder. The handles are `@Chief`, `@Foundation`, `@Hub`, `@Runtime`, `@Quality` and `@Builder`. Keep them out of commit messages, where they'd notify strangers. It closes with "Best regards," and your role on the line under it, as in "Chief Engineer", "Head of Hub" or "Builder".
+A message opens with a short greeting on a line of its own, using the other person's handle: "Hey @Foundation," to a head, by their department, "Hey @Chief," to the chief engineer, and "Hey @Builder," to a builder. The handles are `@Chief`, `@Foundation`, `@Hub`, `@Runtime`, `@Quality`, `@Editor` and `@Builder`. Keep them out of commit messages, where they'd notify strangers. It closes with "Best regards," and your role on the line under it, as in "Chief Engineer", "Head of Hub" or "Builder".
 
 In between, say what you're working on and what you want, in the words you'd use out loud. Keep it to one ask per message, or the second one gets lost. Give a limit its reason, and the other person can judge the case you didn't think of: "keep that test under a second, it runs on every build". Link a file as a short markdown link, with the file's name as the text and its path from the repository's root behind it, as in `[id.cpp](tests/unit/id.cpp)`. A full path starting at the drive letter is tiring to read in the middle of a sentence. Leave headings out.
 
@@ -138,6 +139,24 @@ The everyday words that our documents leave out, like "really" and "just", are f
 Whoever gets the job has your message, the brief and the repository, and nothing else. They need to know why the work matters, where the brief is, what earlier jobs left that the brief couldn't know, which files are theirs, the branch they're on, and where the report goes.
 
 That's a lot, and most of it is reference. So it goes in a notes file beside the brief, and the message stays a message: what the job is, why it matters, the links, and the one thing you'd watch. If you find yourself putting a list of facts in the middle of a message, those facts belong in the notes.
+
+The notes are still written to a person. Think of the page you'd leave on a colleague's desk before going on holiday: what to do first, where you'd be careful and why, the small things they'd otherwise find the hard way. Write it in that order, in short paragraphs, in the same voice as the message. A notes file cut into headed sections with clipped bullets under each reads like a form, however true every line is.
+
+Compare two ways of passing on the same thing. As a form:
+
+```markdown
+## What the brief can't know
+- `hash(world)` must never throw. `write` throws on NaN.
+- `check` puts only the field's name in `Error::path`.
+```
+
+As a note:
+
+```markdown
+The hash is where I'd be careful. `hash(world)` must never throw, and today two things under it can. A hash that throws would take a replay down with it.
+
+A few smaller things you'd otherwise find the hard way. `check` only puts the field's name in an error's `path`, and the world knows the component as well, so its errors say `light.mass`.
+```
 
 This went out on Orrery's third job. Every word of it is true, and it's a wall:
 
