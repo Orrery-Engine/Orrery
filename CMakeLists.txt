@@ -9,6 +9,9 @@ include(cmake/deps.cmake)
 
 # Comes after the libraries so that only our own targets get these.
 add_compile_options(/W4 /WX /permissive- /utf-8)
+# CMake links with /INCREMENTAL in this build type, and a tests.exe once kept old engine code through a relink. A passing
+# run on old code is the worst a build can do. The cause was never proved, and incremental linking is the likeliest.
+add_link_options(/INCREMENTAL:NO)
 
 file(GLOB_RECURSE engineFiles CONFIGURE_DEPENDS engine/*.h engine/*.cpp)
 add_library(engine STATIC ${engineFiles})
