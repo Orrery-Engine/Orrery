@@ -10,8 +10,6 @@
 
 namespace orrery {
 
-// In bytes. An object file is far smaller, and this stops a wrong file from filling the hub's memory.
-constexpr size_t textLimit = 8 * 1024 * 1024;
 // The sizes a double is written in plain digits, from the first up to the second. People edit these files by hand, and outside
 // this range the zeros run long enough that an exponent is easier to read.
 constexpr double plainFrom = 1e-7, plainBelow = 1e21;

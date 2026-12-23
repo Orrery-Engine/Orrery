@@ -87,6 +87,9 @@ private:
     std::variant<std::nullptr_t, bool, int64_t, double, std::string, List, Map> held;
 };
 
+// In bytes. An object file is far smaller, and this stops a wrong file from filling the hub's memory.
+inline constexpr size_t textLimit = 8 * 1024 * 1024;
+
 // Strict JSON, with a byte order mark and CRLF allowed. An error about something in the text starts its detail with "line N: ".
 Result<Json> parse(std::string_view text);
 

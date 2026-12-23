@@ -1,0 +1,277 @@
+#include "project/project.h"
+
+#include "core/jobs.h"
+#include "core/platform.h"
+
+#include <algorithm>
+#include <fstream>
+#include <functional>
+#include <optional>
+#include <system_error>
+
+namespace orrery {
+
+namespace disk = std::filesystem;
+
+// The files at the top of a project, from its root.
+static const disk::path projectFile = "project.json", attributesFile = ".gitattributes", ignoreFile = ".gitignore";
+
+static disk::path settingsFile(std::string_view topic) {
+    return disk::path("settings") / (std::string(topic) + ".json");
+}
+
+static disk::path sceneFolder(Id scene) {
+    return disk::path("scenes") / scene.text();
+}
+
+static disk::path sceneFile(Id scene) {
+    return sceneFolder(scene) / "scene.json";
+}
+
+static disk::path objectFolder(Id scene) {
+    return sceneFolder(scene) / "objects";
+}
+
+static disk::path objectFile(Id scene, Id object) {
+    return objectFolder(scene) / (object.text() + ".json");
+}
+
+// What a new project starts with, and what stands in for a key or a whole file that's missing later.
+static Json defaults(std::string_view topic) {
+    if (topic == "simulation") return Json::Map{{"seed", 1}, {"tickRate", 60}, {"v", 1}};
+    return Json::Map();
+}
+
+// u8string, as string() throws on a name the machine's code page can't spell.
+static std::string spelled(const disk::path& path) {
+    auto text = path.generic_u8string();
+    return {text.begin(), text.end()};
+}
+
+static Error refusal(const char* code, const disk::path& path, const char* detail) {
+    return {code, spelled(path), detail, "", ""};
+}
+
+// The ID a file or folder is named by, or an empty one when the name isn't an ID of that kind.
+static Id named(const disk::path& name, Id::Kind kind) {
+    auto id = Id::parse(spelled(name));
+    return id.ok() && id.value().kind() == kind ? id.value() : Id{};
+}
+
+static std::error_code list(const disk::path& folder, const std::function<void(const disk::directory_entry&)>& visit) {
+    std::error_code failed;
+    for (disk::directory_iterator entry(folder, failed), end; !failed && entry != end; entry.increment(failed)) visit(*entry);
+    return failed;
+}
+
+// A scene is there once its scene.json is, which is the last thing written when one is made.
+static bool holds(const disk::path& root, Id scene) {
+    std::error_code failed;
+    return disk::is_regular_file(root / sceneFile(scene), failed);
+}
+
+// The whole of a file. The path in a refusal is left for the caller, who knows it from the root.
+static Result<std::string> slurp(const disk::path& file) {
+    auto busy = Error{"busy", "", "The file couldn't be opened. Close whatever else has it open and try again.", "", ""};
+    std::ifstream in(file, std::ios::binary | std::ios::ate);
+    if (!in) return busy;
+
+    // One byte more than parse takes is enough for it to refuse, and a huge file stays out of memory.
+    std::string text(std::min(static_cast<size_t>(in.tellg()), textLimit + 1), '\0');
+    in.seekg(0);
+    in.read(text.data(), static_cast<std::streamsize>(text.size()));
+    if (!in) return busy;
+    return text;
+}
+
+// Every file the project writes goes through here.
+static Result<Ok> store(const disk::path& root, const disk::path& path, const std::string& text) {
+    auto target = root / path, temporary = target;
+    temporary += ".tmp";
+
+    std::ofstream out(temporary, std::ios::binary);
+    out << text;
+    // A full disk may only show as the last of it goes out, and the swap would then put a short file over the good one.
+    out.close();
+    if (!out) return refusal("invalid", path, "The file couldn't be written. Check that the disk has room and the folder takes new files.");
+
+    auto swapped = platform::replace(temporary, target);
+    if (swapped.ok()) return Ok{};
+    auto error = swapped.error();
+    error.path = spelled(path);
+    return error;
+}
+
+static Result<Ok> makeFolder(const disk::path& root, const disk::path& path) {
+    std::error_code failed;
+    disk::create_directories(root / path, failed);
+    if (failed) return refusal("invalid", path, "The folder couldn't be made. Check that no file has its name and you can write there.");
+    return Ok{};
+}
+
+// A file can't give back a name that isn't UTF-8.
+static Result<Ok> checkName(const std::string& name) {
+    if (parse(write(name)).ok()) return Ok{};
+    return Error{"invalid", "name", "A name has to be valid UTF-8.", "", ""};
+}
+
+Result<Project> Project::create(const disk::path& root, std::string name) {
+    auto valid = checkName(name);
+    if (!valid.ok()) return valid.error();
+
+    // project.json comes last, so a folder left by a killed program isn't taken for a project.
+    const std::pair<disk::path, std::string> starting[] = {
+        {attributesFile, "*.json text eol=lf\n"},
+        {ignoreFile, ".orrery/\n"},
+        {settingsFile("simulation"), write(defaults("simulation"))},
+        {projectFile, write(Json::Map{{"name", std::move(name)}, {"v", 1}})},
+    };
+    for (const auto& [path, text] : starting) {
+        std::error_code failed;
+        if (disk::exists(root / path, failed))
+            return refusal("taken", path, "That file is already there. Pick an empty folder, or move the file out of it.");
+    }
+
+    auto made = makeFolder(root, "settings");
+    if (!made.ok()) return made.error();
+    for (const auto& [path, text] : starting) {
+        auto stored = store(root, path, text);
+        if (!stored.ok()) return stored.error();
+    }
+    return Project(root);
+}
+
+Result<Project> Project::open(const disk::path& root) {
+    std::error_code failed;
+    if (!disk::is_regular_file(root / projectFile, failed))
+        return refusal("notFound", projectFile, "There's no project in that folder. Point at the folder that holds project.json.");
+    return Project(root);
+}
+
+std::vector<Scene> Project::scenes() const {
+    std::vector<Scene> found;
+    list(base / "scenes", [&](const disk::directory_entry& entry) {
+        auto id = named(entry.path().filename(), Id::Kind::scene);
+        if (!id || !holds(base, id)) return;
+
+        // Listed even when its file is broken, or its objects would drop out of sight.
+        Scene scene{id, ""};
+        if (auto text = slurp(base / sceneFile(id)); text.ok()) {
+            const auto file = parse(text.value());
+            if (file.ok()) scene.name = file.value()["name"].asText();
+        }
+        found.push_back(std::move(scene));
+    });
+    std::ranges::sort(found, {}, &Scene::id);
+    return found;
+}
+
+Result<Id> Project::addScene(std::string name) {
+    auto valid = checkName(name);
+    if (!valid.ok()) return valid.error();
+
+    auto random = Random::fresh();
+    auto id = Id::make(Id::Kind::scene, random);
+    auto made = makeFolder(base, sceneFolder(id));
+    if (!made.ok()) return made.error();
+    auto stored = store(base, sceneFile(id), write(Json::Map{{"id", id.text()}, {"name", std::move(name)}, {"v", 1}}));
+    if (!stored.ok()) return stored.error();
+    return id;
+}
+
+Result<std::vector<Record>> Project::read(Id scene, const Schema& schema, const Migrations& migrations) const {
+    if (!holds(base, scene)) return refusal("notFound", sceneFile(scene), "There's no scene with that ID. It may have been deleted.");
+
+    auto folder = objectFolder(scene);
+    std::vector<disk::path> files;
+    auto failed = list(base / folder, [&](const disk::directory_entry& entry) {
+        std::error_code unreadable;
+        if (entry.path().extension() == ".json" && entry.is_regular_file(unreadable)) files.push_back(folder / entry.path().filename());
+    });
+    // Git drops empty folders, so a scene with no objects may not have one.
+    if (failed && failed != std::errc::no_such_file_or_directory)
+        return refusal("busy", folder, "The folder couldn't be listed. Check that you're allowed to open it.");
+
+    // By name, so that with several bad files the same one is reported whichever thread gets to it first.
+    std::ranges::sort(files);
+    std::vector<std::optional<Result<Record>>> loaded(files.size());
+    each(files.size(), [&](size_t index) {
+        auto text = slurp(base / files[index]);
+        loaded[index] = text.ok() ? readObject(text.value(), schema, migrations) : Result<Record>(text.error());
+    });
+
+    std::vector<Record> records;
+    records.reserve(files.size());
+    for (size_t index = 0; index < files.size(); index++) {
+        auto& outcome = *loaded[index];
+        if (!outcome.ok()) {
+            auto error = outcome.error();
+            if (!error.path.empty()) error.detail = error.path + ": " + error.detail;
+            error.path = spelled(files[index]);
+            return error;
+        }
+        records.push_back(std::move(outcome.value()));
+    }
+    // A file's name can differ from the ID inside it.
+    std::ranges::stable_sort(records, {}, &Record::id);
+    return records;
+}
+
+Result<Ok> Project::save(Id scene, const Record& record) {
+    if (!holds(base, scene)) return refusal("notFound", sceneFile(scene), "There's no scene with that ID. It may have been deleted.");
+
+    auto made = makeFolder(base, objectFolder(scene));
+    if (!made.ok()) return made.error();
+    return store(base, objectFile(scene, record.id), writeObject(record));
+}
+
+Result<Ok> Project::erase(Id scene, Id object) {
+    std::error_code failed;
+    disk::remove(file(scene, object), failed);
+    if (failed)
+        return refusal("busy", objectFile(scene, object), "The file couldn't be deleted. Close whatever else has it open and try again.");
+    return Ok{};
+}
+
+disk::path Project::file(Id scene, Id object) const {
+    return base / objectFile(scene, object);
+}
+
+Json Project::settings(std::string_view topic) const {
+    auto standing = defaults(topic);
+    auto text = slurp(base / settingsFile(topic));
+    if (!text.ok()) return standing;
+    auto held = parse(text.value());
+    if (!held.ok() || !held.value().isMap()) return standing;
+
+    for (const auto& [key, value] : standing.asMap())
+        if (!held.value().has(key)) held.value()[key] = value;
+    return held.value();
+}
+
+void Project::sweep() {
+    // Only what store could have left, so that somebody's own notes.tmp stays. A file that won't go is written over by the
+    // next save of its target.
+    auto clear = [&](const disk::path& target) {
+        auto temporary = base / target;
+        temporary += ".tmp";
+        std::error_code failed;
+        if (disk::is_regular_file(temporary, failed)) disk::remove(temporary, failed);
+    };
+
+    for (const auto& target : {projectFile, attributesFile, ignoreFile, settingsFile("simulation")}) clear(target);
+    // Every folder named as a scene, as one that was killed before its scene.json was swapped in isn't a scene yet.
+    list(base / "scenes", [&](const disk::directory_entry& entry) {
+        auto scene = named(entry.path().filename(), Id::Kind::scene);
+        if (!scene) return;
+        clear(sceneFile(scene));
+
+        list(base / objectFolder(scene), [&](const disk::directory_entry& left) {
+            auto name = left.path().filename();
+            if (name.extension() != ".tmp" || name.stem().extension() != ".json") return;
+            if (auto object = named(name.stem().stem(), Id::Kind::object)) clear(objectFile(scene, object));
+        });
+    });
+}
+
+} // namespace orrery
