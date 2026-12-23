@@ -131,6 +131,8 @@ static Result<Applied> destroy(World& world, const Json& params, Random&, const 
 
 // A value for object.set's value or expect, as the world would hold it. field is null for name and parent.
 static Result<Json> accept(const Field* field, const std::string& path, const Json& given) {
+    // The command line can hand over text that is not valid UTF-8, and no file could give it back.
+    if (!parse(write(given)).ok()) return invalid(path, "valid UTF-8 text");
     if (field) {
         auto checked = check(*field, given);
         if (checked.ok()) return checked;
@@ -156,10 +158,10 @@ static Result<Applied> set(World& world, const Json& params, Random&, const Migr
     if (!params.has("value")) return invalid("value", "a value");
 
     auto path = params["path"].asText();
-    auto dot = path.find('.');
     std::string component, member;
     const Field* field = nullptr;
     if (path != "name" && path != "parent") {
+        auto dot = path.find('.');
         if (dot != std::string::npos) {
             component = path.substr(0, dot);
             member = path.substr(dot + 1);

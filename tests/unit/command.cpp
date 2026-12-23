@@ -1,5 +1,4 @@
 #include "command/command.h"
-#include "core/hash.h"
 #include "describe/builtin.h"
 
 #include <doctest/doctest.h>
@@ -18,6 +17,10 @@ namespace {
 // Sorts after the built-in components, so it's the last one a create walks.
 struct Zone {
     double radius = 1;
+};
+
+struct Sign {
+    std::string label;
 };
 
 orrery::Schema withBuiltin() {
@@ -298,7 +301,7 @@ TEST_CASE_FIXTURE(Desk, "an expected value is compared as the field would hold i
     CHECK(run("object.set", params(id, "parent", "null", "null")).ok());
 }
 
-TEST_CASE_FIXTURE(Desk, "an object at the top was under null") {
+TEST_CASE_FIXTURE(Desk, "moving an object that was at the top reports null as its old parent") {
     auto id = lamp();
     CHECK(run("object.set", params(id, "parent", "null")).value().result["was"].isNull());
 }
@@ -362,4 +365,28 @@ TEST_CASE_FIXTURE(Desk, "a delete that can't record one object removes none of t
     auto before = orrery::hash(world);
     CHECK(run("object.delete", idOnly(room)).error().code == "invalid");
     CHECK(orrery::hash(world) == before);
+}
+
+TEST_CASE_FIXTURE(Desk, "setting text a file can't hold is refused and the object can still be read") {
+    schema.add<Sign>("sign", "", {orrery::field("label", &Sign::label)});
+    auto id = lamp();
+    REQUIRE(run("object.add", component(id, "sign")).ok());
+    auto before = orrery::hash(world);
+
+    // Built by hand, as the command line does with a value that isn't JSON. parse would never give this.
+    Json bad(std::string("\xff"));
+    for (std::string path : {"name", "sign.label"}) {
+        for (const char* key : {"value", "expect"}) {
+            CAPTURE(path);
+            CAPTURE(key);
+            Json given = Json::Map{{"id", id.text()}, {"path", path}, {"value", "Lantern"}};
+            given[key] = bad;
+            auto done = commands.apply(world, {"object.set", given, "remy"}, ids);
+            REQUIRE_FALSE(done.ok());
+            CHECK(done.error().code == "invalid");
+            CHECK(done.error().path == path);
+            CHECK(orrery::hash(world) == before);
+        }
+    }
+    CHECK(run("object.get", idOnly(id)).ok());
 }
