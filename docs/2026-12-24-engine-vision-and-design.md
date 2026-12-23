@@ -118,7 +118,7 @@ The gap is an engine where many makers write to one project and each proves a ch
 9. **No duplicate systems.** One game UI system, one lighting path, one object model, one timeline. Interchangeable back ends behind one interface, such as an upscaler per GPU vendor, don't count.
 10. **Budgets are measured.** Each performance budget in section 9 has a benchmark, and a change that breaks a budget fails. The figures are guesses until first measured. After that only the owner changes one.
 
-The engine's own source follows `docs/how-we-write-code.md`: short whole-word names, one topic per file, and a function or class only where it has earned its place.
+The engine's own source follows `.claude/skills/how-we-write-code/SKILL.md`: short whole-word names, one topic per file, and a function or class only where it has earned its place.
 
 ## 7. Approaches considered
 

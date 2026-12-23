@@ -1,6 +1,6 @@
 # Orrery
 
-Orrery is a C++20 game engine. Read the design in `docs/2026-12-24-engine-vision-and-design.md` and the code rules in `docs/how-we-write-code.md` before changing anything.
+Orrery is a C++20 game engine. Read the design in `docs/2026-12-24-engine-vision-and-design.md` and the code rules in `.claude/skills/how-we-write-code/SKILL.md` before changing anything.
 
 ## Build and test
 
@@ -27,7 +27,7 @@ A task is finished only when `tools/dev.ps1 test` passes.
 - Spec rule 2: the hub, the CLI without a hub, and the file watcher all change the world through `Commands::apply` and nothing else.
 - Spec rule 8: a read command changes no file and no state. Every failure is an `Error` with a `code` from this list: `notFound`, `unknown`, `mismatch`, `range`, `stale`, `cycle`, `taken`, `invalid`, `conflict`, `busy`.
 - Spec rule 10 budgets for this stage: hub memory 200 MB of RAM, command round trip 1 ms median and 16.6 ms at the 99th percentile, headless runner start 300 ms to first tick, C++ rebuild after a one-file change 5 seconds. These are guesses until Task 16 measures them. If a first measurement misses, stop and report the numbers to the owner. Don't change a budget and don't restructure to chase one.
-- The code follows `docs/how-we-write-code.md`. Read it before the first task. Its main points: one-word names where one reads clearly and whole words always, PascalCase for classes and structs and camelCase with no underscores for everything else, a function or class only when it has earned its place, one topic per file, comments for why. JSON keys follow the same naming.
+- The code follows `.claude/skills/how-we-write-code/SKILL.md`. Read it before the first task. Its main points: one-word names where one reads clearly and whole words always, PascalCase for classes and structs and camelCase with no underscores for everything else, a function or class only when it has earned its place, one topic per file, comments for why. JSON keys follow the same naming.
 - Includes point one way: `core`, `describe`, `world`, `project`, `command`, `hub`. `sim` uses `world` and `command`.
 - Every task's review reads the change against the "Reading it back" list in that page, and sends back a class that only passes calls along, an interface or template with one user, an option nobody asked for, or a file doing two jobs.
 - Tests are named after what happens, for example `"setting a light's colour writes one line in its file"`.
