@@ -30,9 +30,11 @@ struct Record {
 Result<Record> readObject(std::string_view text, const Schema& schema, const Migrations& migrations);
 std::string writeObject(const Record& record);
 
+// The record is at the latest version for "object", as a world only holds objects in today's shape.
 // Refuses with invalid whatever a file couldn't carry back, such as a NaN a system left in a component.
-Result<Record> take(const World& world, Id id);
-// The record's parent has to be in the world already. A refusal leaves the world as it was. prefab and overrides are not kept.
+Result<Record> take(const World& world, Id id, const Migrations& migrations);
+// The record's parent has to be in the world already. A refusal leaves the world as it was. A record with a prefab is
+// refused, because the world has nowhere to keep the link and the next save would drop it from the file.
 Result<Ok> put(World& world, const Record& record);
 // Parents before children, for putting one at a time. The ones at the top come first with everything under them, then the ones
 // whose parent is not among the records (put may find it in the world) with everything under them. Loops come last.

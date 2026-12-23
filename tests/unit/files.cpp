@@ -75,7 +75,7 @@ TEST_CASE_FIXTURE(Files, "an object writes only what differs from the defaults")
     world.add(id, "transform");
     world.set(id, "light", "colour", orrery::parse("[1.0, 0.72, 0.4]").value());
     world.set(id, "transform", "position", orrery::parse("[1.2, 0.0, 2.1]").value());
-    CHECK(orrery::writeObject(orrery::take(world, id).value()) == lamp);
+    CHECK(orrery::writeObject(orrery::take(world, id, migrations).value()) == lamp);
 }
 
 TEST_CASE_FIXTURE(Files, "a component left at its defaults writes as an empty map") {
@@ -183,6 +183,17 @@ TEST_CASE_FIXTURE(Files, "a lifted record writes the version it was lifted to") 
           "{\n  \"id\": \"e_7f3k2m9q4d1x\",\n  \"light\": {},\n  \"name\": \"Lamp\",\n  \"v\": 2\n}\n");
 }
 
+TEST_CASE_FIXTURE(Files, "an object taken from a world isn't migrated again when it's read back") {
+    migrations.add("object", 1, [](Json& file) { file["name"] = file["name"].asText() + " (moved)"; });
+    orrery::World world(schema);
+    auto id = fresh();
+    world.create(id, "Lamp");
+
+    auto record = orrery::take(world, id, migrations).value();
+    CHECK(record.version == 2);
+    CHECK(read(orrery::writeObject(record)).value().name == "Lamp");
+}
+
 TEST_CASE("every step from the file's version runs once and in order") {
     orrery::Migrations migrations;
     CHECK(migrations.latest("object") == 1);
@@ -282,14 +293,14 @@ TEST_CASE_FIXTURE(Files, "an object at the top writes no parent, and names in an
                                 "  },\n"
                                 "  \"v\": 1\n"
                                 "}\n";
-    CHECK(orrery::writeObject(orrery::take(world, id).value()) == written);
+    CHECK(orrery::writeObject(orrery::take(world, id, migrations).value()) == written);
     CHECK(orrery::writeObject(read(written).value()) == written);
 }
 
 TEST_CASE_FIXTURE(Files, "taking an object that isn't there is refused at id") {
     orrery::World world(schema);
     auto nobody = fresh();
-    auto taken = orrery::take(world, nobody);
+    auto taken = orrery::take(world, nobody, migrations);
     refused(taken, "notFound", "id");
     CHECK(taken.error().got == nobody.text());
 }
@@ -301,7 +312,7 @@ TEST_CASE_FIXTURE(Files, "taking what a file can't carry is refused with the fie
     world.add(id, "light");
     world.add(id, "transform");
     world.add(id, "sign");
-    REQUIRE(orrery::take(world, id).ok());
+    REQUIRE(orrery::take(world, id, migrations).ok());
 
     constexpr double nan = std::numeric_limits<double>::quiet_NaN(), infinity = std::numeric_limits<double>::infinity();
     auto spoiled = [&](auto&& spoil, const std::string& path) {
@@ -310,7 +321,7 @@ TEST_CASE_FIXTURE(Files, "taking what a file can't carry is refused with the fie
         auto transform = *world.edit<orrery::Transform>(id);
         auto sign = *world.edit<Sign>(id);
         spoil();
-        refused(orrery::take(world, id), "invalid", path);
+        refused(orrery::take(world, id, migrations), "invalid", path);
         *world.edit<orrery::Light>(id) = light;
         *world.edit<orrery::Transform>(id) = transform;
         *world.edit<Sign>(id) = sign;
@@ -327,7 +338,7 @@ TEST_CASE_FIXTURE(Files, "taking what a file can't carry is refused with the fie
     spoiled([&] { world.edit<Sign>(id)->target.bits = ~uint64_t{0}; }, "sign.target");
 
     world.rename(id, "\xC3");
-    refused(orrery::take(world, id), "invalid", "name");
+    refused(orrery::take(world, id, migrations), "invalid", "name");
 }
 
 TEST_CASE_FIXTURE(Files, "taking an object or a parent with another kind of ID is refused") {
@@ -335,8 +346,8 @@ TEST_CASE_FIXTURE(Files, "taking an object or a parent with another kind of ID i
     auto scene = Id::make(Id::Kind::scene, random), id = fresh();
     world.create(scene, "Hall");
     world.create(id, "Lamp", scene);
-    refused(orrery::take(world, scene), "invalid", "id");
-    refused(orrery::take(world, id), "invalid", "parent");
+    refused(orrery::take(world, scene, migrations), "invalid", "id");
+    refused(orrery::take(world, id, migrations), "invalid", "parent");
 }
 
 static Record bare(Id id, Id parent = {}) {
@@ -376,7 +387,7 @@ TEST_CASE_FIXTURE(Files, "a subtree taken out of a world can be put back under i
     auto before = orrery::hash(world);
 
     std::vector<Record> taken;
-    for (auto id : {coin, box, shelf}) taken.push_back(orrery::take(world, id).value());
+    for (auto id : {coin, box, shelf}) taken.push_back(orrery::take(world, id, migrations).value());
     world.destroy(shelf);
     for (const auto& record : orrery::ordered(taken)) REQUIRE(orrery::put(world, record).ok());
     CHECK(orrery::hash(world) == before);
@@ -423,6 +434,18 @@ TEST_CASE_FIXTURE(Files, "a record that can't be put leaves the world as it was"
     refused(orrery::put(world, bare(room)), "taken", "id");
     CHECK(world.count() == 1);
     CHECK(orrery::hash(world) == before);
+}
+
+TEST_CASE_FIXTURE(Files, "an instance of a prefab is refused before the world is touched") {
+    orrery::World world(schema);
+    // The parent isn't there either, so an answer about prefab shows the world was never asked.
+    auto instance = bare(fresh(), fresh());
+    instance.prefab = Id::make(Id::Kind::prefab, random);
+    refused(orrery::put(world, instance), "invalid", "prefab");
+
+    instance.parent = {};
+    refused(orrery::put(world, instance), "invalid", "prefab");
+    CHECK(world.count() == 0);
 }
 
 // Every kind of value, often the default and often not.
@@ -482,7 +505,7 @@ TEST_CASE_FIXTURE(Files, "writing, reading and writing again gives the same byte
         world.create(room, "Room");
         world.create(id, values.text(), values.below(2) ? room : Id{});
         values.fill(world, id);
-        auto record = orrery::take(world, id).value();
+        auto record = orrery::take(world, id, migrations).value();
         if (values.below(2)) {
             record.prefab = Id::make(Id::Kind::prefab, random);
             Json lumens;
@@ -511,7 +534,7 @@ TEST_CASE_FIXTURE(Files, "a world saved to records and loaded again hashes the s
     }
 
     std::vector<Record> records;
-    for (auto id : first.all()) records.push_back(read(orrery::writeObject(orrery::take(first, id).value())).value());
+    for (auto id : first.all()) records.push_back(read(orrery::writeObject(orrery::take(first, id, migrations).value())).value());
     std::ranges::reverse(records);
     for (const auto& record : orrery::ordered(std::move(records))) REQUIRE(orrery::put(second, record).ok());
 

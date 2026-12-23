@@ -156,7 +156,7 @@ std::string writeObject(const Record& record) {
     return write(file);
 }
 
-Result<Record> take(const World& world, Id id) {
+Result<Record> take(const World& world, Id id, const Migrations& migrations) {
     if (!world.has(id)) return Error{"notFound", "id", "No object has that ID. It may have been deleted.", "", id.text()};
 
     // The object is laid out as its file would be and read the same way, so that nothing readObject refuses gets through.
@@ -170,13 +170,19 @@ Result<Record> take(const World& world, Id id) {
     }
 
     auto record = assemble(file, world.schema);
-    if (record.ok()) return record;
+    if (record.ok()) {
+        record.value().version = migrations.latest("object");
+        return record;
+    }
     auto error = record.error();
     error.code = "invalid";
     return error;
 }
 
 Result<Ok> put(World& world, const Record& record) {
+    if (record.prefab)
+        return Error{"invalid", "prefab", "A prefab's instance can't be loaded into a world yet. Leave its file as it is.", "", ""};
+
     auto created = world.create(record.id, record.name, record.parent);
     if (!created.ok()) return created.error();
 
