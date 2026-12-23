@@ -2,6 +2,7 @@
 
 #include "command/command.h"
 #include "hub/notices.h"
+#include "hub/undo.h"
 #include "project/validate.h"
 
 #include <condition_variable>
@@ -42,18 +43,24 @@ private:
         Id scene;
     };
 
+    struct Committed {
+        Json result; // of the first command
+        Undo::Entry reverse;
+    };
+
     Hub(Project project, const Schema& schema, const Migrations& migrations);
 
     // All of these are called with the lock held.
     Result<Json> answer(const Command& command, std::unique_lock<std::mutex>& lock, std::vector<std::shared_ptr<const Change>>& found);
     Result<Json> object(const Command& command);
+    Result<Json> revert(const Command& command); // undo and redo
     Result<Json> listAll(const Command& command);
     Result<Json> createScene(const Command& command);
     Result<Json> listScenes() const;
     Result<Json> status() const;
     // Lets go of the lock while it waits, and leaves what it found in found, to be laid out without it.
     Result<Json> changes(const Json& params, std::unique_lock<std::mutex>& lock, std::vector<std::shared_ptr<const Change>>& found);
-    Result<std::vector<Applied>> commit(Id scene, const std::vector<Command>& wanted);
+    Result<Committed> commit(Id scene, const std::vector<Command>& wanted);
     Result<Ok> store(Id scene, Id object);
     void append(const Command& command, Id scene);
     Result<Id> named(const Json& scene) const;
@@ -74,6 +81,7 @@ private:
     std::vector<Id> folders; // every folder named as a scene, with a scene.json or without
     std::vector<Problem> faults;
     Notices notices;
+    Undo stacks;
     std::deque<std::shared_ptr<const Change>> log;
     uint64_t latest = 0;
 };

@@ -19,7 +19,13 @@ constexpr int64_t waitLimit = 30'000;
 
 // The methods the hub adds, with the params each takes.
 static const std::map<std::string, std::set<std::string>> own = {
-    {"changes", {"since", "wait"}}, {"notices", {}}, {"scene.create", {"name"}}, {"scene.list", {}}, {"status", {}},
+    {"changes", {"since", "wait"}},
+    {"notices", {}},
+    {"redo", {}},
+    {"scene.create", {"name"}},
+    {"scene.list", {}},
+    {"status", {}},
+    {"undo", {}},
 };
 
 // A value as the world holds it. path is one that object.set has just taken.
@@ -77,8 +83,7 @@ Result<Json> Hub::run(const Command& command) {
     if (result.ok()) {
         // changes shows every write after since, up to the seq it answers with. It counts under the same hold of the lock as the
         // answer, so that no write lands in between.
-        if (command.method == "changes")
-            notices.saw(command.maker, static_cast<uint64_t>(command.params["since"].asInt()), latest);
+        if (command.method == "changes") notices.saw(command.maker, static_cast<uint64_t>(command.params["since"].asInt()), latest);
         // A refusal has nowhere to carry notices, and they wait.
         auto waiting = notices.take(command.maker);
         if (command.method == "notices" || !waiting.empty()) result.value()["notices"] = std::move(waiting);
@@ -111,6 +116,7 @@ Result<Json> Hub::answer(const Command& command, std::unique_lock<std::mutex>& l
     if (command.method == "scene.create") return createScene(command);
     if (command.method == "scene.list") return listScenes();
     if (command.method == "status") return status();
+    if (command.method == "undo" || command.method == "redo") return revert(command);
     return object(command);
 }
 
@@ -155,10 +161,6 @@ Result<Json> Hub::object(const Command& command) {
         if (!pointed && !scene) return invalid("scene", "a scene's ID or name, or else a parent");
         // Written in before apply, so that the log holds the ID the object got.
         if (sent.params.isMap() && !sent.params.has("id")) sent.params["id"] = Id::make(Id::Kind::object, ids).text();
-        auto id = Id::parse(std::as_const(sent.params)["id"].asText());
-        if (id.ok() && taken(id.value()))
-            return Error{"taken", "id", "An object or a file already has that ID, or the disk couldn't say. Leave id out to get a new one.",
-                         "", id.value().text()};
     }
 
     if (listing && !scene && !pointed) return listAll(sent);
@@ -181,7 +183,8 @@ Result<Json> Hub::object(const Command& command) {
 
     auto done = commit(scene, {sent});
     if (!done.ok()) return done.error();
-    Json result = std::move(done.value().front().result);
+    stacks.did(sent.maker, std::move(done.value().reverse));
+    Json result = std::move(done.value().result);
     result["seq"] = latest;
     if (!loser.empty()) {
         const Json& was = std::as_const(result)["was"];
@@ -211,7 +214,22 @@ Result<Json> Hub::listAll(const Command& command) {
     return Json(Json::Map{{"objects", std::move(objects)}});
 }
 
-Result<std::vector<Applied>> Hub::commit(Id scene, const std::vector<Command>& wanted) {
+Result<Json> Hub::revert(const Command& command) {
+    const bool redo = command.method == "redo";
+    const auto* entry = stacks.next(command.maker, redo);
+    if (!entry) return Error{"notFound", "", redo ? "There's nothing to redo." : "There's nothing to undo.", "", ""};
+    auto allowed = stacks.allows(command.maker, *entry, *scenes.at(entry->scene).world);
+    if (!allowed.ok()) return allowed.error();
+
+    // A refusal from here leaves the entry where it is, to be tried again.
+    auto done = commit(entry->scene, entry->commands);
+    if (!done.ok()) return done.error();
+    notices.restore(entry->held, latest);
+    stacks.moved(command.maker, redo, std::move(done.value().reverse));
+    return Json(Json::Map{{"seq", latest}});
+}
+
+Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted) {
     World& world = *scenes.at(scene).world;
     std::vector<Applied> done;
     auto back = [&] {
@@ -221,6 +239,15 @@ Result<std::vector<Applied>> Hub::commit(Id scene, const std::vector<Command>& w
     };
 
     for (const auto& command : wanted) {
+        if (command.method == "object.create") {
+            auto id = Id::parse(command.params["id"].asText());
+            if (id.ok() && taken(id.value())) {
+                back();
+                return Error{"taken", "id",
+                             "An object or a file already has that ID, or the disk couldn't say. Leave id out to get a new one.", "",
+                             id.value().text()};
+            }
+        }
         auto step = commands.apply(world, command, ids);
         if (!step.ok()) {
             back();
@@ -268,12 +295,21 @@ Result<std::vector<Applied>> Hub::commit(Id scene, const std::vector<Command>& w
         return stored.error();
     }
 
+    Committed made{std::move(done.front().result), {}};
+    auto& reverse = made.reverse;
+    reverse.scene = scene;
+    for (auto step = done.rbegin(); step != done.rend(); ++step)
+        reverse.commands.insert(reverse.commands.end(), step->inverse.begin(), step->inverse.end());
+    for (const auto& step : done) reverse.touched.insert(reverse.touched.end(), step.touched.begin(), step.touched.end());
+    reverse.held = notices.holders(reverse.touched);
+
     for (size_t each = 0; each < wanted.size(); each++) {
         append(wanted[each], scene);
         notices.wrote(done[each].touched, wanted[each].maker, latest);
         for (auto object : done[each].erased) notices.forget(object);
     }
-    return done;
+    reverse.seq = latest;
+    return made;
 }
 
 Result<Ok> Hub::store(Id scene, Id object) {

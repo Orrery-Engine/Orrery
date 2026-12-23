@@ -4,6 +4,8 @@
 
 namespace orrery {
 
+bool inside(const std::string& path, const std::string& wider) { return wider.empty() ? !path.empty() : path.starts_with(wider + "."); }
+
 void Notices::meet(const std::string& maker) { seen.try_emplace(maker); }
 
 std::vector<std::string> Notices::makers() const {
@@ -15,9 +17,8 @@ std::vector<std::string> Notices::makers() const {
 void Notices::wrote(const std::vector<Touch>& touched, const std::string& maker, uint64_t seq) {
     for (const auto& touch : touched) {
         auto& paths = writes[touch.object];
-        // This is now the latest write over everything under its path, so the records there can go. "" is the whole object,
-        // and the dot keeps light from taking lighting with it.
-        std::erase_if(paths, [&](const auto& each) { return touch.path.empty() || each.first.starts_with(touch.path + "."); });
+        // This is now the latest write over everything inside its path, so the records there can go.
+        std::erase_if(paths, [&](const auto& each) { return inside(each.first, touch.path); });
         paths[touch.path] = {maker, seq};
     }
 }
@@ -27,20 +28,53 @@ void Notices::forget(Id object) {
     for (auto& [maker, shown] : seen) shown.objects.erase(object);
 }
 
+std::vector<Held> Notices::holders(const std::vector<Touch>& touched) const {
+    std::vector<Held> held;
+    for (const auto& touch : touched) {
+        auto paths = writes.find(touch.object);
+        if (paths == writes.end()) continue;
+        Held one{touch.object, touch.path, "", {}};
+        if (auto write = over(paths->second, touch.path)) one.holder = write->maker;
+        for (const auto& [path, write] : paths->second)
+            if (inside(path, touch.path)) one.narrower.emplace_back(path, write.maker);
+        held.push_back(std::move(one));
+    }
+    return held;
+}
+
+void Notices::restore(const std::vector<Held>& held, uint64_t seq) {
+    // All that goes, goes first, as one of these can be inside another.
+    for (const auto& each : held)
+        if (!each.holder.empty()) std::erase_if(writes[each.object], [&](const auto& record) { return inside(record.first, each.path); });
+    for (const auto& each : held) {
+        auto& paths = writes[each.object];
+        // A value nobody had written stays down to whoever undid.
+        if (!each.holder.empty()) paths[each.path] = {each.holder, seq};
+        for (const auto& [path, maker] : each.narrower) paths[path] = {maker, seq};
+    }
+}
+
+const Notices::Write* Notices::over(const std::map<std::string, Write>& paths, const std::string& path) {
+    // A create writes the whole object, "", and an add or a remove the whole component, so those cover the value too. They're
+    // looked up by their own names, as a prefix would let light cover lighting. The widest comes first, so that the narrower of
+    // two with one seq wins, which is what an undo leaves.
+    std::vector<std::string> covering{""};
+    if (auto dot = path.find('.'); dot != std::string::npos) covering.push_back(path.substr(0, dot));
+    covering.push_back(path);
+
+    const Write* latest = nullptr;
+    for (const auto& each : covering) {
+        auto found = paths.find(each);
+        if (found != paths.end() && (!latest || found->second.seq >= latest->seq)) latest = &found->second;
+    }
+    return latest;
+}
+
 std::string Notices::unseen(Id object, const std::string& path, const std::string& maker) const {
     auto paths = writes.find(object);
     if (paths == writes.end()) return "";
 
-    // A create writes the whole object, "", and an add or a remove the whole component, so those cover the value too. They're
-    // looked up by their own names, as a prefix would let light cover lighting.
-    std::vector<std::string> covering{"", path};
-    if (auto dot = path.find('.'); dot != std::string::npos) covering.push_back(path.substr(0, dot));
-
-    const Write* latest = nullptr;
-    for (const auto& each : covering) {
-        auto found = paths->second.find(each);
-        if (found != paths->second.end() && (!latest || found->second.seq > latest->seq)) latest = &found->second;
-    }
+    const Write* latest = over(paths->second, path);
     // A maker's own write shows it nothing else, so it isn't recorded as seen. There's nothing to tell while it's the latest.
     if (!latest || latest->maker == maker) return "";
 

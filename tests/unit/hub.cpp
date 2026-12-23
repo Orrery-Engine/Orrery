@@ -14,6 +14,7 @@
 #include <future>
 #include <map>
 #include <memory>
+#include <random>
 #include <share.h>
 #include <string>
 #include <thread>
@@ -88,6 +89,26 @@ struct Desk {
         orrery::World world(schema);
         for (const auto& record : orrery::ordered(project.read(in, schema, migrations).value())) REQUIRE(orrery::put(world, record).ok());
         return orrery::hash(world);
+    }
+
+    // The scene as it is now, to replay the log into later. Call it before open.
+    orrery::World replay{schema};
+    void remember() {
+        auto project = orrery::Project::open(folder).value();
+        for (const auto& record : orrery::ordered(project.read(scene, schema, migrations).value()))
+            REQUIRE(orrery::put(replay, record).ok());
+    }
+
+    // The hash after every logged command for the scene has gone into what was remembered. Once only.
+    uint64_t replayed() {
+        orrery::Commands commands(schema, migrations);
+        orrery::Random ids(1);
+        const auto log = call("kit", "changes", R"({"since": 0})").value();
+        for (const auto& change : log["changes"].asList()) {
+            if (change["scene"] != Json(scene.text())) continue;
+            CHECK(commands.apply(replay, {change["method"].asText(), change["params"], change["maker"].asText()}, ids).ok());
+        }
+        return orrery::hash(replay);
     }
 
     Id addScene(const std::string& name) {
@@ -416,10 +437,7 @@ TEST_CASE_FIXTURE(Desk, "an object too big for its file is refused and nothing c
 }
 
 TEST_CASE_FIXTURE(Desk, "replaying the log into a fresh copy of the scene gives the same objects") {
-    auto copy = folder;
-    copy += " copy";
-    files::remove_all(copy);
-    files::copy(folder, copy, files::copy_options::recursive);
+    remember();
     open();
 
     addScene("Yard");
@@ -432,19 +450,10 @@ TEST_CASE_FIXTURE(Desk, "replaying the log into a fresh copy of the scene gives 
     REQUIRE(call("otis", "object.remove", "{\"id\": \"" + lamp + "\", \"component\": \"transform\"}").ok());
     REQUIRE(call("remy", "object.add", "{\"id\": \"" + door + "\", \"component\": \"light\"}").ok());
     REQUIRE(call("remy", "object.delete", idOnly(chair)).ok());
-
-    auto project = orrery::Project::open(copy).value();
-    orrery::World world(schema);
-    for (const auto& record : orrery::ordered(project.read(scene, schema, migrations).value())) REQUIRE(orrery::put(world, record).ok());
-    orrery::Commands commands(schema, migrations);
-    orrery::Random ids(1);
-    const auto log = call("kit", "changes", R"({"since": 0})").value();
-    for (const auto& change : log["changes"].asList()) {
-        if (change["scene"] != Json(scene.text())) continue;
-        CHECK(commands.apply(world, {change["method"].asText(), change["params"], change["maker"].asText()}, ids).ok());
-    }
-    CHECK(orrery::hash(world) == hub->hash(scene));
-    files::remove_all(copy);
+    REQUIRE(call("remy", "undo").ok());
+    REQUIRE(call("remy", "redo").ok());
+    REQUIRE(call("remy", "undo").ok());
+    CHECK(replayed() == hub->hash(scene));
 }
 
 TEST_CASE_FIXTURE(Desk, "opening a hub removes the temporary files that killed writes left") {
@@ -555,9 +564,7 @@ TEST_CASE_FIXTURE(Desk, "changes asked from past what a maker was shown leave th
 
 TEST_CASE_FIXTURE(Desk, "a client reading on from its last seq isn't told about what it read") {
     open();
-    auto readOn = [&](Json since) {
-        return hub->run({"changes", Json::Map{{"since", since}}, "otis"}).value()["seq"];
-    };
+    auto readOn = [&](Json since) { return hub->run({"changes", Json::Map{{"since", since}}, "otis"}).value()["seq"]; };
     call("remy", "object.set", setting(lamp, "light.lumens", "450"));
     auto first = readOn(0);
     call("remy", "object.set", setting(lamp, "name", "\"Lantern\""));
@@ -595,10 +602,8 @@ TEST_CASE_FIXTURE(Desk, "an object created again with the same ID holds its new 
     call("remy", "object.set", setting(lamp, "light.lumens", "450"));
     REQUIRE(call("otis", "object.get", idOnly(lamp)).ok());
     REQUIRE(call("kit", "object.delete", idOnly(lamp)).ok());
-    Json again = Json::Map{{"id", lamp},
-                           {"name", "Lamp"},
-                           {"scene", "Room"},
-                           {"components", Json::Map{{"light", Json::Map{{"lumens", 500}}}}}};
+    Json again =
+        Json::Map{{"id", lamp}, {"name", "Lamp"}, {"scene", "Room"}, {"components", Json::Map{{"light", Json::Map{{"lumens", 500}}}}}};
     REQUIRE(hub->run({"object.create", again, "kit"}).ok());
     auto second = call("otis", "object.set", setting(lamp, "light.lumens", "300")).value();
     CHECK(second["replaced"]["by"] == Json("kit"));
@@ -720,4 +725,337 @@ TEST_CASE_FIXTURE(Desk, "every value replaced among eight makers gives one notic
     std::ranges::sort(replaced);
     std::ranges::sort(told);
     CHECK(replaced == told);
+}
+
+TEST_CASE_FIXTURE(Desk, "undo puts back a maker's own change and refuses when someone else wrote since") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    CHECK(call("remy", "undo").value()["seq"] == Json(2));
+    CHECK(value(lamp, "light", "lumens") == Json()); // the default again, which a file leaves out
+    CHECK(reloaded(scene) == hub->hash(scene));
+
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    call("otis", "object.set", setting(lamp, "light.lumens", "300"));
+    auto refused = call("remy", "undo");
+    CHECK(refused.error().code == "conflict");
+    CHECK(refused.error().path == "light.lumens");
+    CHECK(refused.error().got == lamp);
+    CHECK(refused.error().detail.find("otis") == 0);
+    CHECK(value(lamp, "light", "lumens") == Json(300.0));
+    CHECK(hub->seq() == 4);
+}
+
+TEST_CASE_FIXTURE(Desk, "a maker can undo once another has undone what they wrote over it") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    call("otis", "object.set", setting(lamp, "light.lumens", "300"));
+    CHECK_FALSE(call("remy", "undo").ok());
+    REQUIRE(call("otis", "undo").ok());
+    CHECK(value(lamp, "light", "lumens") == Json(450.0));
+    REQUIRE(call("remy", "undo").ok());
+    CHECK(value(lamp, "light", "lumens") == Json()); // the default again, which a file leaves out
+}
+
+TEST_CASE_FIXTURE(Desk, "a maker's own later write doesn't hide another's from their undo") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    call("otis", "object.set", setting(lamp, "light.lumens", "300"));
+    call("remy", "object.set", setting(lamp, "light.lumens", "500"));
+    REQUIRE(call("remy", "undo").ok());
+    CHECK(value(lamp, "light", "lumens") == Json(300.0));
+    CHECK(call("remy", "undo").error().code == "conflict");
+    CHECK(value(lamp, "light", "lumens") == Json(300.0));
+}
+
+TEST_CASE_FIXTURE(Desk, "a value set on a component stops another maker undoing its add") {
+    schema.add<Lighting>("lighting", "", {orrery::field("level", &Lighting::level)});
+    open();
+    call("remy", "object.add", "{\"id\": \"" + door + "\", \"component\": \"light\"}");
+    call("otis", "object.add", "{\"id\": \"" + door + "\", \"component\": \"lighting\"}");
+    call("otis", "object.set", setting(door, "lighting.level", "2"));
+    // lighting only starts with the same letters as light.
+    REQUIRE(call("remy", "undo").ok());
+    REQUIRE(call("remy", "redo").ok());
+    call("otis", "object.set", setting(door, "light.lumens", "300"));
+    CHECK(call("remy", "undo").error().code == "conflict");
+    CHECK(value(door, "light", "lumens") == Json(300.0));
+}
+
+TEST_CASE_FIXTURE(Desk, "a component added afresh by another maker stops the undo of its value") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    REQUIRE(call("otis", "object.remove", "{\"id\": \"" + lamp + "\", \"component\": \"light\"}").ok());
+    REQUIRE(call("otis", "object.add", "{\"id\": \"" + lamp + "\", \"component\": \"light\"}").ok());
+    CHECK(call("remy", "undo").error().code == "conflict");
+    CHECK(value(lamp, "light", "lumens") == Json());
+}
+
+TEST_CASE_FIXTURE(Desk, "a create can't be undone once another maker has put something under it") {
+    open();
+    auto shelf = call("remy", "object.create", R"({"name": "Shelf", "scene": "Room"})").value()["id"].asText();
+    REQUIRE(call("otis", "object.create", "{\"name\": \"Book\", \"parent\": \"" + shelf + "\"}").ok());
+    CHECK(call("remy", "undo").error().code == "conflict");
+    CHECK(files::exists(file(shelf)));
+    CHECK(call("kit", "object.list").value()["objects"].asList().size() == 5);
+}
+
+TEST_CASE_FIXTURE(Desk, "a delete can't be redone once another maker has added under it") {
+    open();
+    REQUIRE(call("remy", "object.delete", idOnly(room)).ok());
+    REQUIRE(call("remy", "undo").ok());
+    REQUIRE(call("otis", "object.create", "{\"name\": \"Book\", \"parent\": \"" + room + "\"}").ok());
+    CHECK(call("remy", "redo").error().code == "conflict");
+    CHECK(call("kit", "object.list").value()["objects"].asList().size() == 4);
+}
+
+TEST_CASE_FIXTURE(Desk, "a create stays while another maker's delete needs it as a parent") {
+    open();
+    auto shelf = call("otis", "object.create", R"({"name": "Shelf", "scene": "Room"})").value()["id"].asText();
+    auto book = call("remy", "object.create", "{\"name\": \"Book\", \"parent\": \"" + shelf + "\"}").value()["id"].asText();
+    REQUIRE(call("remy", "object.delete", idOnly(book)).ok());
+    auto refused = call("otis", "undo");
+    CHECK(refused.error().code == "conflict");
+    CHECK(refused.error().got == shelf);
+    CHECK(refused.error().detail.find("remy") == 0);
+    REQUIRE(call("remy", "undo").ok());
+    REQUIRE(call("remy", "undo").ok());
+    CHECK(call("otis", "undo").ok());
+}
+
+TEST_CASE_FIXTURE(Desk, "a create stays while another maker's move needs it as a parent") {
+    open();
+    auto shelf = call("otis", "object.create", R"({"name": "Shelf", "scene": "Room"})").value()["id"].asText();
+    call("remy", "object.set", setting(lamp, "parent", "\"" + shelf + "\""));
+    call("remy", "object.set", setting(lamp, "parent", "null"));
+    CHECK(call("otis", "undo").error().code == "conflict");
+    CHECK(files::exists(file(shelf)));
+}
+
+TEST_CASE_FIXTURE(Desk, "a move can be undone after another maker deleted something under what moved") {
+    open();
+    auto hall = call("remy", "object.create", R"({"name": "Hall", "scene": "Room"})").value()["id"].asText();
+    REQUIRE(call("remy", "object.set", setting(room, "parent", "\"" + hall + "\"")).ok());
+    REQUIRE(call("otis", "object.delete", idOnly(lamp)).ok());
+    REQUIRE(call("remy", "undo").ok());
+    CHECK_FALSE(call("kit", "object.get", idOnly(room)).value().has("parent"));
+}
+
+TEST_CASE_FIXTURE(Desk, "a new change ends what its maker could redo, and a new scene doesn't") {
+    open();
+    CHECK(call("remy", "undo").error().code == "notFound");
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    CHECK(call("remy", "redo").error().code == "notFound");
+    REQUIRE(call("remy", "undo").ok());
+    addScene("Yard");
+    REQUIRE(call("remy", "redo").ok());
+    CHECK(value(lamp, "light", "lumens") == Json(450.0));
+    REQUIRE(call("remy", "undo").ok());
+    call("remy", "object.set", setting(door, "name", "\"Hatch\""));
+    CHECK(call("remy", "redo").error().code == "notFound");
+    // The scene that was made has no undo of its own.
+    REQUIRE(call("remy", "undo").ok());
+    CHECK(call("remy", "undo").error().code == "notFound");
+    CHECK(call("kit", "scene.list").value()["scenes"].asList().size() == 2);
+}
+
+TEST_CASE_FIXTURE(Desk, "undoing a delete brings back every object and value in its own scene") {
+    open();
+    auto yard = addScene("Yard");
+    auto tree = call("remy", "object.create", R"({"name": "Tree", "scene": "Yard", "components": {"light": {"lumens": 5}}})")
+                    .value()["id"]
+                    .asText();
+    auto leaf = call("remy", "object.create", "{\"name\": \"Leaf\", \"parent\": \"" + tree + "\"}").value()["id"].asText();
+    const auto wasRoom = hub->hash(scene), wasYard = hub->hash(yard);
+    REQUIRE(call("remy", "object.delete", idOnly(tree)).ok());
+    REQUIRE(call("remy", "object.delete", idOnly(room)).ok());
+
+    REQUIRE(call("remy", "undo").ok());
+    REQUIRE(call("remy", "undo").ok());
+    CHECK(hub->hash(scene) == wasRoom);
+    CHECK(hub->hash(yard) == wasYard);
+    CHECK(files::exists(file(leaf, yard)));
+    CHECK(files::exists(file(lamp)));
+    CHECK(reloaded(scene) == wasRoom);
+    CHECK(reloaded(yard) == wasYard);
+}
+
+TEST_CASE_FIXTURE(Desk, "undoing a remove brings the component's values back") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    const auto was = hub->hash(scene);
+    REQUIRE(call("kit", "object.remove", "{\"id\": \"" + lamp + "\", \"component\": \"light\"}").ok());
+    REQUIRE(call("kit", "undo").ok());
+    CHECK(hub->hash(scene) == was);
+    CHECK(reloaded(scene) == was);
+    CHECK(call("otis", "object.set", setting(lamp, "light.lumens", "300")).value()["replaced"]["by"] == Json("remy"));
+}
+
+TEST_CASE_FIXTURE(Desk, "a file put where a deleted one was keeps its bytes and the undo is taken") {
+    open();
+    const std::string theirs = "somebody's own file";
+    REQUIRE(call("remy", "object.delete", idOnly(room)).ok());
+    spill(file(lamp), theirs);
+    const auto held = hub->hash(scene);
+    CHECK(call("remy", "undo").error().code == "taken");
+    CHECK(slurp(file(lamp)) == theirs);
+    CHECK(hub->hash(scene) == held);
+    CHECK_FALSE(files::exists(file(door)));
+    CHECK(hub->seq() == 1);
+    files::remove(file(lamp));
+    CHECK(call("remy", "undo").ok());
+}
+
+TEST_CASE_FIXTURE(Desk, "a file held open partway through an undo leaves everything as it was") {
+    open();
+    REQUIRE(call("remy", "object.delete", idOnly(room)).ok());
+    auto before = snapshot(folder);
+    const auto held = hub->hash(scene);
+    // The lamp's is the last of the three to be written, by way of this file.
+    auto temporary = file(lamp);
+    temporary += ".tmp";
+    spill(temporary, "");
+    {
+        Hold hold(temporary);
+        // Project says a temporary file it can't open couldn't be written.
+        CHECK(call("remy", "undo").error().code == "invalid");
+    }
+    CHECK(snapshot(folder) == before);
+    CHECK(hub->hash(scene) == held);
+    CHECK(hub->seq() == 1);
+    CHECK(hub->problems().empty());
+    CHECK(call("remy", "undo").ok());
+    CHECK(reloaded(scene) == hub->hash(scene));
+
+    // And with the object's own file held, while redo erases the three.
+    before = snapshot(folder);
+    {
+        Hold hold(file(lamp));
+        CHECK(call("remy", "redo").error().code == "busy");
+    }
+    CHECK(snapshot(folder) == before);
+    CHECK(call("remy", "redo").ok());
+}
+
+TEST_CASE_FIXTURE(Desk, "undo, redo and undo again land on the same hash each time") {
+    open();
+    const auto before = hub->hash(scene);
+    REQUIRE(call("remy", "object.delete", idOnly(room)).ok());
+    const auto after = hub->hash(scene);
+    for (int round = 0; round < 3; round++) {
+        REQUIRE(call("remy", "undo").ok());
+        CHECK(hub->hash(scene) == before);
+        REQUIRE(call("remy", "redo").ok());
+        CHECK(hub->hash(scene) == after);
+    }
+    REQUIRE(call("remy", "undo").ok());
+    CHECK(reloaded(scene) == before);
+}
+
+TEST_CASE_FIXTURE(Desk, "after an undo the earlier writer is told when their value is replaced") {
+    open();
+    call("otis", "object.set", setting(lamp, "light.lumens", "300"));
+    call("kit", "object.delete", idOnly(lamp));
+    REQUIRE(call("kit", "undo").ok());
+    auto second = call("remy", "object.set", setting(lamp, "light.lumens", "450")).value();
+    CHECK(second["replaced"]["by"] == Json("otis"));
+    // Nobody had written the name, so it's down to whoever undid.
+    CHECK(call("remy", "object.set", setting(lamp, "name", "\"Torch\"")).value()["replaced"]["by"] == Json("kit"));
+    CHECK(call("otis", "notices").value()["notices"].asList().size() == 1);
+}
+
+TEST_CASE_FIXTURE(Desk, "a value seen before an undo put it back hasn't been seen since") {
+    open();
+    call("otis", "object.set", setting(lamp, "light.lumens", "300"));
+    call("kit", "object.set", setting(lamp, "light.lumens", "400"));
+    REQUIRE(call("remy", "object.get", idOnly(lamp)).ok());
+    REQUIRE(call("kit", "undo").ok());
+    CHECK(call("remy", "object.set", setting(lamp, "light.lumens", "450")).value()["replaced"]["by"] == Json("otis"));
+}
+
+TEST_CASE_FIXTURE(Desk, "several makers undoing and redoing at once keep the disk and the log right") {
+    bool moves = false;
+    SUBCASE("with parents moving") { moves = true; }
+    // Moving can leave a loop for an undo to run into, so only this half is undone all the way back.
+    SUBCASE("with nothing moving") {}
+
+    remember();
+    open();
+    const auto before = hub->hash(scene);
+    constexpr int makers = 5, turns = 60;
+    const std::vector<std::string> pool = {room, door, lamp, "e_222222222222", "e_333333333333", "e_444444444444"};
+
+    std::vector<std::future<void>> running;
+    for (int maker = 0; maker < makers; maker++)
+        running.push_back(std::async(std::launch::async, [&, maker] {
+            std::mt19937 random(maker);
+            auto name = "maker" + std::to_string(maker);
+            auto any = [&] { return pool[random() % pool.size()]; };
+            for (int turn = 0; turn < turns; turn++) {
+                const auto id = any();
+                const auto light = "{\"id\": \"" + id + "\", \"component\": \"light\"}";
+                switch (random() % (moves ? 8 : 7)) {
+                case 0:
+                    call(name, "object.set", setting(id, "light.lumens", std::to_string(random() % 1000)));
+                    break;
+                case 1:
+                    call(name, "object.create", "{\"name\": \"Box\", \"id\": \"" + id + "\", \"parent\": \"" + any() + "\"}");
+                    break;
+                case 2:
+                    call(name, random() % 2 ? "object.add" : "object.remove", light);
+                    break;
+                case 3:
+                    call(name, "object.delete", idOnly(id));
+                    break;
+                case 4:
+                case 5:
+                    call(name, "undo");
+                    break;
+                case 6:
+                    call(name, "redo");
+                    break;
+                case 7:
+                    call(name, "object.set", setting(id, "parent", "\"" + any() + "\""));
+                    break;
+                }
+            }
+        }));
+    for (auto& each : running) each.get();
+
+    CHECK(reloaded(scene) == hub->hash(scene));
+    CHECK(replayed() == hub->hash(scene));
+    if (moves) return;
+
+    for (bool undid = true; undid;) {
+        undid = false;
+        for (int maker = 0; maker < makers; maker++) undid = call("maker" + std::to_string(maker), "undo").ok() || undid;
+    }
+    for (int maker = 0; maker < makers; maker++) {
+        auto left = call("maker" + std::to_string(maker), "undo");
+        REQUIRE_FALSE(left.ok());
+        CAPTURE(left.error().code);
+        CAPTURE(left.error().path);
+        CAPTURE(left.error().detail);
+        CHECK(left.error().detail == "There's nothing to undo.");
+    }
+    CHECK(hub->hash(scene) == before);
+    CHECK(reloaded(scene) == before);
+}
+
+TEST_CASE_FIXTURE(Desk, "nothing goes back under an object that another maker has made again") {
+    open();
+    const std::string box = "e_222222222222";
+    auto lantern = "{\"name\": \"Box\", \"id\": \"" + box + "\", \"parent\": \"" + lamp + "\"}";
+    REQUIRE(call("otis", "object.create", lantern).ok());
+    REQUIRE(call("kit", "object.delete", idOnly(box)).ok());
+    REQUIRE(call("remy", "object.delete", idOnly(lamp)).ok());
+    REQUIRE(call("remy", "object.create", "{\"name\": \"Lamp\", \"id\": \"" + lamp + "\", \"parent\": \"" + room + "\"}").ok());
+    // Under the new lamp the box would go with Remy's undo of it, which is older work than the lamp.
+    auto refused = call("kit", "undo");
+    CHECK(refused.error().code == "conflict");
+    CHECK(refused.error().got == lamp);
+    CHECK(refused.error().detail.find("remy") == 0);
+    REQUIRE(call("remy", "undo").ok());
+    REQUIRE(call("remy", "undo").ok());
+    CHECK(call("kit", "undo").ok());
+    CHECK(files::exists(file(box)));
 }
