@@ -5,7 +5,7 @@ description: The Quality department, which looks after the tests that start whol
 
 # Quality
 
-At the end of each stage, somebody has to find out whether Orrery does what the design said that stage would do. That's Quality. It owns the tests that start whole programs (`tests/together` and the test scripts), the benchmarks in `bench`, the measured figures in `docs/budgets.md`, and the read of a whole stage before Alejandro hears it's finished.
+At the end of each stage, somebody has to find out whether Orrery does what the design said that stage would do. That's Quality. It owns the tests that start whole programs (`tests/together` and the test scripts), the benchmarks in `bench`, the measured figures in `docs/budgets.md`, and the read of a whole stage before the director hears it's finished.
 
 Each department tests its own code as it goes, and Quality doesn't repeat that. It tests what no single department can, which is the parts working together.
 
@@ -21,7 +21,7 @@ Anything with several makers at once, or with timing in it, can pass by luck, so
 
 Every performance budget has a benchmark, run on an idle machine. `docs/budgets.md` records the figure, the date, the machine and the commit. A benchmark swings with whatever else the laptop is doing, so look at what's running before believing a slow figure.
 
-The budgets in the design are guesses until the first measurement. When one is missed, we report the figure and where the time went, and Alejandro decides what happens. We leave the budget as it is, and we don't ask a department to rebuild something to chase it before he's answered.
+The budgets in the design are guesses until the first measurement. When one is missed, we report the figure and where the time went, and the director decides what happens. We leave the budget as it is, and we don't ask a department to rebuild something to chase it before there's an answer.
 
 ## The stage read
 
@@ -29,4 +29,4 @@ This is a job like any other. The chief engineer gives it to Quality's head, who
 
 It's the one time somebody reads everything at once, so it looks for what a job-by-job check can't see: two departments solving the same problem twice, a name that means different things in different folders, a file that picked up a second job across three changes. It also goes through the small findings that heads put off.
 
-The report sorts what it found into three groups. Some findings have to be fixed before the stage closes, and each of those goes back to the department that owns the code. Some can wait, and they're written down for the next stage. The rest are Alejandro's to decide.
+The report sorts what it found into three groups. Some findings have to be fixed before the stage closes, and each of those goes back to the department that owns the code. Some can wait, and they're written down for the next stage. The rest are the director's to decide.

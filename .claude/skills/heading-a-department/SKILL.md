@@ -37,7 +37,7 @@ Read the whole diff from your starting commit, as the person who'll have to chan
 
 Run the tests yourself with `tools/dev.ps1 test`. The builder is probably right, and you still want to have seen it.
 
-Then go through the change against the brief and against `how-we-write-code`. Every name, value and error code the brief gives has to be the one in the code. Each test has to fail without the change it's testing, and none of them may assert nothing. Look for what's on the "Reading it back" list as well. Alejandro asked for code that's organised and no bigger than the job, so a class that only passes calls along, or a three-word name, goes back even when everything works.
+Then go through the change against the brief and against `how-we-write-code`. Every name, value and error code the brief gives has to be the one in the code. Each test has to fail without the change it's testing, and none of them may assert nothing. Look for what's on the "Reading it back" list as well. The code is meant to be organised and no bigger than the job, so a class that only passes calls along, or a three-word name, goes back even when everything works.
 
 Ask what happens with the awkward input: an empty file, a missing object, two makers at the same instant. The brief names some of these, and you'll think of others.
 

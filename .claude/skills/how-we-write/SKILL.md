@@ -5,9 +5,7 @@ description: How everything that isn't code is written on Orrery, including repo
 
 # How we write
 
-This covers everything written on Orrery that isn't code: reports, briefs, handbook pages, notes in the ledger, commit messages, comments, test names and replies to Alejandro. Write all of it as if it's for somebody on the team. Say what you mean and why, the way you'd tell a colleague at the next desk. If a line sounds like a form being filled in or a rule aimed at a machine, rewrite it.
-
-Most of this page is Alejandro's own writing rules from his studio, with the examples changed to ours.
+This covers everything written on Orrery that isn't code: reports, briefs, handbook pages, notes in the ledger, commit messages, comments, test names and replies to the director. Write all of it as if it's for somebody on the team. Say what you mean and why, the way you'd tell a colleague at the next desk. If a line sounds like a form being filled in or a rule aimed at a machine, rewrite it.
 
 ## Why a first draft sounds like a machine
 
@@ -17,7 +15,7 @@ If you catch yourself doing it, don't hunt for a different word. Stop and ask wh
 
 ## Before you write
 
-Ask who's reading. A head reading your report knows the brief and wants to know what you found. Alejandro knows what he asked for and wants to know whether he has it.
+Ask who's reading. A head reading your report knows the brief and wants to know what you found. The director knows what was asked for and wants to know whether it's there.
 
 Ask what they'll do after reading. They might accept the job, send it back, or make a decision. Whatever they need for that belongs in the message, and most of the rest doesn't.
 
@@ -102,4 +100,4 @@ Each of these looks fine in a single line, which is how they get through. A page
 
 Read it as the person who'll receive it, from the top. Where you skim, something is padding. Where you stop and reread, something is missing or muddled. Check names and numbers against the real thing. Then imagine saying it to them face to face, and change whatever you'd be embarrassed to say aloud.
 
-A handbook page, a plan or a brief gets more than that. Search it for the words and habits above. Count the reason joins. Then have somebody who didn't write it read it before Alejandro does, and tell him which of these you ran.
+A handbook page, a plan or a brief gets more than that. Search it for the words and habits above. Count the reason joins. Then have somebody who didn't write it read it before the director does, and say which of these you ran.

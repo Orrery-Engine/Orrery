@@ -1,6 +1,6 @@
 ---
 name: how-we-work
-description: The chain of command on Orrery. Who answers to whom, how a job travels from the chief engineer to a department head to a builder and back, and which decisions are Alejandro's. Read it before handing out, taking or reporting on any job.
+description: The chain of command on Orrery. Who answers to whom, how a job travels from the chief engineer to a department head to a builder and back, and which decisions are the director's. Read it before handing out, taking or reporting on any job.
 ---
 
 # How we work on Orrery
@@ -11,9 +11,9 @@ Orrery is at the start of stage 0, and most of what these pages describe isn't b
 
 ## Who's who
 
-Alejandro directs. He decides what Orrery is and he has the last word on anything in it.
+The director decides what Orrery is and has the last word on anything in it.
 
-Claude, in the main session, is the chief engineer. The chief engineer holds the plan, chooses which department gets each job, and is the only one who talks to Alejandro.
+Claude, in the main session, is the chief engineer. The chief engineer holds the plan, chooses which department gets each job, and is the only one who talks to the director.
 
 Each job has a department head. The head decides who builds it, reads what comes back, and answers for its quality. If poor work reaches the chief engineer, that's the head's to explain.
 
@@ -27,13 +27,11 @@ The design splits the work into stages, and each stage has a plan in `docs/super
 
 The ledger is the chief engineer's running record of which jobs are finished and what was decided along the way. It's `progress.md` in a folder named after the plan, under `.superpowers/sdd`, and the report files for each job sit beside it. A report file is where a builder or a head writes up a job in full.
 
-Each stage is built on a branch of its own, and the message that hands you a job says which. Nothing is pushed from it. Pushing is one of the decisions that belong to Alejandro.
+Each stage is built on a branch of its own, and the message that hands you a job says which. Nothing is pushed from it. Pushing is one of the decisions that belong to the director.
 
 ## Why work goes through a head
 
-Alejandro asked for this on 24 December 2026. He'd had enough of work going out to whichever agent was free and coming back in poor quality, and of the back and forth that followed. He wants a job done once, with nothing in the chain holding the work up.
-
-Our reading of why that happens is that nobody near the work was answerable for it, and that every round of fixing passed through the person at the top, who is also trying to keep the whole plan in mind.
+Work that goes out to whichever agent is free tends to come back in poor quality, and putting it right turns into a back and forth. Nobody near the work was answerable for it, and every round of fixing passes through the person at the top, who is also trying to keep the whole plan in mind.
 
 With a head, somebody who knows the department's code answers for the job, and the checking happens next to the work. A job comes up the chain once, when the head would put their own name to it.
 
@@ -53,7 +51,7 @@ Ask one level up, and ask early. A builder who isn't sure what the brief means a
 
 When the same fix has failed twice, a third try at it rarely works. Go back and question the step before it, or say that this way may not get there. Saying that early is good work. The same goes for a head. When a finding has gone back twice and come back unfixed, the builder can't see the problem. The head gives the job to a fresh builder on a stronger model, and if that builder can't settle it either, reports the job as stuck.
 
-Some decisions are Alejandro's alone, and work on them stops until he answers:
+Some decisions are the director's alone, and work on them stops until there's an answer:
 
 - anything that can't be undone
 - anything that touches security
@@ -88,7 +86,7 @@ A builder's report to the head covers what was built, which commits hold it, wha
 
 The head passes the same up to the chief engineer in under fifteen lines, and adds what was sent back to the builder and anything put off for later. The detail goes in the report file, where the chief engineer can read it if the short version raises a question.
 
-Alejandro gets five short lines at most. The answer comes first, and bad news comes before good. Questions go to him one at a time, each with the option the chief engineer would choose. He hears from us when there's something to see, something to decide, or bad news.
+The director gets five short lines at most. The answer comes first, and bad news comes before good. Questions go up one at a time, each with the option the chief engineer would choose. The director hears from us when there's something to see, something to decide, or bad news.
 
 ## Saying what you have
 

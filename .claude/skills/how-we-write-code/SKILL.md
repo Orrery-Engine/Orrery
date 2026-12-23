@@ -5,7 +5,7 @@ description: How Orrery's C++ is written so a person can read and change it. Cov
 
 # How we write Orrery's code
 
-You're writing for whoever changes this next, and they won't be able to ask you what you meant. Alejandro wants code he could read himself, and he's said what that means to him: organised, plain, and no bigger than the job.
+You're writing for whoever changes this next, and they won't be able to ask you what you meant. The code is meant to be read by a person. That means organised, plain, and no bigger than the job.
 
 Everything on this page comes with its reason. When your case isn't covered, work from the reason. A function, a class or a file is there when the code needs it, and you can say what it needs it for.
 
@@ -21,11 +21,11 @@ Build what the brief asks for. An extra option, or a guard against something tha
 
 ## Names
 
-Alejandro has been specific here, so this part is closer to a rule than the rest.
+This part is closer to a rule than the rest of the page.
 
-He doesn't want snake case anywhere, and capitals with underscores least of all. He finds `MAX_OBJECT_COUNT` ugly to read, and he says it makes code look machine-written. Types are in PascalCase, like `Record` and `Hub`. Everything else is in camelCase, like `tickRate` and `fileLimit`, and that includes constants.
+There's no snake case anywhere, and no capitals with underscores. `MAX_OBJECT_COUNT` is ugly to read and makes code look machine-written. Types are in PascalCase, like `Record` and `Hub`. Everything else is in camelCase, like `tickRate` and `fileLimit`, and that includes constants.
 
-He'd sooner read a short word, a dot and another short word than one long name. `record.parent`, `hub.notices`, `path.field`, `id.kind()`. When you catch yourself writing `objectParentIdentifier` or `getNoticeListForMaker`, the long name is doing the work of a struct or a namespace that doesn't exist yet. Give the thing a home and the name falls apart into short pieces, such as `notices.take(maker)`. In C++ the dot is for members, and `::` does the same job for namespaces and nested types, as in `platform::now()` and `Field::Kind`. The commands are named the same way: `object.set`, `scene.create`.
+A short word, a dot and another short word read better than one long name. `record.parent`, `hub.notices`, `path.field`, `id.kind()`. When you catch yourself writing `objectParentIdentifier` or `getNoticeListForMaker`, the long name is doing the work of a struct or a namespace that doesn't exist yet. Give the thing a home and the name falls apart into short pieces, such as `notices.take(maker)`. In C++ the dot is for members, and `::` does the same job for namespaces and nested types, as in `platform::now()` and `Field::Kind`. The commands are named the same way: `object.set`, `scene.create`.
 
 One word is usually enough for a name. Use two when one would mislead. Wanting three is the sign described above.
 
@@ -92,8 +92,12 @@ Result<Applied> Commands::set(World& world, const Command& command) const {
     if (!value.ok()) return value.error();
 
     auto was = world.get(id.value(), path.component, path.field).value();
-    bool stale = command.params.has("expect") && command.params["expect"] != was;
-    if (stale) return Error{"stale", path.text, "", write(command.params["expect"]), write(was)};
+    if (command.params.has("expect")) {
+        auto expect = check(*field, command.params["expect"]);
+        if (!expect.ok()) return expect.error();
+        bool stale = expect.value() != was;
+        if (stale) return Error{"stale", path.text, "", write(expect.value()), write(was)};
+    }
 
     world.set(id.value(), path.component, path.field, value.value());
 
@@ -107,7 +111,7 @@ Result<Applied> Commands::set(World& world, const Command& command) const {
 
 Each block is one step, in the order you'd explain it to somebody: find the object, find the field, check the new value, check nobody changed it first, then make the change and say what happened. A blank line marks where one step stops. Every check that can fail returns straight away with a code the caller can act on, and nothing in the world changes until all of them have passed.
 
-`was` has a name, being read three times. `stale` has one to let the `if` read as a question. `path` is a small struct, which is why the function can say `path.component` and `path.field` and never needs a `componentNameFromPath`.
+`was` has a name, being read three times. `stale` has one to let the `if` read as a question. `expect` goes through `check` like any other value from outside, since a client that sends `800` means the stored `800.0`, and comparing them raw would call it stale. `path` is a small struct, which is why the function can say `path.component` and `path.field` and never needs a `componentNameFromPath`.
 
 ## Comments
 
@@ -131,7 +135,7 @@ When you hand over, say what ran, what passed, what failed and what you didn't r
 
 ## Reading it back
 
-Before you hand over, read your code from the top and ask what would break without each line. Where the answer is nothing, delete it. Alejandro's studio keeps a list of what a read like that usually finds, and ours starts from it.
+Before you hand over, read your code from the top and ask what would break without each line. Where the answer is nothing, delete it. A read like that usually finds the same few things.
 
 - a class that only passes calls along
 - an interface or a template with one user
