@@ -289,3 +289,15 @@ TEST_CASE("the hash matches the published FNV-1a values") {
     CHECK(orrery::fnv("foobar") == 0x85944171f73967e8u);
     CHECK(orrery::hex(1) == "0000000000000001");
 }
+
+TEST_CASE("erasing takes one key out of a map and does nothing where there's none") {
+    auto file = orrery::parse(R"({"color":1,"v":0})").value();
+    file.erase("color");
+    file.erase("gone");
+    CHECK(orrery::write(file) == "{\n  \"v\": 0\n}\n");
+
+    Json empty;
+    empty.erase("color");
+    CHECK(empty.isNull());
+    CHECK_THROWS(Json(1).erase("color"));
+}

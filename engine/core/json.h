@@ -69,6 +69,10 @@ public:
         return std::get<Map>(held)[key];
     }
     Json& operator[](size_t index) { return std::get<List>(held).at(index); }
+    // Takes the key out, if it's there. A null is left a null.
+    void erase(const std::string& key) {
+        if (!isNull()) std::get<Map>(held).erase(key);
+    }
 
     // The kind counts, so 1 and 1.0 differ as their bytes do.
     bool operator==(const Json& other) const { return held == other.held; }

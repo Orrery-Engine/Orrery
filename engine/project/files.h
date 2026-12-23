@@ -1,0 +1,40 @@
+#pragma once
+
+#include "core/error.h"
+#include "core/id.h"
+#include "core/json.h"
+#include "describe/describe.h"
+#include "project/migrate.h"
+#include "world/world.h"
+
+#include <map>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace orrery {
+
+// One object as its file holds it.
+struct Record {
+    Id id;
+    std::string name;
+    Id parent; // empty at the top
+    Id prefab;
+    // By inner object ID, then component, then field. Empty unless prefab is set.
+    Json overrides;
+    std::map<std::string, Json> components; // only the fields that differ from the default
+    int version = 1;
+};
+
+// What a file holds, with every value checked. An old file is brought up to date in memory.
+Result<Record> readObject(std::string_view text, const Schema& schema, const Migrations& migrations);
+std::string writeObject(const Record& record);
+
+// Refuses with invalid whatever a file couldn't carry back, such as a NaN a system left in a component.
+Result<Record> take(const World& world, Id id);
+// The record's parent has to be in the world already. A refusal leaves the world as it was. prefab and overrides are not kept.
+Result<Ok> put(World& world, const Record& record);
+// Parents before children, for putting one at a time. What has no place (its parent isn't here, or parents loop) comes last.
+std::vector<Record> ordered(std::vector<Record> records);
+
+} // namespace orrery
