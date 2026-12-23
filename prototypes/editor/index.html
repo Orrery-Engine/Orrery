@@ -1,102 +1,115 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Orrery editor, prototype</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orrery, front-room</title>
 <link rel="icon" href="data:,">
+<link rel="stylesheet" href="look.css">
 <link rel="stylesheet" href="frame.css">
-<link rel="stylesheet" href="quiet.css">
-<link rel="stylesheet" href="printed.css">
-<link rel="stylesheet" href="typed.css">
+<link rel="stylesheet" href="viewport.css">
 </head>
 <body>
-<div id="chooser">
-    <span>Prototype</span>
-    <div role="group" aria-label="Layout"><span>Layout</span>
-        <button data-layout="1">1 Familiar</button><button data-layout="2">2 Picture</button><button data-layout="3">3 Makers</button>
-    </div>
-    <div role="group" aria-label="Look"><span>Look</span>
-        <button data-look="1">1 Quiet</button><button data-look="2">2 Printed</button><button data-look="3">3 Typed</button>
-    </div>
-    <div class="choice"><input id="choice" readonly aria-label="Your choice"><button id="copy">Copy</button></div>
-</div>
 
-<div id="frame">
-<div class="editor">
-    <header class="bar">
-        <div class="place"><b>Zombies2</b><span>front-room</span></div>
-        <div class="tools" role="group" aria-label="Tools">
-            <button data-tool="select" title="Select (Q)"><kbd>Q</kbd>Select</button>
-            <button data-tool="move" title="Move (W)"><kbd>W</kbd>Move</button>
-            <button data-tool="rotate" title="Rotate (E)"><kbd>E</kbd>Rotate</button>
-            <button data-tool="scale" title="Scale (R)"><kbd>R</kbd>Scale</button>
+<header class="bar">
+    <div class="left">
+        <svg class="mark" width="20" height="20" viewBox="0 0 20 20" role="img" aria-label="Orrery">
+            <circle class="orbit" cx="10" cy="10" r="7.25"/>
+            <circle cx="10" cy="10" r="2.25"/>
+            <circle class="planet" cx="15.13" cy="4.87" r="2.5"/>
+        </svg>
+        <nav class="crumbs" aria-label="Project and scene">
+            <strong>Zombies2</strong><i data-icon="chevron-right" data-size="12"></i><span>front-room</span>
+        </nav>
+        <div class="pill history">
+            <button id="undo"><i data-icon="undo-2"></i><span></span></button>
+            <button id="redo" title="Nothing to redo" disabled><i data-icon="redo-2"></i></button>
         </div>
-        <button id="snap" aria-pressed="false" title="Hold Ctrl to snap while you drag"><kbd>Ctrl</kbd>Snap 0.25 m</button>
-        <button id="undo" title="Undo your last change (Ctrl+Z)"></button>
-        <button id="commands"><span>Commands</span><kbd>Ctrl+K</kbd></button>
-        <button id="play" aria-pressed="false">Play</button>
-    </header>
+    </div>
 
-    <main class="panel view">
-        <div class="head">
-            <div class="tabs" role="tablist" aria-label="View">
-                <button role="tab" data-view="game">Game</button>
-                <button role="tab" data-view="scene">Scene</button>
-                <button role="tab" data-view="both">Side by side</button>
+    <button class="pill command" id="command">
+        <i data-icon="search"></i><span>Run a command</span><kbd>Ctrl</kbd><kbd>K</kbd>
+    </button>
+
+    <div class="right">
+        <button class="pill presence" id="presence"></button>
+        <div class="pill toggles" role="group" aria-label="Panels">
+            <button aria-pressed="true" title="Scene"><i data-icon="panel-left"></i></button>
+            <button aria-pressed="true" title="Shelf"><i data-icon="panel-bottom"></i></button>
+            <button aria-pressed="true" title="Inspector and makers"><i data-icon="panel-right"></i></button>
+        </div>
+        <button class="play" id="play"><i data-icon="play" data-size="14"></i>Play</button>
+    </div>
+</header>
+
+<main class="frame">
+    <section class="panel scene" aria-label="Scene">
+        <header>
+            <h2>Scene</h2><span class="count" id="count"></span>
+            <button class="tool" title="Find an object"><i data-icon="search"></i></button>
+            <button class="tool" title="Make an object"><i data-icon="plus"></i></button>
+        </header>
+        <ul class="tree" id="tree" role="tree"></ul>
+    </section>
+
+    <section class="view" id="view" aria-label="Game view">
+        <div class="picture">
+            <img src="front-room.png" alt="A candle-lit front room: a boarded window on the left, a table under a sheet, a door at the far end.">
+            <svg class="marks" id="marks" viewBox="0 0 1600 900" aria-hidden="true"></svg>
+            <div class="tags" id="tags"></div>
+        </div>
+
+        <div class="glass segments views" role="radiogroup" aria-label="View">
+            <button role="radio" aria-checked="true">Game</button>
+            <button role="radio" aria-checked="false">Scene</button>
+            <button role="radio" aria-checked="false">Side by side</button>
+        </div>
+
+        <div class="glass options" role="group" aria-label="View options">
+            <button title="Grid"><i data-icon="grid-3x3"></i></button>
+            <button title="Focus on the selection (F)"><i data-icon="focus"></i></button>
+            <button title="Show only the view"><i data-icon="expand"></i></button>
+        </div>
+
+        <button class="glass through" id="through" title="The game view looks through this camera"></button>
+
+        <div class="glass dock" role="toolbar" aria-label="Tools">
+            <button role="radio" aria-checked="false" title="Select (Q)"><i data-icon="mouse-pointer-2" data-size="18"></i></button>
+            <button role="radio" aria-checked="true" title="Move (W)"><i data-icon="move-3d" data-size="18"></i></button>
+            <button role="radio" aria-checked="false" title="Rotate (E)"><i data-icon="rotate-3d" data-size="18"></i></button>
+            <button role="radio" aria-checked="false" title="Scale (R)"><i data-icon="scale-3d" data-size="18"></i></button>
+            <hr>
+            <button class="wide" aria-pressed="true" title="Snap while you drag (hold Ctrl)"><i data-icon="magnet"></i>0.25 m</button>
+            <button class="wide" title="Move along the world's axes"><i data-icon="globe"></i>World</button>
+        </div>
+    </section>
+
+    <aside class="side">
+        <section class="panel inspector" id="inspector" aria-label="Inspector"></section>
+        <section class="panel makers" aria-label="Makers">
+            <header><h2>Makers</h2><span class="count">3 at work</span></header>
+            <ul class="roster" id="roster"></ul>
+            <ol class="feed" id="feed"></ol>
+        </section>
+    </aside>
+
+    <section class="panel shelf" aria-label="Shelf">
+        <header>
+            <div class="segments" role="tablist">
+                <button role="tab" aria-selected="true">Content</button>
+                <button role="tab" aria-selected="false">Timeline</button>
+                <button role="tab" aria-selected="false">Console<span class="alert" title="1 error"></span></button>
             </div>
-            <span class="camera">Through the player's camera</span>
-            <button id="focus" aria-pressed="false" title="Focus on the selected object (F)"><kbd>F</kbd>Focus</button>
-        </div>
-        <div class="panes">
-            <div class="pane game"><svg></svg><div class="tag"></div><div class="tag touch"></div><p class="unseen"></p></div>
-            <div class="pane plan"><svg></svg></div>
-        </div>
-    </main>
-
-    <section class="panel tree" data-panel="scene" tabindex="-1" aria-label="Scene">
-        <div class="head"><h2><kbd>1</kbd>Scene</h2><span class="count"></span></div>
-        <div class="body"></div>
+            <label class="field search"><i data-icon="search"></i><input placeholder="Find content" aria-label="Find content"></label>
+            <button class="tool" title="Close the shelf"><i data-icon="chevron-down"></i></button>
+        </header>
+        <ul class="assets" id="assets"></ul>
     </section>
+</main>
 
-    <section class="panel inspector" data-panel="inspector" tabindex="-1" aria-label="Inspector">
-        <div class="head"><h2><kbd>2</kbd>Inspector</h2></div>
-        <div class="body"></div>
-    </section>
-
-    <section class="panel activity" data-panel="activity" tabindex="-1" aria-label="Activity">
-        <div class="head"><h2><kbd>3</kbd>Activity</h2><div class="filter" role="group" aria-label="Show changes by"></div></div>
-        <div class="roster"></div>
-        <div class="columns"><span>Time</span><span>Change</span><span>Was</span><span>Now</span></div>
-        <div class="body"></div>
-    </section>
-
-    <section class="panel strip" tabindex="-1" aria-label="Content, timeline and console">
-        <div class="head"><div class="tabs" role="tablist" aria-label="Lower panel">
-            <button role="tab" data-tab="content"><kbd>4</kbd>Content</button>
-            <button role="tab" data-tab="timeline"><kbd>5</kbd>Timeline</button>
-            <button role="tab" data-tab="console"><kbd>6</kbd>Console</button>
-        </div></div>
-        <div class="body"></div>
-    </section>
-
-    <nav class="dock" aria-label="Panels put away">
-        <button data-open="scene"><kbd>1</kbd>Scene</button>
-        <button data-open="content"><kbd>4</kbd>Content</button>
-        <button data-open="timeline"><kbd>5</kbd>Timeline</button>
-        <button data-open="console"><kbd>6</kbd>Console</button>
-        <span class="latest"></span>
-        <button data-open="activity"><kbd>3</kbd>Activity</button>
-        <button data-open="inspector"><kbd>2</kbd>Inspector</button>
-    </nav>
-
-    <div class="palette" role="dialog" aria-label="Commands" hidden>
-        <input id="search" placeholder="Type a command" aria-label="Type a command" autocomplete="off" spellcheck="false">
-        <div class="found"></div>
-    </div>
-</div>
-</div>
+<script src="icons.js"></script>
 <script src="scene.js"></script>
-<script src="viewport.js"></script>
 <script src="editor.js"></script>
+<script src="viewport.js"></script>
 </body>
 </html>

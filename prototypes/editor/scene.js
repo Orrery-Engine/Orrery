@@ -40,11 +40,12 @@ const components = {
     trigger: { size: { type: "vector", start: [1, 1, 1] } },
 };
 
+// `on` is the object a maker is working on now.
 const makers = [
-    { name: "Otis", job: "Lighting" },
-    { name: "Wren", job: "Set dressing" },
-    { name: "Halden", job: "Door script" },
-    { name: "You", job: "Watching" },
+    { name: "Otis", job: "Lighting", on: "Lamp" },
+    { name: "Wren", job: "Set dressing", on: "Ribbon" },
+    { name: "Halden", job: "Door script", on: "Door" },
+    { name: "You", job: "Watching", on: "Lamp" },
 ];
 
 // Seconds since midnight, for the clock the prototype pretends to run on.

@@ -1,0 +1,117 @@
+/* The colours, the type and the small controls every panel shares. */
+
+:root {
+    color-scheme: dark;
+
+    /* Neutral greys with no tint, so the warm picture is the only warmth on screen. Each step up is a surface that sits higher. */
+    --backdrop: #0e0e0f;
+    --panel: #1c1c1e;
+    --fill: rgb(255 255 255 / 0.06);
+    --fillHover: rgb(255 255 255 / 0.1);
+    --thumb: rgb(255 255 255 / 0.13);
+    --line: rgb(255 255 255 / 0.07);
+    --rim: rgb(255 255 255 / 0.08);
+
+    --ink: #ededef;
+    --dim: #b4b4ba;
+    --faint: #919198;
+
+    /* The accent means selected or active. The bright one is for lines and text, the plain one for fills. */
+    --accent: #2f7ef0;
+    --accentBright: #6db0ff;
+    --accentWash: rgb(64 142 255 / 0.17);
+    --error: #ff5f57;
+
+    /* A maker's colour appears only as that maker's dot, outline or name tag. */
+    --otis: #f47fb4;
+    --wren: #45d19d;
+    --halden: #a892f7;
+    --you: #f4f4f5;
+
+    /* The usual colours for the three axes of a 3D gizmo. */
+    --axisX: #f2605a;
+    --axisY: #7ccb52;
+    --axisZ: #5285f5;
+
+    /* Windows offers this family at two useful weights, 400 and 600, so those two carry the hierarchy with the three greys. */
+    --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    --mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+
+    /* Panels, controls, and the small things inside controls. Anything that floats is a pill. */
+    --wide: 14px;
+    --round: 8px;
+    --tight: 6px;
+
+    --rest: inset 0 0 0 1px var(--rim), inset 0 1px 0 rgb(255 255 255 / 0.05), 0 1px 2px rgb(0 0 0 / 0.5), 0 12px 32px -12px rgb(0 0 0 / 0.6);
+    --float: inset 0 0 0 1px rgb(255 255 255 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.1), 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 28px rgb(0 0 0 / 0.4);
+}
+
+* { box-sizing: border-box; }
+
+html, body { height: 100%; }
+
+body {
+    margin: 0;
+    overflow: hidden;
+    background: var(--backdrop);
+    color: var(--ink);
+    font: 400 13px/18px var(--sans);
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+}
+
+h2 { margin: 0; font: 600 13px/18px var(--sans); }
+ul, ol { margin: 0; padding: 0; list-style: none; }
+strong { font-weight: 600; }
+code { font: 400 12px/16px var(--mono); }
+
+button, input { font: inherit; color: inherit; }
+button { padding: 0; border: 0; background: none; }
+input { min-width: 0; padding: 0; border: 0; outline: 0; background: none; }
+input::placeholder { color: var(--faint); }
+
+:focus-visible { outline: 2px solid var(--accentBright); outline-offset: 1px; }
+
+.icon { flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+
+.panel {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-radius: var(--wide);
+    background: linear-gradient(#212123, var(--panel) 96px);
+    box-shadow: var(--rest);
+}
+
+.panel > header { display: flex; flex: none; align-items: center; gap: 8px; height: 44px; padding: 0 8px 0 16px; }
+.panel > header .count { margin-right: auto; color: var(--faint); font-size: 12px; }
+
+/* A bare icon button. It shows a surface only when the pointer is over it. */
+.tool { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--round); color: var(--dim); transition: background 150ms, color 150ms; }
+.tool:hover { background: var(--fill); color: var(--ink); }
+
+.field { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: var(--round); background: var(--fill); transition: background 150ms; }
+.field:hover { background: var(--fillHover); }
+.field:focus-within { outline: 2px solid var(--accentBright); outline-offset: -1px; }
+.field input { flex: 1; width: 100%; }
+.field .icon { color: var(--faint); }
+
+/* One choice out of a few. The chosen one is a raised thumb on a sunken track. */
+.segments { display: flex; gap: 2px; padding: 2px; border-radius: var(--round); background: var(--fill); }
+.segments button { flex: 1; height: 24px; padding: 0 12px; border-radius: var(--tight); color: var(--dim); white-space: nowrap; transition: color 150ms; }
+.segments button:hover { color: var(--ink); }
+.segments [aria-checked="true"], .segments [aria-selected="true"] { background: var(--thumb); color: var(--ink); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.35); }
+
+kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 5px; box-shadow: inset 0 0 0 1px var(--rim); color: var(--faint); font: 400 12px/16px var(--sans); }
+
+/* A maker's dot. The colour comes from the maker's own class. */
+.dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--maker); }
+.otis { --maker: var(--otis); }
+.wren { --maker: var(--wren); }
+.halden { --maker: var(--halden); }
+.you { --maker: var(--you); }
+
+@media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+}
