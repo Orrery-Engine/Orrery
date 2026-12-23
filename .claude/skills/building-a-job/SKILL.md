@@ -63,4 +63,6 @@ Be exact about which of the three things in `how-we-work` you have: compiled, pa
 
 If you've tried the same thing twice and the second go was no better than the first, stop. Tell your head what you tried and where it fails. They can change something you can't, like the brief or the model you're running on.
 
+Sometimes your session will stop and ask for the director's say before it does something, such as a download. That's the director's decision, so stop there and tell your head what was asked. Getting the same thing by another route skips the decision, however harmless the thing is.
+
 Your head checks the work, so you don't need to arrange a review of your own or pass part of the job to anybody else.
