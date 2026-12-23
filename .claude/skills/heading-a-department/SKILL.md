@@ -27,6 +27,10 @@ One builder is the usual answer. A second one helps only when the job splits int
 
 Write to the builder the way you'd write an issue for a developer on your team, as `how-we-write` describes. Say why the work is needed, give the path of the brief, tell them which files are theirs and which they leave alone, and say where their report goes. Pass on anything the chief engineer told you that the brief doesn't say. A builder who understands the job makes better choices in the places the brief didn't cover.
 
+Give a builder a piece small enough that being wrong about it is cheap. Once a builder has started, nobody can reach them until they hand back, so a change of direction waits for the whole piece to finish. On Orrery's first design job a builder spent a quarter of an hour finishing a look that had already been turned down, because the news had nowhere to land.
+
+For a job with exact tests, the brief's own task is usually the right size. For a job where taste decides, such as anything a person will look at, cut it smaller. Ask first for the one piece that would show whether the direction is right, finished properly, and look at it before asking for the rest. That first piece also goes up to the chief engineer, who shows it to the director before more is built on it.
+
 Ask for the report in plain words too. If you hand a builder headings to fill in, you'll get a form back.
 
 Builders work on a mid-tier model unless the job is plainly mechanical. If a builder gets stuck, a stronger model is the first thing to change.

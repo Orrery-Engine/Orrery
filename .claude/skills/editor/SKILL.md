@@ -39,4 +39,6 @@ A look gets shown as a whole frame with a real picture from a game in the viewpo
 
 Make one design and finish it. A row of safe options to choose between was tried and wasn't wanted. If there's a real choice to offer, such as the accent colour, put a small control for it on the page.
 
+Build it a piece at a time, and start with the piece that proves the direction. For the editor that's one corner of the frame done to the full standard, such as the inspector beside a strip of the viewport, with its type, its icons, its depth and its movement all in. That piece goes to the director before the rest of the frame is drawn. A whole frame built on a look nobody has agreed is a quarter of an hour somebody doesn't get back.
+
 Look at it yourself in a browser before anybody else does, at more than one size, and use everything on it. Then ask whether it would hold its own beside the apps it's measured against. If the honest answer is no, it isn't finished.
