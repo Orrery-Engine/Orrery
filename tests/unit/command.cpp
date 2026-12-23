@@ -301,6 +301,17 @@ TEST_CASE_FIXTURE(Desk, "an expected value is compared as the field would hold i
     CHECK(run("object.set", params(id, "parent", "null", "null")).ok());
 }
 
+TEST_CASE_FIXTURE(Desk, "a misspelled param is refused as unknown and the value stays") {
+    auto id = lamp();
+    auto text = params(id, "light.lumens", "450");
+    text.insert(text.size() - 1, ", \"expct\": 100");
+    auto set = run("object.set", text);
+    REQUIRE_FALSE(set.ok());
+    CHECK(set.error().code == "unknown");
+    CHECK(set.error().path == "expct");
+    CHECK(world.get(id, "light", "lumens").value() == orrery::Json(800.0));
+}
+
 TEST_CASE_FIXTURE(Desk, "moving an object that was at the top reports null as its old parent") {
     auto id = lamp();
     CHECK(run("object.set", params(id, "parent", "null")).value().result["was"].isNull());

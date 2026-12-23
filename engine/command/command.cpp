@@ -341,6 +341,10 @@ Result<Applied> Commands::apply(World& world, const Command& command, Random& id
     if (command.maker.empty()) return Error{"invalid", "maker", "Every command says who sent it. Set maker.", "", ""};
     auto method = find(command.method);
     if (!method) return Error{"unknown", "method", "There's no method by that name. describe lists them.", "", command.method};
+    // A misspelled param would be dropped without a word, and a set with "expct" would go through with no stale check.
+    for (const auto& [name, value] : command.params.asMap())
+        if (!method->params.contains(name))
+            return Error{"unknown", name, "The method has no param by that name. describe lists the ones it has.", "", ""};
 
     auto applied = method->run(world, command.params, ids, migrations);
     if (applied.ok())
