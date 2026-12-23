@@ -1,6 +1,7 @@
 #pragma once
 
 #include "command/command.h"
+#include "hub/notices.h"
 #include "project/validate.h"
 
 #include <condition_variable>
@@ -10,7 +11,6 @@
 #include <map>
 #include <memory>
 #include <mutex>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -45,12 +45,14 @@ private:
     Hub(Project project, const Schema& schema, const Migrations& migrations);
 
     // All of these are called with the lock held.
+    Result<Json> answer(const Command& command, std::unique_lock<std::mutex>& lock, std::vector<std::shared_ptr<const Change>>& found);
     Result<Json> object(const Command& command);
     Result<Json> listAll(const Command& command);
     Result<Json> createScene(const Command& command);
     Result<Json> listScenes() const;
     Result<Json> status() const;
-    Result<Json> changes(const Json& params, std::unique_lock<std::mutex>& lock); // lets go of it to wait and to answer
+    // Lets go of the lock while it waits, and leaves what it found in found, to be laid out without it.
+    Result<Json> changes(const Json& params, std::unique_lock<std::mutex>& lock, std::vector<std::shared_ptr<const Change>>& found);
     Result<std::vector<Applied>> commit(Id scene, const std::vector<Command>& wanted);
     Result<Ok> store(Id scene, Id object);
     void append(const Command& command, Id scene);
@@ -71,7 +73,7 @@ private:
     World nowhere;           // never holds anything, for apply to refuse in when no scene has what a command names
     std::vector<Id> folders; // every folder named as a scene, with a scene.json or without
     std::vector<Problem> faults;
-    std::set<std::string> makers;
+    Notices notices;
     std::deque<std::shared_ptr<const Change>> log;
     uint64_t latest = 0;
 };

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <set>
 #include <system_error>
 #include <utility>
 
@@ -18,11 +19,19 @@ constexpr int64_t waitLimit = 30'000;
 
 // The methods the hub adds, with the params each takes.
 static const std::map<std::string, std::set<std::string>> own = {
-    {"changes", {"since", "wait"}},
-    {"scene.create", {"name"}},
-    {"scene.list", {}},
-    {"status", {}},
+    {"changes", {"since", "wait"}}, {"notices", {}}, {"scene.create", {"name"}}, {"scene.list", {}}, {"status", {}},
 };
+
+// A value as the world holds it. path is one that object.set has just taken.
+static Json held(const World& world, Id object, const std::string& path) {
+    if (path == "name") return world.name(object);
+    if (path == "parent") {
+        auto parent = world.parent(object);
+        return parent ? Json(parent.text()) : Json();
+    }
+    auto dot = path.find('.');
+    return world.get(object, path.substr(0, dot), path.substr(dot + 1)).value();
+}
 
 static Error invalid(std::string path, std::string want) {
     return {"invalid", std::move(path), "A param is missing or isn't what goes there.", std::move(want), ""};
@@ -60,14 +69,43 @@ Result<std::unique_ptr<Hub>> Hub::open(const disk::path& workspace, const Schema
 
 Result<Json> Hub::run(const Command& command) {
     if (command.maker.empty()) return Error{"invalid", "maker", "Every command says who sent it. Set maker.", "", ""};
+
+    std::unique_lock lock(guard);
+    notices.meet(command.maker);
+    std::vector<std::shared_ptr<const Change>> found;
+    auto result = answer(command, lock, found);
+    // Under the same hold of the lock as the answer, so that no write lands between the seq it gives and what counts as seen.
+    // A refusal has nowhere to carry notices, and they wait.
+    if (result.ok()) {
+        auto waiting = notices.take(command.maker);
+        if (command.method == "notices" || !waiting.empty()) result.value()["notices"] = std::move(waiting);
+    }
+    notices.saw(command.maker, latest);
+    lock.unlock();
+
+    // Only the pointers were copied under the lock. Laying out a long log would hold up every writer.
+    if (command.method == "changes" && result.ok()) {
+        Json::List listed;
+        for (const auto& change : found)
+            listed.push_back(Json::Map{{"seq", change->seq},
+                                       {"maker", change->maker},
+                                       {"method", change->method},
+                                       {"params", change->params},
+                                       {"scene", change->scene.text()}});
+        result.value()["changes"] = std::move(listed);
+    }
+    return result;
+}
+
+Result<Json> Hub::answer(const Command& command, std::unique_lock<std::mutex>& lock, std::vector<std::shared_ptr<const Change>>& found) {
     if (auto method = own.find(command.method); method != own.end())
         for (const auto& [name, value] : command.params.asMap())
             if (!method->second.contains(name))
                 return Error{"unknown", name, "The method has no param by that name. Take it out or check the spelling.", "", ""};
 
-    std::unique_lock lock(guard);
-    makers.insert(command.maker);
-    if (command.method == "changes") return changes(command.params, lock);
+    if (command.method == "changes") return changes(command.params, lock, found);
+    // run puts the list on, as it does on any result.
+    if (command.method == "notices") return Json(Json::Map());
     if (command.method == "scene.create") return createScene(command);
     if (command.method == "scene.list") return listScenes();
     if (command.method == "status") return status();
@@ -133,10 +171,24 @@ Result<Json> Hub::object(const Command& command) {
         return std::move(read.value().result);
     }
 
+    // Asked before the write is recorded, or its own maker would be the last to have written there.
+    const auto& path = std::as_const(sent.params)["path"].asText();
+    auto loser = sent.method == "object.set" ? notices.unseen(target.value(), path, sent.maker) : "";
+
     auto done = commit(scene, {sent});
     if (!done.ok()) return done.error();
     Json result = std::move(done.value().front().result);
     result["seq"] = latest;
+    if (!loser.empty()) {
+        const Json& was = std::as_const(result)["was"];
+        result["replaced"] = Json::Map{{"by", loser}, {"value", was}};
+        notices.tell(loser, Json::Map{{"object", target.value().text()},
+                                      {"path", path},
+                                      {"yours", was},
+                                      {"theirs", held(*scenes.at(scene).world, target.value(), path)},
+                                      {"by", sent.maker},
+                                      {"seq", latest}});
+    }
     return result;
 }
 
@@ -212,7 +264,10 @@ Result<std::vector<Applied>> Hub::commit(Id scene, const std::vector<Command>& w
         return stored.error();
     }
 
-    for (const auto& command : wanted) append(command, scene);
+    for (size_t each = 0; each < wanted.size(); each++) {
+        append(wanted[each], scene);
+        notices.wrote(done[each].touched, wanted[each].maker, latest);
+    }
     return done;
 }
 
@@ -266,13 +321,14 @@ Result<Json> Hub::status() const {
     for (const auto& problem : faults)
         found.push_back(Json::Map{
             {"file", problem.file}, {"line", problem.line}, {"code", problem.code}, {"path", problem.path}, {"detail", problem.detail}});
+    const auto names = notices.makers();
     return Json(Json::Map{{"seq", latest},
-                          {"makers", Json::List(makers.begin(), makers.end())},
+                          {"makers", Json::List(names.begin(), names.end())},
                           {"problems", std::move(found)},
                           {"memory", platform::memory()}});
 }
 
-Result<Json> Hub::changes(const Json& params, std::unique_lock<std::mutex>& lock) {
+Result<Json> Hub::changes(const Json& params, std::unique_lock<std::mutex>& lock, std::vector<std::shared_ptr<const Change>>& found) {
     if (!params["since"].isInt() || params["since"].asInt() < 0) return invalid("since", "a seq, 0 or more");
     if (params.has("wait") && !params["wait"].isInt()) return invalid("wait", "milliseconds");
     auto wait = params["wait"].asInt();
@@ -290,19 +346,8 @@ Result<Json> Hub::changes(const Json& params, std::unique_lock<std::mutex>& lock
     arrived.wait_for(lock, std::chrono::milliseconds(wait), [&] { return latest > since; });
     if (latest - since > log.size()) return stale();
 
-    // Only the pointers are copied under the lock. Laying out a long log would hold up every writer.
-    std::vector<std::shared_ptr<const Change>> found(log.end() - static_cast<ptrdiff_t>(latest - since), log.end());
-    auto reached = latest;
-    lock.unlock();
-
-    Json::List listed;
-    for (const auto& change : found)
-        listed.push_back(Json::Map{{"seq", change->seq},
-                                   {"maker", change->maker},
-                                   {"method", change->method},
-                                   {"params", change->params},
-                                   {"scene", change->scene.text()}});
-    return Json(Json::Map{{"seq", reached}, {"changes", std::move(listed)}});
+    found.assign(log.end() - static_cast<ptrdiff_t>(latest - since), log.end());
+    return Json(Json::Map{{"seq", latest}});
 }
 
 Result<Id> Hub::named(const Json& scene) const {

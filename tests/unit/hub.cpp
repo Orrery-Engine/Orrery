@@ -100,6 +100,10 @@ struct Desk {
     }
 };
 
+struct Lighting {
+    double level = 1;
+};
+
 std::string idOnly(const std::string& id) { return "{\"id\": \"" + id + "\"}"; }
 
 std::string setting(const std::string& id, const std::string& path, const std::string& value) {
@@ -130,6 +134,7 @@ TEST_CASE_FIXTURE(Desk, "two makers setting different properties of one object b
     open();
     call("remy", "object.set", setting(lamp, "light.lumens", "450"));
     call("otis", "object.set", setting(lamp, "transform.position", "[0, 2, 0]"));
+    CHECK(call("remy", "notices").value()["notices"] == Json(Json::List{}));
     CHECK(value(lamp, "light", "lumens") == Json(450.0));
     CHECK(orrery::write(value(lamp, "transform", "position")) == orrery::write(orrery::parse("[0.0, 2.0, 0.0]").value()));
 }
@@ -308,7 +313,7 @@ TEST_CASE_FIXTURE(Desk, "a name two scenes share is refused and says to use the 
 
 TEST_CASE_FIXTURE(Desk, "the hub's own methods refuse unknown params and an empty maker") {
     open();
-    for (std::string method : {"scene.list", "scene.create", "changes", "status"}) {
+    for (std::string method : {"scene.list", "scene.create", "changes", "status", "notices"}) {
         CAPTURE(method);
         auto extra = call("remy", method, R"({"nmae": "x"})");
         CHECK(extra.error().code == "unknown");
@@ -460,4 +465,149 @@ TEST_CASE_FIXTURE(Desk, "a file the hub writes or erases is no longer listed as 
     CHECK(hub->problems().size() == 1);
     REQUIRE(call("remy", "object.delete", idOnly(door)).ok());
     CHECK(hub->problems().empty());
+}
+
+TEST_CASE_FIXTURE(Desk, "a later value stands and the earlier maker is told both values") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    auto second = call("otis", "object.set", setting(lamp, "light.lumens", "300")).value();
+    CHECK(second["replaced"]["by"] == Json("remy"));
+    CHECK(second["replaced"]["value"] == Json(450.0));
+    CHECK_FALSE(second.has("notices"));
+    auto told = call("remy", "notices").value()["notices"].asList();
+    REQUIRE(told.size() == 1);
+    CHECK(told[0]["object"] == Json(lamp));
+    CHECK(told[0]["path"] == Json("light.lumens"));
+    CHECK(told[0]["yours"] == Json(450.0));
+    CHECK(told[0]["theirs"] == Json(300.0));
+    CHECK(told[0]["by"] == Json("otis"));
+    CHECK(told[0]["seq"] == second["seq"]);
+    CHECK(value(lamp, "light", "lumens") == Json(300.0));
+    CHECK(call("remy", "notices").value()["notices"].asList().empty());
+}
+
+TEST_CASE_FIXTURE(Desk, "a maker who had seen the earlier value replaces it without a notice") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    call("otis", "object.get", idOnly(lamp));
+    auto second = call("otis", "object.set", setting(lamp, "light.lumens", "300")).value();
+    CHECK_FALSE(second.has("replaced"));
+    CHECK(call("remy", "notices").value()["notices"].asList().empty());
+}
+
+TEST_CASE_FIXTURE(Desk, "a request that was refused still counts as having seen what came before") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    CHECK_FALSE(call("otis", "object.get", idOnly("e_222222222222")).ok());
+    CHECK_FALSE(call("otis", "object.set", setting(lamp, "light.lumens", "300")).value().has("replaced"));
+    CHECK_FALSE(call("kit", "scene.list", R"({"nmae": 1})").ok());
+    CHECK_FALSE(call("kit", "object.set", setting(lamp, "light.lumens", "200")).value().has("replaced"));
+}
+
+TEST_CASE_FIXTURE(Desk, "a value given when an object was created is its maker's write") {
+    open();
+    auto made = call("remy", "object.create", R"({"name": "Torch", "scene": "Room", "components": {"light": {"lumens": 450}}})");
+    auto torch = made.value()["id"].asText();
+    auto second = call("otis", "object.set", setting(torch, "light.lumens", "300")).value();
+    CHECK(second["replaced"]["by"] == Json("remy"));
+    CHECK(second["replaced"]["value"] == Json(450.0));
+}
+
+TEST_CASE_FIXTURE(Desk, "an added component is its maker's write, and another with a longer name isn't") {
+    schema.add<Lighting>("lighting", "", {orrery::field("level", &Lighting::level)});
+    spill(file(door), "{\n  \"id\": \"" + door + "\",\n  \"lighting\": {},\n  \"name\": \"Door\",\n  \"v\": 1\n}\n");
+    open();
+    call("remy", "object.add", "{\"id\": \"" + door + "\", \"component\": \"light\"}");
+    CHECK_FALSE(call("otis", "object.set", setting(door, "lighting.level", "2")).value().has("replaced"));
+    auto second = call("kit", "object.set", setting(door, "light.lumens", "300")).value();
+    CHECK(second["replaced"]["by"] == Json("remy"));
+    CHECK(second["replaced"]["value"] == Json(800.0));
+}
+
+TEST_CASE_FIXTURE(Desk, "a notice about a name or a parent carries the old and new ones") {
+    open();
+    call("remy", "object.set", setting(lamp, "name", "\"Lantern\""));
+    call("remy", "object.set", setting(lamp, "parent", "\"" + door + "\""));
+    call("otis", "object.set", setting(lamp, "name", "\"Torch\""));
+    call("kit", "object.set", setting(lamp, "parent", "null"));
+    auto told = call("remy", "notices").value()["notices"].asList();
+    REQUIRE(told.size() == 2);
+    CHECK(told[0]["yours"] == Json("Lantern"));
+    CHECK(told[0]["theirs"] == Json("Torch"));
+    CHECK(told[1]["yours"] == Json(door));
+    CHECK(told[1]["theirs"] == Json());
+    CHECK(told[1]["by"] == Json("kit"));
+}
+
+TEST_CASE_FIXTURE(Desk, "a notice waits through a refused request and rides on the next one") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    call("otis", "object.set", setting(lamp, "light.lumens", "300"));
+    CHECK_FALSE(call("remy", "object.get", idOnly("e_222222222222")).ok());
+    auto next = call("remy", "object.list").value();
+    CHECK(next["notices"].asList().size() == 1);
+    CHECK_FALSE(call("remy", "object.list").value().has("notices"));
+}
+
+TEST_CASE_FIXTURE(Desk, "a maker waiting for changes gets the notice with the answer") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    auto waiting = std::async(std::launch::async, [&] { return call("remy", "changes", R"({"since": 1, "wait": 30000})").value(); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    // Otis hasn't been heard from, so he hasn't seen Remy's value whenever the waiter gets there.
+    call("otis", "object.set", setting(lamp, "light.lumens", "300"));
+    auto got = waiting.get();
+    CHECK(got["changes"].asList().size() == 1);
+    REQUIRE(got["notices"].asList().size() == 1);
+    CHECK(got["notices"][0]["theirs"] == Json(300.0));
+}
+
+TEST_CASE_FIXTURE(Desk, "every value replaced among eight makers gives one notice to the one who lost it") {
+    open();
+    constexpr int makers = 8, writes = 25;
+    struct Seen {
+        std::vector<std::pair<std::string, Json>> replaced; // by the maker, as notices should word it, under who lost
+        std::vector<Json> told;
+    };
+    std::vector<std::future<Seen>> running;
+    for (int maker = 0; maker < makers; maker++)
+        running.push_back(std::async(std::launch::async, [&, maker] {
+            Seen seen;
+            auto name = "maker" + std::to_string(maker);
+            auto keep = [&](const Json& result) {
+                for (const auto& notice : result["notices"].asList()) seen.told.push_back(notice);
+            };
+            for (int each = 0; each < writes; each++) {
+                const double wanted = maker * 100 + each;
+                auto done = call(name, "object.set", setting(lamp, "light.lumens", std::to_string(wanted))).value();
+                keep(done);
+                if (done.has("replaced"))
+                    seen.replaced.emplace_back(done["replaced"]["by"].asText(), Json::Map{{"by", name},
+                                                                                          {"object", lamp},
+                                                                                          {"path", "light.lumens"},
+                                                                                          {"seq", done["seq"]},
+                                                                                          {"theirs", wanted},
+                                                                                          {"yours", done["replaced"]["value"]}});
+            }
+            return seen;
+        }));
+
+    std::vector<std::pair<std::string, std::string>> replaced, told; // who lost, and the notice as text
+    for (int maker = 0; maker < makers; maker++) {
+        auto seen = running[maker].get();
+        auto name = "maker" + std::to_string(maker);
+        for (const auto& [loser, notice] : seen.replaced) replaced.emplace_back(loser, orrery::write(notice));
+        for (const auto& notice : seen.told) told.emplace_back(name, orrery::write(notice));
+    }
+    // What was still waiting after each maker's last write.
+    for (int maker = 0; maker < makers; maker++) {
+        auto name = "maker" + std::to_string(maker);
+        const auto last = call(name, "notices").value();
+        for (const auto& notice : last["notices"].asList()) told.emplace_back(name, orrery::write(notice));
+    }
+    // Each maker's first write replaces somebody's, unless it was the very first of all.
+    CHECK(replaced.size() >= makers - 1);
+    std::ranges::sort(replaced);
+    std::ranges::sort(told);
+    CHECK(replaced == told);
 }
