@@ -138,3 +138,15 @@ TEST_CASE("the clock counts seconds and only goes forwards") {
     CHECK(passed > 0.09);
     CHECK(passed < 10.0);
 }
+
+TEST_CASE_FIXTURE(Folder, "a file more than 260 characters down can be written and replaced") {
+    auto deep = root;
+    while (deep.native().size() <= 300) deep /= std::string(50, 'a');
+    std::error_code failed;
+    files::create_directories(deep, failed);
+    REQUIRE_FALSE(failed);
+
+    spill(deep / "lamp.tmp", "new");
+    REQUIRE(platform::replace(deep / "lamp.tmp", deep / "lamp.json").ok());
+    CHECK(slurp(deep / "lamp.json") == "new");
+}

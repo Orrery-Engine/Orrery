@@ -19,6 +19,8 @@ target_precompile_headers(engine PRIVATE engine/pch.h)
 file(GLOB_RECURSE testFiles CONFIGURE_DEPENDS tests/*.cpp)
 add_executable(tests ${testFiles})
 target_link_libraries(tests PRIVATE engine doctest::doctest)
+# Every program that opens a project needs this one.
+target_sources(tests PRIVATE cmake/longPaths.manifest)
 
 enable_testing()
 add_test(NAME unit COMMAND tests)
