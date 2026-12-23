@@ -130,6 +130,12 @@ uint64_t Hub::hash(Id scene) const {
     return orrery::hash(*scenes.at(scene).world);
 }
 
+void Hub::release() {
+    std::lock_guard lock(guard);
+    released = true;
+    arrived.notify_all();
+}
+
 std::vector<Problem> Hub::problems() const {
     std::lock_guard lock(guard);
     return faults;
@@ -384,7 +390,7 @@ Result<Json> Hub::changes(const Json& params, std::unique_lock<std::mutex>& lock
     };
     // A number from before the hub was restarted can be ahead of it.
     if (since > latest) return stale();
-    arrived.wait_for(lock, std::chrono::milliseconds(wait), [&] { return latest > since; });
+    arrived.wait_for(lock, std::chrono::milliseconds(wait), [&] { return latest > since || released; });
     if (latest - since > log.size()) return stale();
 
     found.assign(log.end() - static_cast<ptrdiff_t>(latest - since), log.end());

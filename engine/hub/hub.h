@@ -28,6 +28,8 @@ public:
     uint64_t seq() const;                     // goes up by one for each applied writing command
     uint64_t hash(Id scene) const;            // throws for a scene the hub doesn't have
     std::vector<Problem> problems() const;
+    // Ends every wait in changes, and no later call waits. For whoever serves the hub, before it lets go of it.
+    void release();
 
 private:
     struct Opened {
@@ -84,6 +86,7 @@ private:
     Undo stacks;
     std::deque<std::shared_ptr<const Change>> log;
     uint64_t latest = 0;
+    bool released = false;
 };
 
 } // namespace orrery
