@@ -86,8 +86,8 @@ struct Folders {
 
     // A project with one scene and one lamp in it.
     std::pair<Project, Id> lit(const files::path& root) {
-        auto project = Project::create(root, "Test").value();
-        auto scene = project.addScene("House").value();
+        auto project = Project::create(root, "Test", migrations).value();
+        auto scene = project.addScene("House", migrations).value();
         REQUIRE(project.save(scene, record("e_7f3k2m9q4d1x", "Lamp")).ok());
         return {project, scene};
     }
@@ -102,7 +102,7 @@ static void refused(const orrery::Result<T>& outcome, const std::string& code, c
 }
 
 TEST_CASE_FIXTURE(Folders, "a new project has the settings, the ignore rule and the line-ending rule") {
-    auto project = Project::create(folder, "Low Water").value();
+    auto project = Project::create(folder, "Low Water", migrations).value();
     CHECK(slurp(folder / "project.json") == "{\n  \"name\": \"Low Water\",\n  \"v\": 1\n}\n");
     CHECK(slurp(folder / "settings/simulation.json") == "{\n  \"seed\": 1,\n  \"tickRate\": 60,\n  \"v\": 1\n}\n");
     CHECK(slurp(folder / ".gitattributes") == "*.json text eol=lf\n");
@@ -116,31 +116,31 @@ TEST_CASE_FIXTURE(Folders, "a project is not made over a file that is already th
         files::remove_all(folder);
         spill(folder / name, "mine");
         auto before = snapshot(folder);
-        refused(Project::create(folder, "Test"), "taken", name);
+        refused(Project::create(folder, "Test", migrations), "taken", name);
         CHECK(snapshot(folder) == before);
     }
 }
 
 TEST_CASE_FIXTURE(Folders, "a name that isn't UTF-8 is refused and nothing is written for it") {
-    refused(Project::create(folder, "\xC3"), "invalid", "name");
+    refused(Project::create(folder, "\xC3", migrations), "invalid", "name");
     CHECK_FALSE(files::exists(folder));
 
-    auto project = Project::create(folder, "Test").value();
-    refused(project.addScene("\xC3"), "invalid", "name");
+    auto project = Project::create(folder, "Test", migrations).value();
+    refused(project.addScene("\xC3", migrations), "invalid", "name");
     CHECK_FALSE(files::exists(folder / "scenes"));
 }
 
 TEST_CASE_FIXTURE(Folders, "a project that stops being made partway has no project.json") {
     // A folder in the way of a temporary file stops the write of the settings.
     files::create_directories(folder / "settings/simulation.json.tmp");
-    refused(Project::create(folder, "Test"), "invalid", "settings/simulation.json");
+    refused(Project::create(folder, "Test", migrations), "invalid", "settings/simulation.json");
     CHECK_FALSE(files::exists(folder / "project.json"));
     refused(Project::open(folder), "notFound", "project.json");
 }
 
 TEST_CASE_FIXTURE(Folders, "an object is saved in a file named by its ID") {
-    auto project = Project::create(folder, "Test").value();
-    auto scene = project.addScene("House").value();
+    auto project = Project::create(folder, "Test", migrations).value();
+    auto scene = project.addScene("House", migrations).value();
     Record lampRecord = record("e_7f3k2m9q4d1x", "Lamp");
     REQUIRE(project.save(scene, lampRecord).ok());
     CHECK(project.file(scene, lampRecord.id) == folder / "scenes" / scene.text() / "objects" / "e_7f3k2m9q4d1x.json");
@@ -148,8 +148,8 @@ TEST_CASE_FIXTURE(Folders, "an object is saved in a file named by its ID") {
 }
 
 TEST_CASE_FIXTURE(Folders, "a thousand saved objects read back the same") {
-    auto project = Project::create(folder, "Test").value();
-    auto scene = project.addScene("House").value();
+    auto project = Project::create(folder, "Test", migrations).value();
+    auto scene = project.addScene("House", migrations).value();
     auto random = orrery::Random(3);
     std::vector<Record> saved;
     for (int number = 0; number < 1000; number++) {
@@ -192,9 +192,9 @@ TEST_CASE_FIXTURE(Folders, "opening and reading a project leave every file as it
     auto before = snapshot(folder);
 
     auto again = Project::open(folder).value();
-    CHECK(again.scenes().size() == 1);
+    CHECK(again.scenes(migrations).size() == 1);
     CHECK(again.read(scene, schema, migrations).value().size() == 1);
-    again.settings("simulation");
+    again.settings("simulation", migrations);
     CHECK(snapshot(folder) == before);
 }
 
@@ -269,15 +269,15 @@ TEST_CASE_FIXTURE(Folders, "a folder with no project.json doesn't open") {
 }
 
 TEST_CASE_FIXTURE(Folders, "a scene whose empty objects folder Git dropped reads as empty and takes a save") {
-    auto project = Project::create(folder, "Test").value();
-    auto scene = project.addScene("House").value();
+    auto project = Project::create(folder, "Test", migrations).value();
+    auto scene = project.addScene("House", migrations).value();
     CHECK(project.read(scene, schema, migrations).value().empty());
     REQUIRE(project.save(scene, record("e_7f3k2m9q4d1x", "Lamp")).ok());
     CHECK(project.read(scene, schema, migrations).value().size() == 1);
 }
 
 TEST_CASE_FIXTURE(Folders, "a scene that doesn't exist is notFound and saving into it makes nothing") {
-    auto project = Project::create(folder, "Test").value();
+    auto project = Project::create(folder, "Test", migrations).value();
     auto scene = id("s_2b8d1x0c9k3m");
     auto before = snapshot(folder);
     refused(project.save(scene, record("e_7f3k2m9q4d1x", "Lamp")), "notFound", "scenes/s_2b8d1x0c9k3m/scene.json");
@@ -286,21 +286,21 @@ TEST_CASE_FIXTURE(Folders, "a scene that doesn't exist is notFound and saving in
 }
 
 TEST_CASE_FIXTURE(Folders, "scenes are listed by ID, a broken one with no name") {
-    auto project = Project::create(folder, "Test").value();
+    auto project = Project::create(folder, "Test", migrations).value();
     spill(folder / "scenes/s_9zzzzzzzzzzz/scene.json", "{\"id\": \"s_9zzzzzzzzzzz\", \"name\": \"Cellar\", \"v\": 1}");
     spill(folder / "scenes/s_1aaaaaaaaaaa/scene.json", "{ not json");
     spill(folder / "scenes/s_2b8d1x0c9k3m/scene.json.tmp", "{}");
     spill(folder / "scenes/e_2b8d1x0c9k3m/scene.json", "{}");
     spill(folder / "scenes/drafts/scene.json", "{}");
 
-    auto scenes = project.scenes();
+    auto scenes = project.scenes(migrations);
     REQUIRE(scenes.size() == 2);
     CHECK(scenes[0].id == id("s_1aaaaaaaaaaa"));
     CHECK(scenes[0].name == "");
     CHECK(scenes[1].id == id("s_9zzzzzzzzzzz"));
     CHECK(scenes[1].name == "Cellar");
 
-    auto added = project.addScene("Attic").value();
+    auto added = project.addScene("Attic", migrations).value();
     CHECK(slurp(folder / "scenes" / added.text() / "scene.json") ==
           "{\n  \"id\": \"" + added.text() + "\",\n  \"name\": \"Attic\",\n  \"v\": 1\n}\n");
 }
@@ -370,10 +370,10 @@ TEST_CASE_FIXTURE(Folders, "a read, a save and an erase wait for a file that is 
 }
 
 TEST_CASE_FIXTURE(Folders, "a settings file that isn't there is not waited for") {
-    auto project = Project::create(folder, "Test").value();
+    auto project = Project::create(folder, "Test", migrations).value();
     files::remove(folder / "settings/simulation.json");
     auto start = orrery::platform::now();
-    for (int attempt = 0; attempt < 40; attempt++) project.settings("simulation");
+    for (int attempt = 0; attempt < 40; attempt++) project.settings("simulation", migrations);
     // Forty waits would be two seconds.
     CHECK(orrery::platform::now() - start < 1.0);
 }
@@ -404,20 +404,20 @@ TEST_CASE_FIXTURE(Folders, "an object erased while its scene is being read is le
 }
 
 TEST_CASE_FIXTURE(Folders, "missing settings read as their defaults") {
-    auto project = Project::create(folder, "Test").value();
+    auto project = Project::create(folder, "Test", migrations).value();
     files::remove(folder / "settings/simulation.json");
-    CHECK(project.settings("simulation")["tickRate"] == orrery::Json(60));
+    CHECK(project.settings("simulation", migrations)["tickRate"] == orrery::Json(60));
 }
 
 TEST_CASE_FIXTURE(Folders, "a setting the file lacks reads as its default, and so does a broken file") {
-    auto project = Project::create(folder, "Test").value();
+    auto project = Project::create(folder, "Test", migrations).value();
     spill(folder / "settings/simulation.json", "{\"tickRate\": 30, \"v\": 1}");
-    CHECK(project.settings("simulation")["tickRate"] == orrery::Json(30));
-    CHECK(project.settings("simulation")["seed"] == orrery::Json(1));
+    CHECK(project.settings("simulation", migrations)["tickRate"] == orrery::Json(30));
+    CHECK(project.settings("simulation", migrations)["seed"] == orrery::Json(1));
 
     for (auto broken : {"{ not json", "[1]"}) {
         spill(folder / "settings/simulation.json", broken);
-        CHECK(project.settings("simulation")["tickRate"] == orrery::Json(60));
+        CHECK(project.settings("simulation", migrations)["tickRate"] == orrery::Json(60));
     }
 }
 
@@ -426,7 +426,7 @@ TEST_CASE_FIXTURE(Folders, "a project works in a folder with spaces and letters 
     auto [project, scene] = lit(root);
     auto again = Project::open(root).value();
     again.sweep();
-    CHECK(again.scenes().size() == 1);
+    CHECK(again.scenes(migrations).size() == 1);
     CHECK(again.read(scene, schema, migrations).value().size() == 1);
 
     spill(again.file(scene, id("e_7f3k2m9q4d1x")), "{");
@@ -438,7 +438,7 @@ TEST_CASE_FIXTURE(Folders, "a project whose root is over 260 characters works") 
     while (root.native().size() <= 300) root /= std::string(50, 'a');
     auto [project, scene] = lit(root);
     auto again = Project::open(root).value();
-    CHECK(again.scenes().size() == 1);
+    CHECK(again.scenes(migrations).size() == 1);
     CHECK(again.read(scene, schema, migrations).value().size() == 1);
 }
 
@@ -451,7 +451,7 @@ TEST_CASE_FIXTURE(Folders, "names that aren't valid Unicode are passed over or s
     auto objects = folder / "scenes" / scene.text() / "objects";
     spill(objects / L"odd\xD800.json.tmp", "mine");
 
-    CHECK(project.scenes().size() == 1);
+    CHECK(project.scenes(migrations).size() == 1);
     project.sweep();
     CHECK(files::exists(stray / "scene.json.tmp"));
     CHECK(files::exists(objects / L"odd\xD800.json.tmp"));
@@ -459,4 +459,53 @@ TEST_CASE_FIXTURE(Folders, "names that aren't valid Unicode are passed over or s
 
     spill(objects / L"odd\xD800.json", "{ not json");
     refused(project.read(scene, schema, migrations), "invalid", "scenes/" + scene.text() + "/objects/odd\xEF\xBF\xBD.json");
+}
+
+// One step for each of the three kinds a project writes outside its objects. Running any of them twice shows.
+static void newer(orrery::Migrations& migrations) {
+    migrations.add("project", 1, [](orrery::Json&) {});
+    migrations.add("scene", 1, [](orrery::Json& file) {
+        file["name"] = file["label"];
+        file.erase("label");
+    });
+    migrations.add("settings", 1, [](orrery::Json& file) {
+        file["tickRate"] = file["rate"];
+        file.erase("rate");
+    });
+}
+
+TEST_CASE_FIXTURE(Folders, "old scene and settings files are lifted as they're read, and stay old on disk") {
+    auto project = Project::create(folder, "Test", migrations).value();
+    spill(folder / "scenes/s_2b8d1x0c9k3m/scene.json", "{\"id\": \"s_2b8d1x0c9k3m\", \"label\": \"Cellar\", \"v\": 1}");
+    spill(folder / "settings/simulation.json", "{\"rate\": 30, \"v\": 1}");
+    newer(migrations);
+    auto before = snapshot(folder);
+
+    auto scenes = project.scenes(migrations);
+    REQUIRE(scenes.size() == 1);
+    CHECK(scenes[0].name == "Cellar");
+    CHECK(project.settings("simulation", migrations)["tickRate"] == orrery::Json(30));
+    CHECK(snapshot(folder) == before);
+}
+
+TEST_CASE_FIXTURE(Folders, "a new file is written at the latest version, so no step runs on it") {
+    newer(migrations);
+    auto project = Project::create(folder, "Test", migrations).value();
+    auto scene = project.addScene("Attic", migrations).value();
+
+    CHECK(slurp(folder / "project.json") == "{\n  \"name\": \"Test\",\n  \"v\": 2\n}\n");
+    CHECK(slurp(folder / "settings/simulation.json") == "{\n  \"seed\": 1,\n  \"tickRate\": 60,\n  \"v\": 2\n}\n");
+    CHECK(slurp(folder / "scenes" / scene.text() / "scene.json") ==
+          "{\n  \"id\": \"" + scene.text() + "\",\n  \"name\": \"Attic\",\n  \"v\": 2\n}\n");
+    CHECK(project.scenes(migrations)[0].name == "Attic");
+}
+
+TEST_CASE_FIXTURE(Folders, "a scene or settings file from a newer Orrery is not used") {
+    auto project = Project::create(folder, "Test", migrations).value();
+    spill(folder / "scenes/s_2b8d1x0c9k3m/scene.json", "{\"id\": \"s_2b8d1x0c9k3m\", \"name\": \"Cellar\", \"v\": 9}");
+    spill(folder / "settings/simulation.json", "{\"tickRate\": 30, \"v\": 9}");
+
+    REQUIRE(project.scenes(migrations).size() == 1);
+    CHECK(project.scenes(migrations)[0].name == "");
+    CHECK(project.settings("simulation", migrations)["tickRate"] == orrery::Json(60));
 }

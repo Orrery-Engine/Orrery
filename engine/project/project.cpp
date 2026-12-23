@@ -43,8 +43,8 @@ static disk::path objectFile(Id scene, Id object) {
 }
 
 // What a new project starts with, and what stands in for a key or a whole file that's missing later.
-static Json defaults(std::string_view topic) {
-    if (topic == "simulation") return Json::Map{{"seed", 1}, {"tickRate", 60}, {"v", 1}};
+static Json defaults(std::string_view topic, const Migrations& migrations) {
+    if (topic == "simulation") return Json::Map{{"seed", 1}, {"tickRate", 60}, {"v", migrations.latest("settings")}};
     return Json::Map();
 }
 
@@ -136,7 +136,7 @@ static Result<Ok> checkName(const std::string& name) {
     return Error{"invalid", "name", "A name has to be valid UTF-8.", "", ""};
 }
 
-Result<Project> Project::create(const disk::path& root, std::string name) {
+Result<Project> Project::create(const disk::path& root, std::string name, const Migrations& migrations) {
     auto valid = checkName(name);
     if (!valid.ok()) return valid.error();
 
@@ -144,8 +144,8 @@ Result<Project> Project::create(const disk::path& root, std::string name) {
     const std::pair<disk::path, std::string> starting[] = {
         {attributesFile, "*.json text eol=lf\n"},
         {ignoreFile, ".orrery/\n"},
-        {settingsFile("simulation"), write(defaults("simulation"))},
-        {projectFile, write(Json::Map{{"name", std::move(name)}, {"v", 1}})},
+        {settingsFile("simulation"), write(defaults("simulation", migrations))},
+        {projectFile, write(Json::Map{{"name", std::move(name)}, {"v", migrations.latest("project")}})},
     };
     for (const auto& [path, text] : starting) {
         std::error_code failed;
@@ -169,7 +169,7 @@ Result<Project> Project::open(const disk::path& root) {
     return Project(root);
 }
 
-std::vector<Scene> Project::scenes() const {
+std::vector<Scene> Project::scenes(const Migrations& migrations) const {
     std::vector<Scene> found;
     list(base / "scenes", [&](const disk::directory_entry& entry) {
         auto id = named(entry.path().filename(), Id::Kind::scene);
@@ -178,8 +178,8 @@ std::vector<Scene> Project::scenes() const {
         // Listed even when its file is broken, or its objects would drop out of sight.
         Scene scene{id, ""};
         if (auto text = slurp(base / sceneFile(id)); text.ok()) {
-            const auto file = parse(text.value());
-            if (file.ok()) scene.name = file.value()["name"].asText();
+            auto file = parse(text.value());
+            if (file.ok() && migrations.lift("scene", file.value()).ok()) scene.name = file.value()["name"].asText();
         }
         found.push_back(std::move(scene));
     });
@@ -187,7 +187,7 @@ std::vector<Scene> Project::scenes() const {
     return found;
 }
 
-Result<Id> Project::addScene(std::string name) {
+Result<Id> Project::addScene(std::string name, const Migrations& migrations) {
     auto valid = checkName(name);
     if (!valid.ok()) return valid.error();
 
@@ -195,7 +195,8 @@ Result<Id> Project::addScene(std::string name) {
     auto id = Id::make(Id::Kind::scene, random);
     auto made = makeFolder(base, sceneFolder(id));
     if (!made.ok()) return made.error();
-    auto stored = store(base, sceneFile(id), write(Json::Map{{"id", id.text()}, {"name", std::move(name)}, {"v", 1}}));
+    Json file = Json::Map{{"id", id.text()}, {"name", std::move(name)}, {"v", migrations.latest("scene")}};
+    auto stored = store(base, sceneFile(id), write(file));
     if (!stored.ok()) return stored.error();
     return id;
 }
@@ -265,12 +266,12 @@ disk::path Project::file(Id scene, Id object) const {
     return base / objectFile(scene, object);
 }
 
-Json Project::settings(std::string_view topic) const {
-    auto standing = defaults(topic);
+Json Project::settings(std::string_view topic, const Migrations& migrations) const {
+    auto standing = defaults(topic, migrations);
     auto text = slurp(base / settingsFile(topic));
     if (!text.ok()) return standing;
     auto held = parse(text.value());
-    if (!held.ok() || !held.value().isMap()) return standing;
+    if (!held.ok() || !migrations.lift("settings", held.value()).ok()) return standing;
 
     for (const auto& [key, value] : standing.asMap())
         if (!held.value().has(key)) held.value()[key] = value;

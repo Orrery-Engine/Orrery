@@ -25,19 +25,19 @@ struct Scene {
 class Project {
 public:
     // Refuses with taken when a file it would write is there already.
-    static Result<Project> create(const std::filesystem::path& root, std::string name);
+    static Result<Project> create(const std::filesystem::path& root, std::string name, const Migrations& migrations);
     static Result<Project> open(const std::filesystem::path& root);
 
     const std::filesystem::path& root() const { return base; }
-    std::vector<Scene> scenes() const; // sorted by ID
-    Result<Id> addScene(std::string name);
+    std::vector<Scene> scenes(const Migrations& migrations) const; // sorted by ID
+    Result<Id> addScene(std::string name, const Migrations& migrations);
     // Sorted by ID. Fails on the first invalid file by name, with where in it at the front of detail.
     Result<std::vector<Record>> read(Id scene, const Schema& schema, const Migrations& migrations) const;
     Result<Ok> save(Id scene, const Record& record);
     Result<Ok> erase(Id scene, Id object);
     std::filesystem::path file(Id scene, Id object) const;
-    // A key the file lacks has its default, and so does every key when the file is absent or broken.
-    Json settings(std::string_view topic) const;
+    // A key the file lacks has its default, and so does every key when the file is absent or can't be used.
+    Json settings(std::string_view topic, const Migrations& migrations) const;
     // Removes the temporary files that killed writes left. Only the hub calls this, once as it starts. A runner or a check
     // can open a project while the hub is saving, and would delete the file the hub was about to swap in.
     void sweep();
