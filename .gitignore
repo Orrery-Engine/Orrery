@@ -1,3 +1,4 @@
 build/
 .orrery/
 .superpowers/
+.claude/settings.local.json

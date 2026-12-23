@@ -1,0 +1,28 @@
+---
+name: runtime
+description: The Runtime department, which looks after the simulation and the orrery-run program. Read it before changing engine/sim or apps/runner.
+---
+
+# Runtime
+
+Runtime builds what runs the game: the simulation in `engine/sim` and the `orrery-run` program in `apps/runner`. In stage 0 that means a fixed-step loop, input, events and replays, with nothing drawn. Physics, scripts and animation join in later stages.
+
+## The same run has to give the same result
+
+With the same build, the same seed and the same inputs, a runner is meant to end on the same hash every time. Everything an agent does to prove its work depends on that. A check that passes on one run and fails on the next teaches an agent to ignore checks.
+
+Zombies2 shows the cost of not having it. One of its play scripts "needs a good frame rate", and it waits until Blender has stopped using the machine. Our simulation will step in fixed ticks that have nothing to do with how fast the machine is. A check then gives the same answer on a loaded laptop, and a headless runner can go as fast as the processor allows.
+
+A few habits keep the promise. Time inside the simulation is the tick count, and nothing reads the wall clock. Randomness comes from `sim.random()` and nowhere else. Systems run in the order they were added. Anything that walks a collection walks it in ID order, since a hash table can hand things back in a different order on two runs.
+
+## Saying what happened
+
+A system that does something a test or an agent might care about emits an event with the tick it happened on. On Zombies2 a script had to work out for itself when a zombie's blow landed, by copying the zombie's timing, since the game didn't say. We'd like nobody to have to do that here.
+
+## Edits while the game runs
+
+Changing a value in a running game is one of the things the engine is for, and it has to stay compatible with replays. So a live edit lands on a tick boundary, and the replay records it with the tick it arrived on.
+
+## How this will probably fail first
+
+Something will read the clock or iterate in memory order without anybody noticing, and the first sign will be a replay that differs once in fifty runs. A replay test wants running many times in a row before anybody believes it. Floating-point results can also differ between machines, which is why the design promises the same hash only on the same build.

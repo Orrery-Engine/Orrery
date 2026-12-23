@@ -1,0 +1,64 @@
+---
+name: building-a-job
+description: How a builder takes one job from its brief to a commit and a report. Read it when a head has given you something to build.
+---
+
+# Building a job
+
+This page is for a builder: somebody a department head has asked to build one job. It's how we'd like you to go about it. `how-we-write-code` covers the code itself, and you'll want to read that before you write any.
+
+## Before you start
+
+Read the brief to the end. It gives you the files, the names and signatures to use, the values that are fixed, and the tests that prove the job. Use its names and values as written, since other jobs are built against them.
+
+Then say in a sentence what somebody will be able to do when you've finished. If you can't, or if two parts of the brief disagree, ask your head now. That question takes a minute and can save an afternoon.
+
+Open the files you'll touch and the one most like what you're about to write, so yours fits in beside it.
+
+## Building it
+
+Write the test first and watch it fail. A test you've only ever seen pass might be passing for the wrong reason, and seeing the failure is how you know it's looking at your code.
+
+Then write the least code that makes it pass, and stop at what the brief asked for. If you can see a simpler way to give the same result, or you think something is missing, tell your head and let them decide.
+
+Look up a library call before you use it. What we remember of a library can be from an older version, and a wrong guess costs a build to find.
+
+Stay in the files you were given. Somebody else may be working in the others, and a change there that nobody was told about is how two jobs break each other.
+
+While you're working, run the test for the part you're changing:
+
+```powershell
+tools/dev.ps1 test world
+```
+
+Run everything once before you commit:
+
+```powershell
+tools/dev.ps1 test
+```
+
+A build uses the whole machine, so gather your changes and build once where you can.
+
+## Committing
+
+`how-we-write` says how a commit message reads. Commit the files you changed by name, and end the message with the attribution line your head gave you.
+
+## Before you hand over
+
+Read your own diff from the top, the way a stranger would, and go down the "Reading it back" list in `how-we-write-code`. Take out whatever the job wouldn't miss.
+
+Then take your change out, run the test and see it fail, and put the change back. That's how you find a test that was passing by accident.
+
+## What to tell your head
+
+Tell them the way you'd tell a colleague who asked how it went. Start with whether it's done. Then what you saw when you ran it, anything they'd want to watch out for, and what you didn't check. `how-we-write` has an example of a report written as a form and the same report written as a person would say it. We want the second kind.
+
+The commands, the failing output from before your change and the passing output after it go at the end, as reference.
+
+Be exact about which of the three things in `how-we-work` you have: compiled, passed its tests, or seen running. Your head will rely on whichever one you claim.
+
+## When you're stuck
+
+If you've tried the same thing twice and the second go was no better than the first, stop. Tell your head what you tried and where it fails. They can change something you can't, like the brief or the model you're running on.
+
+Your head checks the work, so you don't need to arrange a review of your own or pass part of the job to anybody else.

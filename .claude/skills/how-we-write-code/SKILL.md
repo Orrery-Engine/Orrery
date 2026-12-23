@@ -1,0 +1,145 @@
+---
+name: how-we-write-code
+description: How Orrery's C++ is written so a person can read and change it. Covers naming, where things go, and when a function or a class has earned its place. Read it before writing or checking any engine code.
+---
+
+# How we write Orrery's code
+
+You're writing for whoever changes this next, and they won't be able to ask you what you meant. Alejandro wants code he could read himself, and he's said what that means to him: organised, plain, and no bigger than the job.
+
+Everything on this page comes with its reason. When your case isn't covered, work from the reason. A function, a class or a file is there when the code needs it, and you can say what it needs it for.
+
+## Before you write
+
+Say what the code does in a sentence or two. "The hub takes a command, checks it, applies it, writes the object's file and tells whoever is waiting." When that sentence won't come, you don't know enough yet. Read more or ask.
+
+Then look for what's already there. The standard library, a library we already use, or a function two folders away may do the job. Open the file most like the one you're about to write and follow how it does things, even where you'd have done it differently. With two ways of doing the same thing in the code, the next person has to guess which one to copy.
+
+Think about what comes from outside. A command, a file and a network request can each be missing, enormous or the wrong type. Check them where they arrive: commands in `Commands::apply`, object files in `readObject`. After that the value is trusted. If you check it again further in, a reader starts wondering how a bad value could have got that far.
+
+Build what the brief asks for. An extra option, or a guard against something that can't happen, still has to be read and tested by somebody.
+
+## Names
+
+Alejandro has been specific here, so this part is closer to a rule than the rest.
+
+He doesn't want snake case anywhere, and capitals with underscores least of all. `MAX_OBJECT_COUNT` looks like shouting to him, and it's the first thing that makes code look machine-written. Types are in PascalCase, like `Record` and `Hub`. Everything else is in camelCase, like `tickRate` and `fileLimit`, and that includes constants.
+
+He'd sooner read a short word, a dot and another short word than one long name. `record.parent`, `hub.notices`, `path.field`, `id.kind()`. When you catch yourself writing `objectParentIdentifier` or `getNoticeListForMaker`, the long name is doing the work of a struct or a namespace that doesn't exist yet. Give the thing a home and the name falls apart into short pieces, such as `notices.take(maker)`. In C++ the dot is for members, and `::` does the same job for namespaces and nested types, as in `platform::now()` and `Field::Kind`. The commands are named the same way: `object.set`, `scene.create`.
+
+One word is usually enough for a name. Use two when one would mislead. Wanting three is the sign described above.
+
+Words are spelled out, even in a one-line lambda. In `[](const Record& record)` you can see what's being handled, where `r` leaves the reader to work it out, and `component` costs nothing over `comp`. Choose the word that says what's in the thing, like `lamp`, `record` or `notice`. `data`, `result` and `temp` only say that something is there.
+
+Once a thing has a name, use that name everywhere: in code, commands, files and docs. The design fixes maker, hub, runner, command, check and capture, and a reader who meets "worker" halfway down a file will think it's something new.
+
+A name that comes from somewhere else keeps its own spelling. `ReadDirectoryChangesW`, `size_t` and doctest's `TEST_CASE` stay as they are, and so does `params`, which is JSON-RPC's own word for what a command carries. Respelling them would hide what they are. We don't write macros of our own.
+
+A name ending in `Manager`, `Handler`, `Helper` or `Util` usually means the thing hasn't been given a job yet. `Notices` says more than `NoticeManager` does.
+
+## Where things go
+
+The engine is split by topic, with a folder for each: `core`, `describe`, `world`, `project`, `command`, `hub` and `sim`. Includes point one way through that list, and `sim` uses `world` and `command`. A file in `world` never includes one from `hub`. If you find you need it to, the code you're writing belongs in a different folder.
+
+A file is about one thing, and you ought to be able to say what in a sentence. Somewhere past 300 lines, check whether a second job has moved in. If it has and you can name it, give it a file. A long file that does one job in order stays whole. Cut into pieces, it becomes several files passing the same five values between them, and that's harder to read than the long one was.
+
+We keep three kinds of code apart. Rules are plain functions and structs that need no files, no network and no clock: checking a value, applying a command, stepping the simulation. A test can run them in a moment, which is why most of the engine is meant to be rules. Edges are the parts that touch the outside, like the project folder, the HTTP server and `windows.cpp`. They're kept thin and they call the rules. Then there's data, which is anything somebody will want to tune. A limit or a tuning number is named once, at the top of the file that uses it, with a line giving its unit and why it has that value.
+
+Parts tell each other things through what they return and through events. The hub returns what changed, and the server never reaches inside a world to find out. When the HUD arrives it will listen to the game, and no game code will mention the HUD. Each can then be changed alone.
+
+## When to write a function
+
+Write one when two places do the same thing and have to change together, or when something needs one to call, like a command, a system or a test. Write one when a long condition would read better with a name, so the line can say `if (stale)`. And write one when a function has grown to do two jobs you can name: move one out, as long as what's left can be followed without opening it.
+
+If none of those is true, leave the lines where they run. Three lines in place are quicker to read than a jump to another file.
+
+This has been split too far:
+
+```cpp
+Result<Id> target(const Command& command) { return Id::parse(command.params["id"].asText()); }
+Error missing(Id id) { return {"notFound", "id", id.text(), "", ""}; }
+
+auto id = target(command);
+if (!world.has(id.value())) return missing(id.value());
+```
+
+Each helper has one caller, and you have to read both before the last two lines mean anything. Written where it's used, it comes to this:
+
+```cpp
+auto id = Id::parse(command.params["id"].asText());
+if (!id.ok()) return id.error();
+if (!world.has(id.value())) return Error{"notFound", "id", id.value().text(), "", ""};
+```
+
+The same question applies to bigger things. A class is for state that has to stay consistent between calls, like the hub's worlds and its sequence number, and anything else can be a struct and some functions. A virtual interface or a template earns its place once the second implementation or the second type exists today. Each fact is stored once, with the rest worked out from it. One `status` is easier to keep right than three flags that every change has to update together.
+
+## An example
+
+Nothing in the engine is built yet, so this is how setting a value is planned to read.
+
+```cpp
+Result<Applied> Commands::set(World& world, const Command& command) const {
+    auto id = Id::parse(command.params["id"].asText());
+    if (!id.ok()) return id.error();
+    if (!world.has(id.value())) return Error{"notFound", "id", id.value().text(), "", ""};
+
+    auto path = Path::parse(command.params["path"].asText());
+    auto component = schema.find(path.component);
+    auto field = component ? component->field(path.field) : nullptr;
+    if (!field) return Error{"unknown", path.text, "", "", ""};
+
+    auto value = check(*field, command.params["value"]);
+    if (!value.ok()) return value.error();
+
+    auto was = world.get(id.value(), path.component, path.field).value();
+    bool stale = command.params.has("expect") && command.params["expect"] != was;
+    if (stale) return Error{"stale", path.text, "", write(command.params["expect"]), write(was)};
+
+    world.set(id.value(), path.component, path.field, value.value());
+
+    Applied applied;
+    applied.result["was"] = was;
+    applied.touched = {{id.value(), path.text}};
+    applied.saved = {id.value()};
+    return applied;
+}
+```
+
+Each block is one step, in the order you'd explain it to somebody: find the object, find the field, check the new value, check nobody changed it first, then make the change and say what happened. A blank line marks where one step stops. Every check that can fail returns straight away with a code the caller can act on, and nothing in the world changes until all of them have passed.
+
+`was` has a name, being read three times. `stale` has one to let the `if` read as a question. `path` is a small struct, which is why the function can say `path.component` and `path.field` and never needs a `componentNameFromPath`.
+
+## Comments
+
+A comment says what the code can't: why this order, why this number, why the obvious way didn't work. One that repeats the line under it gets deleted.
+
+## When something goes wrong
+
+A failure that somebody outside can cause comes back as an `Error` with one of the listed codes, and a caller can act on a code. Throwing is kept for a programmer's mistake, such as registering a component under a reserved name.
+
+Deal with an error where you can do something useful about it, and pass it up unchanged everywhere else. An error that's caught and dropped hides the failure from whoever could have fixed it. Whatever a person ends up reading has to tell them what happened and what they can do next, as "No object has that ID. It may have been deleted." does.
+
+## Tests
+
+Run the thing, even when it looks right as you read it. Try the ordinary case, then whatever you thought might go wrong.
+
+Test what a caller would notice, which is the result, the error code and the file on disk. A test that depends on how the code works inside breaks when somebody tidies it, although nothing changed for anyone using it. Name the test after what happens, like `"a later value stands and the earlier maker is told both values"`, and a failure explains itself.
+
+Once a test passes, take your change out and run it again. It ought to fail. If it still passes, it isn't testing your change. Then put the change back.
+
+When you hand over, say what ran, what passed, what failed and what you didn't run.
+
+## Reading it back
+
+Before you hand over, read your code from the top and ask what would break without each line. Where the answer is nothing, delete it. Alejandro's studio keeps a list of what a read like that usually finds, and ours starts from it.
+
+- a class that only passes calls along
+- an interface or a template with one user
+- an option nobody asked for
+- a check for something that can't happen, which hides it when it does
+- the same fact stored in two places
+- a comment that repeats its line
+- a file doing two jobs
+- a name nobody thought about, like `handleObjectUpdateProcessManager`
+
+Then tell your head which of your choices somebody might question, what else you could have done, and why you went this way.
