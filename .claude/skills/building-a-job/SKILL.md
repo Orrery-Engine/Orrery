@@ -51,9 +51,11 @@ Then take your change out, run the test and see it fail, and put the change back
 
 ## What to tell your head
 
-Tell them the way you'd tell a colleague who asked how it went. Start with whether it's done. Then what you saw when you ran it, anything they'd want to watch out for, and what you didn't check. `how-we-write` has an example of a report written as a form and the same report written as a person would say it. We want the second kind.
+Your head gets a report file and a short message.
 
-The commands, the failing output from before your change and the passing output after it go at the end, as reference.
+The report is where the detail goes. Write it the way you'd tell a colleague who asked how it went: whether it's done, what you saw when you ran it, anything they'd want to watch out for, and what you didn't check. `how-we-write` has an example of a report written as a form and the same report written as a person would say it, and we want the second kind. The commands, the failing output from before your change and the passing output after it go at the end, as reference.
+
+The message is a few short paragraphs, as `team-messages` shows. Say whether it's done, point at the part you doubt, and link the report.
 
 Be exact about which of the three things in `how-we-work` you have: compiled, passed its tests, or seen running. Your head will rely on whichever one you claim.
 

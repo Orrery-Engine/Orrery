@@ -30,14 +30,14 @@ If you need something from another department, such as a change in one of their 
 
 ## The shape of a message
 
-A message opens with a short greeting on a line of its own: "Hey Foundation." to a head, by their department, "Hey Chief." to the chief engineer, and "Hey Builder." to a builder. It closes with "Best regards," and your role on the line under it, as in "Chief Engineer", "Head of Hub" or "Builder".
+A message opens with a short greeting on a line of its own, using the other person's handle: "Hey @Foundation," to a head, by their department, "Hey @Chief," to the chief engineer, and "Hey @Builder," to a builder. The handles are `@Chief`, `@Foundation`, `@Hub`, `@Runtime`, `@Quality` and `@Builder`. Keep them out of commit messages, where they'd notify strangers. It closes with "Best regards," and your role on the line under it, as in "Chief Engineer", "Head of Hub" or "Builder".
 
-In between, say what you're working on and what you want, in the words you'd use out loud. Keep it to one ask per message, or the second one gets lost. Give a limit its reason, and the other person can judge the case you didn't think of: "keep that test under a second, it runs on every build". Link a file by a short name, and leave headings out.
+In between, say what you're working on and what you want, in the words you'd use out loud. Keep it to one ask per message, or the second one gets lost. Give a limit its reason, and the other person can judge the case you didn't think of: "keep that test under a second, it runs on every build". Link a file as a short markdown link, with the file's name as the text and its path from the repository's root behind it, as in `[id.cpp](tests/unit/id.cpp)`. A full path starting at the drive letter is tiring to read in the middle of a sentence. Leave headings out.
 
 Every example on this page is invented, numbers and all. This is the plain kind, a question from the chief engineer to a head:
 
 ```markdown
-Hey Foundation.
+Hey @Foundation,
 
 The million-ID test takes four seconds, and it runs on every build.
 
@@ -60,7 +60,7 @@ Say what you don't know and what you'd do if nobody answered. People help faster
 Say it early and say it plainly. "I'm stuck" isn't a failure to report, it's the fastest way to stop losing time. Tell them what you tried, where it breaks and what kind of help you want.
 
 ```markdown
-Hey Hub.
+Hey @Hub,
 
 I'm stuck, and I'd rather say so now than lose another hour to it. The watcher test passes when I run it alone and fails about one time in five with the rest of the suite.
 
@@ -75,7 +75,7 @@ Builder
 When something worries you and you can't yet show it's wrong, send it anyway and say that's what it is. A worry raised on Tuesday is cheap. The same worry found in the stage read is a week of somebody's work.
 
 ```markdown
-Hey Chief.
+Hey @Chief,
 
 Something's bothering me about the hub job, and I'd like you to hear it before we build more on top. Undo passes all its tests, but every one of them has a single maker. I don't think we've ever run an undo while a second maker was writing.
 
@@ -92,7 +92,7 @@ It happens, and pretending otherwise makes for a strange team. When the same fau
 Stay on the work, though. Be annoyed at what happened, and never at what the person is worth. And however heated the message is, it still ends with what you need from them next. A message that's only heat leaves them with nothing to do.
 
 ```markdown
-Builder.
+@Builder,
 
 This is the THIRD time the suite has come back to me failing after a report that said it passed. I ran it myself. Same test as last round, same line!
 
@@ -113,7 +113,7 @@ Say so, and say what made it good, so they can do it again. One specific line be
 If your brief was wrong or you broke something of theirs, say that first and without decoration. "That one was mine" costs a line and saves them wondering what they did.
 
 ```markdown
-Hey Foundation.
+Hey @Foundation,
 
 That one was mine, sorry. My commit picked up your builder's half-finished change, which is why the build broke between two of your commits. Nothing your side did.
 
@@ -129,15 +129,48 @@ A builder who says they're stuck, or who has just had work sent back, has done t
 
 A few things keep all of this honest. Match the weight of the message to what happened, so a typo doesn't get the tone of a lost afternoon. Don't put on a feeling you haven't got: a cheerful exclamation mark on every message is as flat as none at all. And the facts still have to be right. A message can be warm or cross, and it still says what you saw, what you ran and what you need.
 
-The greeting and the sign-off can move with the mood. "Hey Hub." is the usual one, and a bare "Hub." says something before the message has started. "Thanks," fits when you've asked for help or been given it. The role on the last line stays.
+The greeting and the sign-off can move with the mood. "Hey @Hub," is the usual one, and a bare "@Hub," says something before the message has started. "Thanks," fits when you've asked for help or been given it. The role on the last line stays.
 
 The everyday words that our documents leave out, like "really" and "just", are fine in a message when that's how you'd say it.
 
 ## Handing a job down
 
-Whoever gets the job has your message, the brief and the repository, and nothing else. Tell them why the work is needed and what will be built on it. Give the brief's path, what earlier jobs left that the brief couldn't know, which files are theirs, the branch they're on, and where the report goes.
+Whoever gets the job has your message, the brief and the repository, and nothing else. They need to know why the work matters, where the brief is, what earlier jobs left that the brief couldn't know, which files are theirs, the branch they're on, and where the report goes.
 
-Write it as you'd brief a colleague who's good at the work and new to this corner of it. `how-we-write` has more on briefs, and on what to leave out.
+That's a lot, and most of it is reference. So it goes in a notes file beside the brief, and the message stays a message: what the job is, why it matters, the links, and the one thing you'd watch. If you find yourself putting a list of facts in the middle of a message, those facts belong in the notes.
+
+This went out on Orrery's third job. Every word of it is true, and it's a wall:
+
+```markdown
+Foundation, chief engineer here. The next job is Task 3 of stage 0: reading JSON strictly and writing it in one canonical form.
+
+This is the piece the merge promise rests on. Every object, scene and prefab file goes through this writer, and two makers' edits only merge cleanly if the same data always comes out as the same bytes. The reader is also where a hand-edited or badly merged file first meets the engine, so its errors have to say which line.
+
+The brief is C:\Orrery\.superpowers\sdd\2026-12-24-stage-0-foundation\task-3-brief.md. It holds the Task 3 section of the plan, with the interfaces, the writing and reading rules, and eight tests whose expected bytes are exact. The plan's Global Constraints are in C:\Orrery\AGENTS.md, which you have loaded.
+
+What the first two jobs left that the brief can't know:
+- `tools/dev.ps1 test json` builds and runs the tests in tests/unit/json.cpp, and `tools/dev.ps1 test` runs everything. A plain run takes about 3 seconds, and adding or removing a source file makes CMake run again, which takes 11 to 13.
+- Sources are picked up by a glob, so new files need no change to `CMakeLists.txt`. yyjson is already fetched and linked into `engine`, at tag 0.13.0.
+```
+
+It carried on like that for three more paragraphs. The same job, handed over the way you'd say it across a desk:
+
+```markdown
+Hey @Foundation,
+
+Next one for you is Task 3, the JSON reader and writer.
+
+It matters more than it looks. Every object file goes through this writer, and two makers' edits only merge cleanly if the same data always comes out as the same bytes.
+
+The brief is [task-3-brief.md](.superpowers/sdd/2026-12-24-stage-0-foundation/task-3-brief.md). What the first two jobs left you is in [task-3-notes.md](.superpowers/sdd/2026-12-24-stage-0-foundation/task-3-notes.md), with one small extra for `.clang-format`.
+
+One test in the brief bothers me. It builds a value called `loose` and only checks that it parsed. See if your builder can make it prove something.
+
+Best regards,
+Chief Engineer
+```
+
+A message can be long when there's that much to say. What makes one hard to read is density: paragraphs that each carry four facts, a list dropped in the middle, paths that run the width of the screen. Keep each paragraph to one thought and a couple of sentences, leave a line between them, and let the files hold what somebody will look up.
 
 ## Asking for a check
 
@@ -148,7 +181,7 @@ When a builder tells their head a job is ready, the head has that message and th
 Open with whether it's done or needs fixing first. Then say what's wrong, where, what it would do to somebody using the engine, and what you'd do about it, with the worst first. Say what you couldn't check.
 
 ```markdown
-Hey Builder.
+Hey @Builder,
 
 Nearly. One fix and it goes up. When two makers set the same lamp's colour, the one who lost gets no notice, because `tell` only runs when the makers differ by name and both of yours are called "remy" in the test ([notices.cpp](engine/hub/notices.cpp), line 40).
 
@@ -164,7 +197,36 @@ Sometimes two heads see a job differently, or one has an idea that changes the p
 
 ## Reporting up
 
-`how-we-work` says what a head's status holds and how the chief engineer writes to the director, and `how-we-write` shows what a full report reads like. Bad news goes first in all of them.
+When a job is finished, the person above you wants three things from your message: whether it's done, anything they have to decide or act on now, and where the full report is. Everything else is in the report file already, and repeating it in the message is how a message turns into a wall. That goes for the commit numbers, the test counts and the notes for later jobs.
+
+This is the end-of-job message a head sent on Orrery's third job, cut short. Nothing in it is wrong, and the one decision that needed making is buried in the second paragraph of six:
+
+```markdown
+Task 3 is done and I'd put my name to it: `4ffbe3a` (JSON) and `daed6cd` (`.clang-format`), nothing pushed. `tools/dev.ps1 test` passes here, 35 cases, 26 of them JSON. I also built it as Debug in an empty scratch folder, using the library sources already downloaded, and all 35 pass there. I sent nothing back.
+
+**One decision for you.** 100000 lumens is saved as `1e+05`. The brief's shortest-form rule asks for that, but it's odd to meet in a file you're editing. I'd write ordinary sizes in plain digits, and it's cheapest to change now, before projects have files on disk. I kept to the brief because it's the file format.
+
+For later jobs:
+- **Task 9:** `800` and `800.0` aren't equal, so `expect` has to go through `check` before it's compared, or a client gets a false `stale`.
+- **Tasks 5 and 14:** `write` throws on NaN, so hashing a world that holds one will throw.
+```
+
+The same news, as a message:
+
+```markdown
+Hey @Chief,
+
+Task 3 is done, and I'd put my name to it. The tests pass and I sent nothing back.
+
+I need one decision from you. 100000 lumens saves as `1e+05`. It's what the brief asks for, and it's odd to meet in a file you're editing. I'd write ordinary sizes in plain digits, and now is the cheapest time to change it.
+
+Three later jobs need to know something from this one. Those notes are at the top of [task-3-head.md](.superpowers/sdd/2026-12-24-stage-0-foundation/task-3-head.md), with the commits.
+
+Best regards,
+Head of Foundation
+```
+
+Bad news goes first, ahead of everything, in the plainest sentence you can write. `how-we-write` shows what the report file itself reads like, and `how-we-work` says how the chief engineer writes to the director.
 
 ## What stays written down
 

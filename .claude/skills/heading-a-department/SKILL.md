@@ -53,7 +53,7 @@ Let small things go when the code is clear. If you'd have chosen a different wor
 
 ## Reporting up
 
-Your report goes in the file the chief engineer named, written as `how-we-write` describes: whether the job is done, what you saw when you ran it, what you sent back and why, and what you decided to leave. Then send the chief engineer the short status that `how-we-work` describes.
+Your report goes in the file the chief engineer named, written as `how-we-write` describes: whether the job is done, what you saw when you ran it, what you sent back and why, and what you decided to leave. Then send the chief engineer a short message, as `team-messages` shows: whether it's done, anything that needs a decision now, and a link to the report. The commits, the test counts and the notes for later jobs stay in the report.
 
 ## When it isn't yours to decide
 

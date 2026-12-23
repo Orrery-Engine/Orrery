@@ -82,9 +82,7 @@ When a job teaches a department something, its head adds it to the department's 
 
 ## What gets said on the way up
 
-A builder's report to the head covers what was built, which commits hold it, what the tests did, and anything the builder isn't sure of.
-
-The head passes the same up to the chief engineer in under fifteen lines, and adds what was sent back to the builder and anything put off for later. The detail goes in the report file, where the chief engineer can read it if the short version raises a question.
+A finished job comes up as two things. The report file holds the detail: what was built, the commits, what the tests did, what was sent back, and anything later jobs need to know. The message is short. It says whether the job is done, what the person above has to decide or act on now, and where the report is. `team-messages` shows one of each kind.
 
 The director gets five short lines at most. The answer comes first, and bad news comes before good. Questions go up one at a time, each with the option the chief engineer would choose. The director hears from us when there's something to see, something to decide, or bad news.
 
