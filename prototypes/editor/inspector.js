@@ -102,7 +102,7 @@ function grow(before) {
 
 // Who last set each value. The one that changed most recently also gets a line saying what it was before.
 function credits(object) {
-    const fresh = changes.findLast((change) => change.on === object.name && "was" in change);
+    const fresh = changes.findLast((change) => change.on === object.name && "was" in change && !change.path.startsWith("editor."));
     for (const row of panel.querySelectorAll(".value")) {
         const set = latest(object, row.dataset.path);
         row.querySelector(".who").innerHTML = set ? dot(set.maker, `${set.maker} set this at ${clock(set.time)}`) : "";
@@ -256,7 +256,7 @@ function offer() {
 
 function add(component) {
     for (const [name, field] of Object.entries(components[component])) chosen.values[`${component}.${name}`] = field.start;
-    changes.push({ time: present(), maker: "You", command: "object.add", on: chosen.name, path: component });
+    past.note({ time: present(), maker: "You", command: "object.add", on: chosen.name, path: component });
     adder.hidePopover();
     inspector(chosen, true);
     refresh(chosen);
@@ -353,5 +353,5 @@ panel.addEventListener("keydown", (event) => {
     const step = steps[field.unit] ?? 0.01;
     const moves = { ArrowLeft: was - step, ArrowDown: was - step, ArrowRight: was + step, ArrowUp: was + step, Home: field.least, End: field.most };
     put(path, undefined, inside(field, moves[event.key]));
-    record("You", chosen, path, was);
+    record("You", chosen, path, was, true);
 });

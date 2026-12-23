@@ -59,19 +59,21 @@ const edges = [...document.querySelectorAll("[data-lit]")].map((surface) => ({ s
 // Works out what reaches each place along every edge. It only changes when the frame changes shape.
 function survey() {
     const picture = document.querySelector(".picture").getBoundingClientRect();
-    const seen = view.getBoundingClientRect();
+    // Only the game's own side of the view gives light. The clay room has none to spare.
+    const seen = gameSight.pane.getBoundingClientRect();
+    const frame = view.getBoundingClientRect();
     const scale = 1600 / picture.width;
     const pane = { left: (seen.left - picture.left) * scale, right: (seen.right - picture.left) * scale, top: (seen.top - picture.top) * scale, bottom: (seen.bottom - picture.top) * scale };
 
     const spill = document.querySelector(".spill").style;
-    for (const side of ["left", "top", "width", "height"]) spill[side] = `${seen[side]}px`;
+    for (const side of ["left", "top", "width", "height"]) spill[side] = `${frame[side]}px`;
 
     for (const edge of edges) {
         const box = edge.surface.getBoundingClientRect();
         const beside = edge.surface.dataset.lit;
         edge.places = Array.from({ length: places }, (_, place) => {
             const share = place / (places - 1);
-            const x = edge.down ? pane[beside] : (box.left + box.width * share - picture.left) * scale;
+            const x = edge.down ? (frame[beside] - picture.left) * scale : (box.left + box.width * share - picture.left) * scale;
             const y = edge.down ? (box.top + box.height * share - picture.top) * scale : pane.bottom;
             const sums = given.map(() => 0);
             for (let index = 0; index < given[0].squares.length; index++) {

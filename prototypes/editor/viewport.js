@@ -1,114 +1,186 @@
 // Draws on the game's picture and lets a click on it select: a quiet outline round what each maker is working on, the selected
-// object's outline with its arrows, and the names that go with them. Everything is placed in the picture's own 1600 by 900.
+// object's outline with its handles, and the names that go with them. Everything is placed in the picture's own 1600 by 900.
 
 const view = document.getElementById("view");
 
-const homes = new Map(objects.map((object) => [object, object.values["transform.position"]]));
-// The makers whose change has just landed. Their outlines are bright until they settle.
-const lit = new Set();
+// The makers whose change has just landed, with when it did. Their outlines are bright until they settle.
+const lit = new Map();
 // How many of the picture's pixels one pixel of the screen covers, so lines keep their weight whatever size the view is.
 let unit = 1;
+// How far the picture's left edge is from the view's, and how wide the view is, in screen pixels.
+const shows = { left: 0, wide: 1600 };
 
-// Where a point of the picture belongs once its object has moved from where it stood when the picture was taken. The point is
-// taken out into the room, moved as the object was, and seen by the camera again.
-function carried(object) {
-    const home = homes.get(object);
-    const here = object.values["transform.position"];
-    if (same(home, here)) return (point) => point;
-    const forward = Math.max(0.3, camera.see(home)[2]);
-    return (point) => camera.project(camera.unproject(point, forward).map((part, axis) => part + here[axis] - home[axis]));
+// Where the camera's line through a point of the picture meets the floor.
+function floored(point) {
+    const way = minus(camera.unproject(point, 1), camera.place);
+    return plus(camera.place, way, -camera.place[1] / way[1]);
 }
 
-// An object's outline as lists of points. A light has no shape in the picture, so it gets a ring where it stands.
+// A point of the picture as a place in the room, on the object it belongs to. What lies on the floor is laid on it, and the rest
+// stands as far from the camera as the object does.
+function lifted(object) {
+    if (object.flat) return floored;
+    const forward = object.name === "Lamp" ? camera.see(hearth)[2] : Math.max(0.3, camera.see(homes.get(object)["transform.position"])[2]);
+    return (point) => camera.unproject(point, forward);
+}
+
+// Whether the game view has somewhere to put an object's marks.
+const pictured = (object) => object.outline || object.light || object.made;
+const centred = (points) => [0, 1].map((part) => (Math.min(...points.map((point) => point[part])) + Math.max(...points.map((point) => point[part]))) / 2);
+const pairs = (shape) => shape.flatMap((x, index) => (index % 2 ? [] : [[x, shape[index + 1]]]));
+
+// How the game's view turns places into points and back, for the handles.
+const footings = new Map();
+const gameSight = {
+    pane: view.querySelector(".pane.game"),
+    svg: document.getElementById("marks"),
+    names: document.getElementById("tags"),
+    unit: () => unit,
+    eye: () => camera.place,
+    project: camera.project,
+    sees: (place) => camera.see(place)[2] > 0.1,
+    pixel: (place) => (Math.max(0.1, camera.see(place)[2]) / camera.lens) * unit,
+
+    // Where an object's own point was when the picture was taken. One that has been made since starts where what holds it was, or
+    // on the clear floor beside the table.
+    footing(object) {
+        if (footings.has(object)) return footings.get(object);
+        const holder = above(object);
+        let place = homes.get(object)["transform.position"];
+        if (object.light) place = lifted(object)(object.light);
+        else if (object.outline) place = lifted(object)(centred(object.outline.flatMap(pairs)));
+        else if (object.made) place = holder && pictured(holder) ? gameSight.footing(holder) : floored([470, 815]);
+        footings.set(object, place);
+        return place;
+    },
+    where: (object) => stood(stance(object, gameSight.footing), gameSight.footing(object)),
+
+    ray(event) {
+        const box = document.querySelector(".picture").getBoundingClientRect();
+        const point = [((event.clientX - box.left) / box.width) * 1600, ((event.clientY - box.top) / box.height) * 900];
+        return { from: camera.place, way: normal(minus(camera.unproject(point, 1), camera.place)) };
+    },
+};
+
+// An object's outline as lists of points, carried to where it is now. An object that hasn't moved keeps its points as they were traced.
 function shapes(object) {
-    const carry = carried(object);
-    return (object.outline ?? []).map((shape) => shape.flatMap((x, index) => (index % 2 ? [] : [carry([x, shape[index + 1]])])));
+    const now = stance(object, gameSight.footing);
+    const lift = lifted(object);
+    const carry = now === unmoved ? (point) => point : (point) => camera.project(stood(now, lift(point)));
+    return (object.outline ?? []).map((shape) => pairs(shape).map(carry));
 }
 
+// A light has no shape in the picture and a made object has none yet, so each gets a ring where it stands.
 function outline(object, look, more = "") {
-    if (object.light) {
-        const [x, y] = carried(object)(object.light);
-        return `<circle class="${look}" ${more} cx="${x}" cy="${y}" r="${24 * unit}"/>`;
-    }
-    return shapes(object).map((shape) => `<polygon class="${look}" ${more} points="${shape.map((point) => point.map((part) => part.toFixed(1)).join(",")).join(" ")}"/>`).join("");
+    if (object.outline) return shapes(object).map((shape) => `<polygon class="${look}" ${more} points="${lined(shape)}"/>`).join("");
+    const [x, y] = camera.project(gameSight.where(object));
+    return `<circle class="${look}" ${more} cx="${x}" cy="${y}" r="${(object.light ? 24 : 12) * unit}"/>`;
 }
 
-// The middle of an object in the picture and the top left corner of the box round it, or nothing if it isn't in the picture.
-function seat(object) {
-    if (object.light) {
-        const [x, y] = carried(object)(object.light);
-        return { middle: [x, y], corner: [x - 24 * unit, y - 24 * unit] };
-    }
+// The top left corner of the box round an object in the picture.
+function corner(object) {
     const points = shapes(object).flat();
-    if (!points.length) return;
-    const across = points.map((point) => point[0]);
-    const down = points.map((point) => point[1]);
-    return { middle: [(Math.min(...across) + Math.max(...across)) / 2, (Math.min(...down) + Math.max(...down)) / 2], corner: [Math.min(...across), Math.min(...down)] };
+    if (points.length) return [0, 1].map((part) => Math.min(...points.map((point) => point[part])));
+    return camera.project(gameSight.where(object)).map((part) => part - 24 * unit);
 }
 
-function arrows([x, y]) {
-    // The x arrow points away from where the room's crosswise lines meet, and the z arrow toward where its long lines do.
-    const toward = ([left, top], way) => [(left - x) * way, (top - y) * way].map((part) => part / Math.hypot(left - x, top - y));
-    const axes = { x: [...toward(camera.vanishing.x, -1), 88], y: [0, -1, 88], z: [...toward(camera.vanishing.z, 1), 66] };
+// Whoever else is at work on something, and whether their change has only now landed.
+const others = () => makers
+    .filter((maker) => maker.name !== "You" && maker.on !== chosen?.name)
+    .map((maker) => ({ maker, object: objects.find((object) => object.name === maker.on), look: `${tone(maker.name)} ${lit.has(maker.name) ? "lit" : ""}` }))
+    .filter((work) => work.object && !hidden(work.object));
 
-    return Object.entries(axes).map(([axis, [across, down, long]]) => {
-        const along = (far, aside = 0) => [x + (across * far - down * aside) * unit, y + (down * far + across * aside) * unit];
-        const shaft = `x1="${along(10)[0]}" y1="${along(10)[1]}" x2="${along(long - 12)[0]}" y2="${along(long - 12)[1]}"`;
-        const head = [along(long), along(long - 14, 5), along(long - 14, -5)].join(" ");
-        return `<g class="axis ${axis}"><line class="under" ${shaft}/><polygon class="under" points="${head}"/><line ${shaft}/><polygon points="${head}"/></g>`;
-    }).join("");
+const nameTag = (work, place) => `<span class="tag ${work.look}" style="${place}">${dot(work.maker.name)}${work.maker.name}</span>`;
+
+// The selected object's name beside it, with a light's strength, or the value a handle is changing. It goes on the left or
+// underneath when the view ends too soon on the right. `x` is where the object is across the view, in screen pixels.
+function nameLabel(object, draw, x, wide, place) {
+    const here = makers.filter((maker) => maker.on === object.name && maker.name !== "You");
+    const lumens = object.values["light.lumens"] === undefined ? "" : `<span>${figure(object.values["light.lumens"])} lm</span>`;
+    // About how wide the label is: a little for each letter, and what's round them.
+    const long = 40 + 7.5 * object.name.length + (lumens || grip ? 54 : 0) + 14 * here.length;
+    let off = [104, 0];
+    if (x + 104 + long > wide) off = x - 36 - long > 0 ? [-36 - long, 0] : [limit(x - long / 2, 8, Math.max(8, wide - long - 8)) - x, 44];
+    return `<div class="glass label ${draw ? "draw" : ""}" style="${place(...off)}">${icon(locked(object) ? "lock" : glyph(object))}${object.name}${grip ? reading(object) : lumens}${here.map((maker) => dot(maker.name, `${maker.name} is working on this`)).join("")}</div>`;
 }
 
-// `draw` makes the selected object's outline draw itself, for the moment it is selected.
-function marks(draw) {
+// `draw` makes the selected object's outline draw itself, for the moment it is selected. `fresh` does the same for a new tool's handles.
+function marks(draw, fresh) {
     const at = ([x, y]) => `left: ${x / 16}%; top: ${y / 9}%`;
-    const pictured = objects.filter((object) => object.outline || object.light);
-    const hits = pictured.map((object) => `<g class="hit" data-id="${object.id}">${outline(object, "grab")}${outline(object, "glow")}</g>`);
+    const hits = objects.filter((object) => pictured(object) && !hidden(object) && !locked(object)).map((object) => `<g class="hit" data-id="${object.id}">${outline(object, "grab")}${outline(object, "glow")}</g>`);
+    const works = others().filter((work) => pictured(work.object));
+    const theirs = works.map((work) => `<g class="theirs ${work.look}">${outline(work.object, "under")}${outline(work.object, "line")}</g>`);
 
-    // What each other maker is working on, where that is in the picture and isn't the selected object.
-    const others = makers
-        .filter((maker) => maker.name !== "You" && maker.on !== chosen?.name)
-        .map((maker) => ({ maker, object: pictured.find((object) => object.name === maker.on) }))
-        .filter((work) => work.object);
-    const theirs = others.map((work) => `<g class="theirs ${tone(work.maker.name)} ${lit.has(work.maker.name) ? "lit" : ""}">${outline(work.object, "under")}${outline(work.object, "line")}</g>`);
-    const tags = others.map((work) => `<span class="tag ${tone(work.maker.name)} ${lit.has(work.maker.name) ? "lit" : ""}" style="${at(seat(work.object).corner)}">${dot(work.maker.name)}${work.maker.name}</span>`);
-
-    const place = chosen && seat(chosen);
     let mine = "";
     let label = "";
-    if (place) {
-        const [x, y] = place.middle;
-        const here = makers.filter((maker) => maker.on === chosen.name && maker.name !== "You");
-        const lumens = chosen.light ? `<span>${figure(chosen.values["light.lumens"])} lm</span>` : "";
-        mine = `<g class="mine ${draw ? "draw" : ""}">${outline(chosen, "under", 'pathLength="1"')}${outline(chosen, "line", 'pathLength="1"')}${arrows(place.middle)}<circle class="origin" cx="${x}" cy="${y}" r="${4.5 * unit}"/></g>`;
-        label = `<div class="glass label ${draw ? "draw" : ""}" style="${at([x + 100 * unit, y])}">${icon(glyph(chosen))}${chosen.name}${lumens}${here.map((maker) => dot(maker.name, `${maker.name} is working on this`)).join("")}</div>`;
+    if (chosen && pictured(chosen) && !hidden(chosen) && gameSight.sees(gameSight.where(chosen))) {
+        const [x, y] = camera.project(gameSight.where(chosen));
+        mine = `<g class="mine ${draw ? "draw" : ""}">${outline(chosen, "under", 'pathLength="1"')}${outline(chosen, "line", 'pathLength="1"')}${handles(gameSight, chosen, fresh)}</g>`;
+        label = nameLabel(chosen, draw, x / unit + shows.left, shows.wide, (across, down) => at([x + across * unit, y + down * unit]));
     }
 
-    document.getElementById("marks").innerHTML = hits.join("") + theirs.join("") + mine;
-    document.getElementById("tags").innerHTML = tags.join("") + label;
+    gameSight.svg.innerHTML = hits.join("") + theirs.join("") + mine;
+    gameSight.names.innerHTML = works.map((work) => nameTag(work, at(corner(work.object)))).join("") + label;
+    sceneMarks(draw, fresh);
+
+    through.setAttribute("aria-pressed", chosen === eyes);
+    through.querySelector("span").textContent = `${figure(eyes.values["camera.view"])}°`;
 }
 
 // A maker's outline brightens when their change lands, then settles back.
+const settling = 1800;
 function flash(maker) {
-    lit.add(maker);
+    lit.set(maker, performance.now());
     setTimeout(() => {
         lit.delete(maker);
         marks();
-    }, 1800);
+    }, settling);
 }
 
 view.addEventListener("click", (event) => {
     const hit = event.target.closest(".hit");
-    if (hit) select(objects.find((object) => object.id === hit.dataset.id));
+    if (hit) select(picked(hit));
     else if (event.target.closest(".picture")) select(null);
 });
 
-const sized = new ResizeObserver(([entry]) => {
-    unit = 1600 / entry.contentRect.width;
-    document.querySelector(".picture").style.setProperty("--unit", unit);
+view.addEventListener("pointerdown", (press) => {
+    // Whatever is still being typed is finished first.
+    if (document.activeElement.matches("input")) document.activeElement.blur();
+    const handle = press.button === 0 && press.target.closest(".handle");
+    if (handle) grab(press, handle.closest(".pane") === gameSight.pane ? gameSight : sceneSight, handle);
+});
+
+// Watches the picture and the view it's in, which can each change without the other.
+const sized = new ResizeObserver(() => {
+    const picture = document.querySelector(".picture");
+    unit = 1600 / picture.clientWidth;
+    Object.assign(shows, { left: picture.offsetLeft, wide: gameSight.pane.clientWidth });
+    picture.style.setProperty("--unit", unit);
     marks();
 });
 
-// The game view says whose eyes it is looking through.
+// The game view says whose eyes it is looking through, and leads to them.
 const eyes = objects.find((object) => object.kind === "camera");
-document.getElementById("through").innerHTML = `${icon("video")}${eyes.name}<span>${eyes.values["camera.view"]}°</span>`;
+const through = document.getElementById("through");
+through.innerHTML = `${icon("video")}${eyes.name}<span></span>`;
+through.addEventListener("click", () => select(eyes));
+
+// Brings the selected object forward in whichever view is showing. The game's own camera isn't the editor's to move, so there the
+// picture leans in toward the object and goes back.
+const lean = { closer: 1.35, there: 620, stay: 900, back: 760 };
+function focus() {
+    if (views.chosen !== "game") return bringForward(chosen);
+    if (!chosen) return tell("Nothing is selected.");
+    if (!pictured(chosen)) return tell(`${chosen.name} isn't in the game view.`);
+
+    const picture = document.querySelector(".picture");
+    for (const movement of picture.getAnimations()) movement.cancel();
+    const [x, y] = camera.project(gameSight.where(chosen));
+    const near = { transform: `scale(${lean.closer})`, transformOrigin: `${x / 16}% ${y / 9}%` };
+    const far = { ...near, transform: "scale(1)" };
+    const whole = lean.there + lean.stay + lean.back;
+    const ease = "cubic-bezier(0.45, 0, 0.2, 1)";
+    const slow = [{ ...far, easing: ease }, { ...near, offset: lean.there / whole }, { ...near, offset: (lean.there + lean.stay) / whole, easing: ease }, far];
+    // With movement off it cuts there and back.
+    picture.animate(calm.matches ? [near, near] : slow, whole);
+}

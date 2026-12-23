@@ -242,11 +242,10 @@ const opening = 2200;
 
 const lampObject = objects.find((object) => object.name === "Lamp");
 const moonObject = objects.find((object) => object.name === "Moon");
-const pictured = new Map([lampObject, moonObject].map((object) => [object, { ...object.values }]));
 
 // A light's strength and colour beside what they were in the picture, in linear light.
 function gain(object) {
-    const home = pictured.get(object);
+    const home = homes.get(object);
     return object.values["light.colour"].map((part, index) => (object.values["light.lumens"] / home["light.lumens"]) * (part / home["light.colour"][index]) ** 2.2);
 }
 
@@ -278,7 +277,7 @@ function burning() {
     if (draws.includes(undefined)) return without();
     for (const canvas of canvases) canvas.addEventListener("webglcontextlost", without);
 
-    const wish = () => ({ lamp: lampObject.values["transform.position"].map((part, index) => hearth[index] + part - pictured.get(lampObject)["transform.position"][index]), glow: gain(lampObject), moon: gain(moonObject) });
+    const wish = () => ({ lamp: lampObject.values["transform.position"].map((part, index) => hearth[index] + part - homes.get(lampObject)["transform.position"][index]), glow: gain(lampObject), moon: gain(moonObject) });
     const shown = wish();
     const nobody = flames.map(() => 0);
     let last;
@@ -299,7 +298,8 @@ function burning() {
         const life = (index, from) => (calm.matches ? 1 : kindled(since - from) * breath(index, since / 1000));
         const flare = life(flames.length, catchesLast);
         const light = { ...shown, glow: shown.glow.map((part) => part * flare), burn: caught.map((from, index) => life(index, from)) };
-        for (const draw of draws) draw(light);
+        // Nobody sees it while the scene view has the whole room to itself.
+        if (springs.game.at) for (const draw of draws) draw(light);
         // The panels keep the light they have while they slide, as painting it again would cost the slide its smoothness.
         if (!moving || !settled) graze({ lamp: light.glow, moon: light.moon, candles: light.burn.reduce((sum, part) => sum + part, 0) / flames.length });
     });

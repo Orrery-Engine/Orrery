@@ -25,6 +25,17 @@ document.getElementById("roster").addEventListener("click", (event) => {
     if (hand) select(picked(hand));
 });
 
+// Brings the makers forward from the pill at the top: opens their side if it's away, then lights the panel for a moment.
+let calling;
+document.getElementById("presence").addEventListener("click", () => {
+    const side = document.querySelector(".makers");
+    if (!wanted.right) turn("right");
+    document.getElementById("feed").scrollTop = 0;
+    side.classList.add("called");
+    clearTimeout(calling);
+    calling = setTimeout(() => side.classList.remove("called"), 1400);
+});
+
 function entry(change, index) {
     const who = `<b>${change.maker}</b>`;
     const on = `<b>${change.on}</b>`;
@@ -32,7 +43,12 @@ function entry(change, index) {
         "object.set": `${who} set ${on} <code>${change.path}</code>`,
         "object.add": `${who} added <code>${change.path}</code> to ${on}`,
         "object.create": `${who} created ${on}`,
+        "undo": `${who} undid <b>${change.of && called(change.of)}</b>`,
+        "redo": `${who} redid <b>${change.of && called(change.of)}</b>`,
     };
+    // Hiding and locking are said in a word, so there's no value to show.
+    const kept = { "editor.hidden": ["showed", "hid"], "editor.locked": ["unlocked", "locked"] }[change.path];
+    if (kept) sentences["object.set"] = `${who} ${kept[Number(change.now)]} ${on}`;
 
     // When one maker's value replaces another's within a minute, the hub tells the maker who lost.
     const before = changes.findLast((other) => other.on === change.on && other.path === change.path && other.time < change.time);
@@ -40,7 +56,7 @@ function entry(change, index) {
 
     return `<li>
         ${dot(change.maker)}<span class="what">${sentences[change.command]}</span><time>${index ? clock(change.time).slice(0, 5) : clock(change.time)}</time>
-        ${"was" in change ? `<span class="change"><span class="was">${shown(change.path, change.was)}</span>${icon("arrow-right", 12)}<span class="now">${shown(change.path, change.now)}</span></span>` : ""}
+        ${"was" in change && !kept ? `<span class="change"><span class="was">${shown(change.path, change.was)}</span>${icon("arrow-right", 12)}<span class="now">${shown(change.path, change.now)}</span></span>` : ""}
         ${replaced ? `<span class="aside">Replaced ${before.maker === "You" ? "your" : before.maker + "'s"} ${shown(change.path, before.now)}, and ${before.maker === "You" ? "you were" : before.maker + " was"} told.</span>` : ""}
     </li>`;
 }
@@ -68,7 +84,7 @@ const busy = () => held || document.querySelector(":popover-open") || (panel.con
 const crossing = 1300;
 let arriving;
 
-function travel(object, path, from, to) {
+function travel(object, path, from, to, lasting) {
     const list = Array.isArray(to);
     const start = performance.now();
     // Whole numbers are counted in whole numbers.
@@ -76,6 +92,7 @@ function travel(object, path, from, to) {
     const between = (one, other, share) => Math.round((one + (other - one) * share) * finest) / finest;
     const set = (share) => {
         object.values[path] = share === 1 ? to : list ? to.map((part, axis) => between(from[axis], part, share)) : between(from, to, share);
+        if (object.kind === "light") relight(object);
         if (object === chosen) {
             sync(object, path);
             panel.querySelector(`[data-path="${path}"]`)?.classList.toggle("travelling", share < 1);
@@ -83,7 +100,7 @@ function travel(object, path, from, to) {
         marks();
     };
     const count = (now) => {
-        const part = Math.min(1, Math.max(0, (now - start) / crossing));
+        const part = Math.min(1, Math.max(0, (now - start) / lasting));
         set(part * part * (3 - 2 * part));
         if (part < 1) arriving.next = requestAnimationFrame(count);
         else arriving = null;
@@ -100,6 +117,13 @@ function travel(object, path, from, to) {
     };
 }
 
+// Takes a value that has just been set through what lies between, when there is anything between and the page moves at all.
+function passage(object, path, from, to, lasting = crossing) {
+    if ([to].flat().every((part) => typeof part === "number") && !calm.matches) return travel(object, path, from, to, lasting);
+    if (object === chosen) sync(object, path);
+    marks();
+}
+
 for (const kind of ["pointerdown", "keydown"]) panel.addEventListener(kind, () => arriving?.finish(), true);
 
 // One of the changes scene.js holds in `coming` arrives every few seconds. It waits while a person is in the middle of one of their own.
@@ -114,6 +138,6 @@ function land() {
     object.values[next.path] = next.now;
     flash(next.maker);
     record(next.maker, object, next.path, was);
-    if (typeof next.now !== "string" && typeof next.now !== "boolean" && !calm.matches) travel(object, next.path, was, next.now);
+    passage(object, next.path, was, next.now);
     setTimeout(land, 7000);
 }

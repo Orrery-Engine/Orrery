@@ -40,6 +40,10 @@
     --axisX: #f2605a;
     --axisY: #7ccb52;
     --axisZ: #5285f5;
+    /* The same under the pointer or in the hand. */
+    --axisXLit: #ff8f89;
+    --axisYLit: #a4ec7c;
+    --axisZLit: #86abff;
 
     /* Windows offers this family at two useful weights, 400 and 600, so those two carry the hierarchy with the three greys. */
     /* Three sizes. Everything is `--text` except what is said more quietly, and the two or three things a panel opens with. */

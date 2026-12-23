@@ -34,7 +34,7 @@
     </button>
 
     <div class="right">
-        <button class="pill presence" id="presence"></button>
+        <button class="pill presence" id="presence" title="Show what the makers are doing"></button>
         <div class="pill toggles" role="group" aria-label="Panels">
             <button data-side="left" aria-pressed="true" title="Scene"><i data-icon="panel-left"></i></button>
             <button data-side="bottom" aria-pressed="true" title="Shelf"><i data-icon="panel-bottom"></i></button>
@@ -56,48 +56,60 @@
         <i class="surface" data-lit="left"></i>
         <header>
             <h2>Scene</h2><span class="count" id="count"></span>
-            <button class="tool" title="Find an object"><i data-icon="search"></i></button>
-            <button class="tool" title="Make an object"><i data-icon="plus"></i></button>
+            <label class="field search" inert><i data-icon="search"></i><input id="seeker" placeholder="Find an object" aria-label="Find an object" spellcheck="false"></label>
+            <button class="tool" id="seek" aria-expanded="false" title="Find an object" aria-label="Find an object"><i data-icon="search"></i></button>
+            <button class="tool" id="make" title="Make an object" aria-label="Make an object"><i data-icon="plus"></i></button>
         </header>
         <ul class="tree" id="tree" role="tree"></ul>
     </section>
 
     <div class="spill" aria-hidden="true"><i data-lit="left"></i><i data-lit="bottom"></i><i data-lit="right"></i></div>
-    <section class="view" id="view" aria-label="Game view">
-        <div class="picture">
-            <div class="photo">
-                <img src="front-room.png" width="1600" height="900" alt="A candle-lit front room: a boarded window on the left, a table under a sheet, a door at the far end.">
-                <canvas class="light" width="1600" height="900" aria-hidden="true"></canvas>
-                <canvas class="light" width="1600" height="900" aria-hidden="true"></canvas>
+    <section class="view" id="view" aria-label="View">
+        <div class="pane game">
+            <div class="picture">
+                <div class="photo">
+                    <img src="front-room.png" width="1600" height="900" alt="A candle-lit front room: a boarded window on the left, a table under a sheet, a door at the far end.">
+                    <canvas class="light" width="1600" height="900" aria-hidden="true"></canvas>
+                    <canvas class="light" width="1600" height="900" aria-hidden="true"></canvas>
+                    <svg class="ruled" id="ruled" viewBox="0 0 1600 900" aria-hidden="true"></svg>
+                </div>
+                <svg class="marks" id="marks" viewBox="0 0 1600 900" aria-hidden="true"></svg>
+                <div class="tags" id="tags"></div>
             </div>
-            <svg class="marks" id="marks" viewBox="0 0 1600 900" aria-hidden="true"></svg>
-            <div class="tags" id="tags"></div>
+            <button class="glass through" id="through" title="The game view looks through this camera. Select it"></button>
         </div>
 
-        <div class="glass segments views" role="radiogroup" aria-label="View">
+        <div class="pane free" id="free" tabindex="0" role="group" aria-label="Scene view: the same room as plain clay. The arrow keys turn it, and plus and minus come closer and go back">
+            <canvas id="room" aria-hidden="true"></canvas>
+            <svg class="marks" aria-hidden="true"></svg>
+            <div class="tags"></div>
+        </div>
+
+        <div class="glass segments views" id="views" role="radiogroup" aria-label="View">
             <i class="thumb"></i>
-            <button role="radio" aria-checked="true">Game</button>
-            <button role="radio" aria-checked="false">Scene</button>
-            <button role="radio" aria-checked="false">Side by side</button>
+            <button role="radio" data-view="game" aria-checked="true">Game</button>
+            <button role="radio" data-view="scene" aria-checked="false">Scene</button>
+            <button role="radio" data-view="both" aria-checked="false">Side by side</button>
         </div>
 
         <div class="glass options" role="group" aria-label="View options">
-            <button title="Grid"><i data-icon="grid-3x3"></i></button>
-            <button title="Focus on the selection (F)"><i data-icon="focus"></i></button>
-            <button id="alone" aria-pressed="false" title="Show only the view (Tab)"><i data-icon="expand"></i></button>
+            <button id="grid" aria-pressed="false" title="Grid" aria-label="Grid"><i data-icon="grid-3x3"></i></button>
+            <button id="focus" title="Focus on the selection (F)" aria-label="Focus on the selection"><i data-icon="focus"></i></button>
+            <button id="alone" aria-pressed="false" title="Show only the view (Tab)" aria-label="Show only the view"><i data-icon="expand"></i></button>
         </div>
 
-        <button class="glass through" id="through" title="The game view looks through this camera"></button>
-
-        <div class="glass dock" role="toolbar" aria-label="Tools">
-            <button role="radio" aria-checked="false" title="Select (Q)"><i data-icon="mouse-pointer-2" data-size="18"></i></button>
-            <button role="radio" aria-checked="true" title="Move (W)"><i data-icon="move-3d" data-size="18"></i></button>
-            <button role="radio" aria-checked="false" title="Rotate (E)"><i data-icon="rotate-3d" data-size="18"></i></button>
-            <button role="radio" aria-checked="false" title="Scale (R)"><i data-icon="scale-3d" data-size="18"></i></button>
+        <div class="glass dock" id="dock" role="toolbar" aria-label="Tools">
+            <i class="thumb"></i>
+            <button role="radio" data-tool="select" aria-checked="false" title="Select (Q)" aria-label="Select"><i data-icon="mouse-pointer-2" data-size="18"></i></button>
+            <button role="radio" data-tool="move" aria-checked="true" title="Move (W)" aria-label="Move"><i data-icon="move-3d" data-size="18"></i></button>
+            <button role="radio" data-tool="rotate" aria-checked="false" title="Rotate (E)" aria-label="Rotate"><i data-icon="rotate-3d" data-size="18"></i></button>
+            <button role="radio" data-tool="scale" aria-checked="false" title="Scale (R)" aria-label="Scale"><i data-icon="scale-3d" data-size="18"></i></button>
             <hr>
-            <button class="wide" aria-pressed="true" title="Snap while you drag (hold Ctrl)"><i data-icon="magnet"></i>0.25 m</button>
-            <button class="wide" title="Move along the world's axes"><i data-icon="globe"></i>World</button>
+            <button class="wide" id="magnet" aria-pressed="false" title="Snap while you drag (or hold Ctrl)"><i data-icon="magnet"></i><span>0.25 m</span></button>
+            <button class="wide" id="space"></button>
         </div>
+
+        <p class="glass notice" id="notice" role="status"></p>
     </section>
 
     <aside class="side">
@@ -165,16 +177,26 @@
 <script src="portraits.js"></script>
 <script src="studio.js"></script>
 <script src="stills.js"></script>
+<script src="space.js"></script>
+<script src="past.js"></script>
+<script src="tree.js"></script>
 <script src="inspector.js"></script>
 <script src="facts.js"></script>
 <script src="content.js"></script>
 <script src="picker.js"></script>
 <script src="camera.js"></script>
 <script src="light.js"></script>
+<script src="tools.js"></script>
+<script src="handles.js"></script>
 <script src="viewport.js"></script>
+<script src="floor.js"></script>
+<script src="clay.js"></script>
+<script src="scenery.js"></script>
+<script src="orbit.js"></script>
 <script src="edges.js"></script>
 <script src="makers.js"></script>
 <script src="stage.js"></script>
+<script src="keys.js"></script>
 <script src="editor.js"></script>
 </body>
 </html>

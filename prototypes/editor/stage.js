@@ -19,17 +19,37 @@ const springs = {
     wall: { at: 1, speed: 0, pull: 8.2 },
     // The Play button, which leaves with the bar when only the view is wanted and stays, quietly, as Stop.
     play: { at: 0, speed: 0, pull: 8.5 },
+    // How much of the view is the game's. The scene view has the rest.
+    game: { at: 1, speed: 0, pull: 8 },
 };
 let moving = false;
 // How long the room is seen dark before the frame settles round it, in milliseconds.
 const hush = 280;
 
+// Which view is showing. The game's is the picture, and the scene's is the same room from the editor's own camera.
+const views = {
+    chosen: "game",
+    shares: { game: 1, both: 0.5, scene: 0 },
+    show(name) {
+        views.chosen = name;
+        const group = document.getElementById("views");
+        for (const button of group.querySelectorAll("button")) button.setAttribute("aria-checked", button.dataset.view === name);
+        glide(group);
+        arrange();
+    },
+};
+
+document.getElementById("views").addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (button) views.show(button.dataset.view);
+});
+
 // Everything whose style reads one of those numbers.
-const movers = document.querySelectorAll("body, .frame, .scene, .shelf, .spill, .quiet, .view, .marks, .tags, .view > .glass, .play");
+const movers = document.querySelectorAll("body, .frame, .scene, .shelf, .spill, .quiet, .view, .pane, .ruled, .marks, .tags, .view .glass:not(.label), .play");
 
 function goals() {
     const open = !wanted.alone && !wanted.playing;
-    return { left: open && wanted.left, bottom: open && wanted.bottom, right: open && wanted.right, bar: open, marks: !wanted.playing, floor: wanted.bottom, wall: wanted.right, play: open || wanted.playing };
+    return { left: open && wanted.left, bottom: open && wanted.bottom, right: open && wanted.right, bar: open, marks: !wanted.playing, floor: wanted.bottom, wall: wanted.right, play: open || wanted.playing, game: wanted.playing ? 1 : views.shares[views.chosen] };
 }
 
 function step(time, before) {
@@ -49,6 +69,7 @@ function step(time, before) {
         for (const mover of movers) mover.style.setProperty(`--${name}`, spring.at.toFixed(4));
     }
     moving = !rest;
+    if (rest && springs.game.at === 1) scenePane.classList.remove("there");
     if (moving) requestAnimationFrame((next) => step(next, time));
 }
 
@@ -70,6 +91,10 @@ function arrange() {
     document.querySelector(".shelf").inert = !goal.bottom;
     document.querySelector(".side").inert = !goal.right;
     view.inert = wanted.playing;
+    gameSight.pane.inert = !goal.game;
+    scenePane.inert = goal.game === 1;
+    if (roomShown()) scenePane.classList.add("there");
+    watch();
     document.getElementById("quiet").inert = !goal.bar;
     play.inert = !goal.play;
 

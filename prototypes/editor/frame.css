@@ -15,6 +15,7 @@
 @property --marks { syntax: "<number>"; inherits: false; initial-value: 0; }
 @property --floor { syntax: "<number>"; inherits: false; initial-value: 1; }
 @property --wall { syntax: "<number>"; inherits: false; initial-value: 1; }
+@property --game { syntax: "<number>"; inherits: false; initial-value: 1; }
 @property --play { syntax: "<number>"; inherits: false; initial-value: 0; }
 
 body { display: grid; grid-template-rows: calc(44px * var(--bar)) minmax(0, 1fr); padding: 0 calc(8px * var(--bar)) calc(8px * var(--bar)); }
@@ -101,6 +102,7 @@ body { display: grid; grid-template-rows: calc(44px * var(--bar)) minmax(0, 1fr)
 .row:hover { background: var(--fill); }
 .row.apart { margin-top: 10px; }
 .row::before { content: ""; position: absolute; top: 0; bottom: 0; left: 16px; width: calc(var(--depth) * 16px); background: repeating-linear-gradient(to right, var(--guide) 0 1px, transparent 1px 16px); pointer-events: none; }
+.row .twist[title]:hover { color: var(--ink); }
 .row .twist { display: grid; place-items: center; width: 16px; margin-right: -4px; color: var(--faint); }
 .row > .icon { width: 16px; color: var(--dim); }
 .row.plain { color: var(--dim); }
@@ -112,7 +114,22 @@ body { display: grid; grid-template-rows: calc(44px * var(--bar)) minmax(0, 1fr)
 .row .care { display: flex; opacity: 0; transition: opacity 150ms; }
 .row .care button { display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--tight); color: var(--faint); }
 .row .care button:hover { color: var(--ink); }
-.row:hover .care, .row:focus-within .care { opacity: 1; }
+.row:is(:hover, :focus-visible, :has(:focus-visible)) .care { opacity: 1; }
+/* A row that hides or locks its object keeps saying so, with only the button that is on. */
+.row .care:has([aria-pressed="true"]) { opacity: 1; }
+.row:not(:hover, :focus-visible, :has(:focus-visible)) .care button { opacity: 0; }
+.row .care button { transition: opacity 150ms, color 150ms; }
+.row .care button[aria-pressed="true"], .row:not(:hover, :focus-visible, :has(:focus-visible)) .care button[aria-pressed="true"] { opacity: 1; color: var(--dim); }
+.row.away > :not(.care) { opacity: 0.4; }
+.row.passed > :not(.care) { opacity: 0.55; }
+.row[aria-expanded="false"] .twist .icon { transform: rotate(-90deg); }
+.tree .none { padding: 8px; color: var(--faint); }
+/* Find takes the place of the panel's title, from the right. */
+.scene > header .search { position: absolute; right: 80px; left: 8px; opacity: 0; clip-path: inset(0 0 0 100% round var(--round)); transition: clip-path 200ms var(--ease), opacity 150ms; }
+.scene > header h2, .scene > header .count { transition: opacity 150ms; }
+.scene.seeking > header :is(h2, .count) { opacity: 0; }
+.scene.seeking > header .search { opacity: 1; clip-path: inset(-3px round var(--round)); }
+.tool[aria-expanded="true"] { background: var(--fill); color: var(--ink); }
 .row .dot { width: 6px; height: 6px; margin-right: 4px; }
 .row[aria-selected="true"] { background: var(--accentWash); color: var(--ink); }
 .row[aria-selected="true"] > .icon { color: var(--accentBright); opacity: 1; }
@@ -237,6 +254,10 @@ body { display: grid; grid-template-rows: calc(44px * var(--bar)) minmax(0, 1fr)
 @keyframes taken {
     from, 60% { box-shadow: inset 0 0 0 2px var(--maker); }
 }
+
+/* The pill at the top points here. */
+.makers::before { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 2px var(--frameHover); opacity: 0; transition: opacity 500ms; pointer-events: none; }
+.makers.called::before { opacity: 1; transition: opacity 150ms; }
 
 /* The last line can be scrolled clear of the fade at the bottom. The scrollbar takes the place of the padding on the right. */
 .feed { flex: 1; min-height: 0; overflow: hidden auto; padding: 8px 0 48px 8px; border-top: 1px solid var(--line); scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }

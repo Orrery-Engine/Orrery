@@ -19,7 +19,9 @@ const camera = {
 
     // Where a place appears in the picture.
     project(place) {
-        const [right, down, forward] = camera.see(place);
+        const [right, down, deep] = camera.see(place);
+        // A place beside or behind the camera has no point of its own, so it's put far off to its side.
+        const forward = Math.max(0.05, deep);
         return [camera.centre[0] + (right / forward) * camera.lens, camera.centre[1] + (down / forward) * camera.lens];
     },
 
