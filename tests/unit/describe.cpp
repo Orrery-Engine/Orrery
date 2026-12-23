@@ -205,7 +205,27 @@ TEST_CASE("a choice is text outside the component and its place in the list insi
     CHECK_FALSE(kind->most);
 
     light.kind = 3;
-    CHECK_THROWS_AS(kind->read(&light), std::out_of_range);
+    CHECK(kind->read(&light) == Json(3));
+    light.kind = -1;
+    CHECK(kind->read(&light) == Json(-1));
+}
+
+template <class Member> constexpr bool takesColour = requires(Member member) { orrery::colour("x", member); };
+template <class Member> constexpr bool takesQuat = requires(Member member) { orrery::quat("x", member); };
+template <class Member> constexpr bool takesChoice = requires(Member member) { orrery::choice("x", member, {"a"}); };
+
+TEST_CASE("each field helper takes only the member its kind fits") {
+    static_assert(takesColour<double (orrery::Light::*)[3]>);
+    static_assert(!takesColour<double (Probe::*)[4]>);
+    static_assert(takesQuat<double (Probe::*)[4]>);
+    static_assert(!takesQuat<double (orrery::Light::*)[3]>);
+    static_assert(takesChoice<int Probe::*>);
+    static_assert(!takesChoice<int64_t Probe::*>);
+    static_assert(!takesChoice<bool Probe::*>);
+}
+
+TEST_CASE("a choice whose default is outside its list is refused as it is made") {
+    CHECK_THROWS_AS(orrery::choice("count", &Probe::count, {"one", "two"}), std::out_of_range);
 }
 
 TEST_CASE("a value on the edge of a range is accepted and one past it is refused") {

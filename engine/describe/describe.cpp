@@ -15,22 +15,6 @@ const Field* Component::field(std::string_view wanted) const {
     return found == fields.end() ? nullptr : &*found;
 }
 
-// field() sees only an int, since the kind and the choices are set after it returns. A choice is text everywhere but in memory.
-static void spell(Field& field) {
-    auto read = field.read;
-    auto write = field.write;
-    auto choices = field.choices;
-    // A system can leave any int in memory, and at() throws on one that names no choice.
-    field.read = [read, choices](const void* object) { return Json(choices.at(static_cast<size_t>(read(object).asInt()))); };
-    field.write = [write, choices](void* object, const Json& value) {
-        write(object, Json(std::ranges::find(choices, value.asText()) - choices.begin()));
-    };
-    field.fallback = choices.at(static_cast<size_t>(field.fallback.asInt()));
-    // These were the limits of the int.
-    field.least.reset();
-    field.most.reset();
-}
-
 void Schema::add(Component component) {
     if (std::ranges::find(reserved, component.name) != std::end(reserved))
         throw std::logic_error("A component can't be called " + component.name + ", which object files already use.");
@@ -39,9 +23,6 @@ void Schema::add(Component component) {
     std::ranges::sort(component.fields, {}, &Field::name);
     auto twice = std::ranges::adjacent_find(component.fields, {}, &Field::name);
     if (twice != component.fields.end()) throw std::logic_error(component.name + " has two fields called " + twice->name + ".");
-
-    for (auto& field : component.fields)
-        if (field.kind == Field::Kind::choice) spell(field);
 
     auto name = component.name;
     components.emplace(std::move(name), std::move(component));

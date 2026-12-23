@@ -3,6 +3,7 @@
 #include "core/id.h"
 #include "core/json.h"
 
+#include <algorithm>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -93,6 +94,41 @@ template <class T, class Member> Field field(std::string name, Member T::* membe
 
     T blank{};
     entry.fallback = entry.read(&blank);
+    return entry;
+}
+
+// An int that holds a place in the list. A value is the text at that place everywhere but in memory.
+template <class T> Field choice(std::string name, int T::* member, std::vector<std::string> list) {
+    Field entry = field(std::move(name), member);
+    entry.kind = Field::Kind::choice;
+    // These were the limits of the int.
+    entry.least.reset();
+    entry.most.reset();
+    // A system can leave any int in memory. One that names no choice reads as the bare number, so that reading never fails.
+    entry.read = [member, list](const void* object) {
+        auto place = static_cast<const T*>(object)->*member;
+        if (place < 0 || static_cast<size_t>(place) >= list.size()) return Json(place);
+        return Json(list[static_cast<size_t>(place)]);
+    };
+    entry.write = [member, list](void* object, const Json& value) {
+        auto found = std::ranges::find(list, value.asText());
+        static_cast<T*>(object)->*member = static_cast<int>(found - list.begin());
+    };
+    T blank{};
+    entry.fallback = list.at(static_cast<size_t>(blank.*member));
+    entry.choices = std::move(list);
+    return entry;
+}
+
+template <class T> Field colour(std::string name, double (T::*member)[3]) {
+    Field entry = field(std::move(name), member);
+    entry.kind = Field::Kind::colour;
+    return entry;
+}
+
+template <class T> Field quat(std::string name, double (T::*member)[4]) {
+    Field entry = field(std::move(name), member);
+    entry.kind = Field::Kind::quat;
     return entry;
 }
 
