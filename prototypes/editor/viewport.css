@@ -1,6 +1,6 @@
 /* The view: the game's picture, the marks drawn on it, and the controls that float over it. */
 
-.view { position: relative; }
+.view { position: relative; color: var(--ink); }
 
 /* The two views stand side by side, and `--game` says how much of the width is the game's. The gap between them opens as they share. */
 .pane { --gap: calc(32px * var(--game) * (1 - var(--game))); position: absolute; top: 0; bottom: 0; overflow: hidden; container-type: size; border-radius: calc(var(--wide) * var(--bar)); background: #000; }
@@ -16,10 +16,14 @@
    corners, and the one below goes on under the scene list until the light gives out. edges.js puts it where the view comes to rest, and
    it fades there while the view moves, since stretching it along with the view cost Play several frames a second. */
 .spill { position: fixed; border-radius: var(--wide); box-shadow: 0 0 0 1px var(--well), 0 1px 0 1px var(--edge); opacity: var(--bar); }
-.spill i { position: absolute; background: var(--lit); opacity: 0.2; }
+.spill i { position: absolute; background: var(--lit); opacity: var(--spilt); }
+/* In a bright room the view is a deep window, and what says so is the thickness of the wall it's cut through: in shade under the top,
+   and catching the daylight along the sill. */
+.day .spill { box-shadow: none; }
+.day .spill::before { content: ""; position: absolute; inset: -3px; border-radius: calc(var(--wide) + 3px); background: linear-gradient(#8e8e97, #b4b4bb 24px, #cfcfd5 60%, #f4f4f6); box-shadow: 0 1px 0 #fff, 0 0 0 0.5px rgb(20 20 40 / 0.16); }
 .spill [data-lit="left"] { top: 0; bottom: 0; left: -8px; width: calc(8px + var(--wide)); }
 .spill [data-lit="right"] { top: 0; right: -8px; bottom: 0; width: calc(8px + var(--wide)); }
-.spill [data-lit="bottom"] { right: -8px; bottom: -8px; left: -264px; height: 8px; }
+.spill [data-lit="bottom"] { right: -8px; bottom: -8px; left: calc(-8px - var(--list)); height: 8px; }
 
 /* The picture covers the view whatever shape the view is, and everything drawn on it is placed in the picture's own 1600 by 900.
    When the sides are cut off, more is cut from the right, where the room is dark. It runs a pixel or two past the view, or its
@@ -109,11 +113,19 @@
 .view.dragging, .view.dragging * { cursor: grabbing; }
 /* What the game's camera sees, drawn in the scene view. */
 .sees { stroke: rgb(255 255 255 / 0.34); stroke-width: 1px; }
+/* On pale clay the white marks turn dark. */
+.day .free .sees { stroke: rgb(20 20 40 / 0.42); }
+.day .free .hit .light { stroke: rgb(20 20 40 / 0.5); }
+.day .free .hit:hover .light { stroke: #1c1c1f; }
+.day .free .sees.chosen { stroke: var(--accent); }
 .sees.chosen { stroke: var(--accentBright); }
 .origin { fill: #fff; stroke: rgb(0 0 0 / 0.5); stroke-width: calc(1px * var(--unit)); }
 
-/* Controls over the picture are the only glass in the frame. They float over something worth seeing through to. */
-.glass { position: absolute; border-radius: 999px; background: rgb(26 26 28 / 0.55); box-shadow: var(--floating); backdrop-filter: blur(24px) saturate(1.6); }
+/* Controls over the picture are the only glass in the frame. They float over something worth seeing through to. In light mode the
+   clay room behind them is pale, and thin glass would let in too much of it to read by. */
+.view { --thick: 0.55; }
+.day .view { --thick: 0.8; }
+.glass { position: absolute; border-radius: 999px; background: rgb(26 26 28 / var(--thick)); box-shadow: var(--floating); backdrop-filter: blur(24px) saturate(1.6); }
 @supports not (backdrop-filter: blur(1px)) {
     .glass { background: var(--float); }
 }

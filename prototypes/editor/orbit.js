@@ -112,10 +112,10 @@ function halos() {
     return [...flames("Candles", tableCandles, 0.8), ...flames("Floor candles", floorCandles, 0), ...flames("Window", sillCandles, 0.9), ...lamp];
 }
 
-// Colours come from the styles, so a light mode changes them in one place.
+// Colours come from the styles, where the view keeps the same ones in light mode and in dark. looks.js forgets them when the accent changes.
 const inks = new Map();
 function ink(name, clear) {
-    if (!inks.has(name)) inks.set(name, getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).match(/[0-9a-f]{2}/gi).map((part) => parseInt(part, 16) / 255));
+    if (!inks.has(name)) inks.set(name, getComputedStyle(view).getPropertyValue(`--${name}`).match(/[0-9a-f]{2}/gi).map((part) => parseInt(part, 16) / 255));
     return [...inks.get(name), clear];
 }
 
@@ -172,7 +172,7 @@ const stillness = 140;
 function paintScene() {
     const part = calm.matches ? 1 : limit((performance.now() - begun) / sweeping);
     const lines = outlined();
-    const key = JSON.stringify([look.eye, look.ahead, orbit.size, objects.map((object) => [object.id, object.values]), lines, part, floorGrid.at]);
+    const key = JSON.stringify([look.eye, look.ahead, orbit.size, objects.map((object) => [object.id, object.values]), lines, part, floorGrid.at, looks.light]);
     const now = performance.now();
     if (key !== painted.key) Object.assign(painted, { key, since: now, detail: 0 });
     const detail = now - painted.since > stillness ? 1.5 : 1;
@@ -183,7 +183,7 @@ function paintScene() {
     paintRoom({
         parts: standing(), look, scale, size: orbit.size.map((side) => Math.round(side * scale)), lights: lamps(), halos: halos(),
         moon: { way: shines(moonObject), shine: linear(moonObject.values["light.colour"]).map((part) => part * 0.95 * strength(moonObject, 900)) },
-        outlines: lines, drawn: { at: hub, part }, ruled: floorGrid.at, table: tableSpace(),
+        outlines: lines, drawn: { at: hub, part }, ruled: floorGrid.at, table: tableSpace(), day: Number(looks.light),
     });
 }
 

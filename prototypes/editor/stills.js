@@ -81,11 +81,11 @@ function tracks(timeline, large) {
 
 // `shape` is how many times as wide as it is tall the frame is, for the pieces of the game's picture. `large` is for the inspector.
 function still(asset, { shape = 1.5, large = false } = {}) {
-    const exposure = () => `<canvas width="${large ? 660 : 288}" height="${large ? 440 : 192}" data-expose="${asset.name}"></canvas>`;
+    const exposure = (halves = 1) => `<canvas width="${large ? 660 : 288}" height="${(large ? 440 : 192) * halves}" data-expose="${asset.name}"></canvas>`;
     const frame = (inside, style = "") => `<span class="still" data-kind="${asset.kind}" style="${style}" aria-hidden="true">${inside}</span>`;
     const draw = {
         model: () => frame("", piece(asset.crop, shape, large ? 230 : 0)),
-        material: () => frame(exposure()),
+        material: () => frame(exposure(2)),
         light: () => frame(exposure()),
         colour: () => frame(`<span class="code ${asset.colour[0] * 0.3 + asset.colour[1] * 0.59 + asset.colour[2] * 0.11 > 0.45 ? "pale" : ""}">#${hex(asset.colour)}</span>`, `--paint: ${paint(asset.colour)}`),
         hud: () => frame(drawing(hud[asset.name]()), piece(asset.crop, shape)),

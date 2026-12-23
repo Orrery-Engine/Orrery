@@ -47,7 +47,7 @@ document.getElementById("views").addEventListener("click", (event) => {
 });
 
 // Everything whose style reads one of those numbers.
-const movers = document.querySelectorAll("body, .frame, .scene, .shelf, .spill, .quiet, .view, .pane, .ruled, .marks, .tags, .view .glass:not(.label), .play");
+const movers = document.querySelectorAll("body, .frame, .scene, .shelf, .spill, .quiet, .pane, .ruled, .marks, .tags, .view .glass:not(.label), .play");
 
 function goals() {
     const open = !wanted.alone && !wanted.playing;

@@ -279,6 +279,9 @@ function actionOffers() {
     const sight = (name, label, about) => ({ name: label, picture: icon("image"), about, side: views.chosen === name ? "Showing" : "", run: () => views.show(name) });
     const side = (name, label) => ({ name: `${wanted[name] ? "Hide" : "Show"} ${label}`, picture: icon(`panel-${name}`), run: () => turn(name) });
     const movement = (choice, label, about) => ({ name: label, about, picture: icon("rotate-3d"), side: calm.choice === choice ? "Chosen" : "", run: () => choose(choice) });
+    const pill = document.getElementById("command");
+    const appearance = (choice, label, about, mark) => ({ name: label, about, picture: icon(mark), side: looks.appearance === choice ? "Chosen" : "", run: () => decide("appearance", choice, pill) });
+    const accent = (choice) => ({ name: `${titled(choice)} accent`, about: "The colour of what's selected", picture: `<span class="accent" data-accent="${choice}"></span>`, side: looks.accent === choice ? "Chosen" : "", run: () => decide("accent", choice, pill) });
     const page = (name, about) => ({ name: `Open the ${name}`, picture: icon("panel-bottom"), about, side: tabs.chosen === name ? "Showing" : "", run: () => tabs.show(name) });
     const actions = [
         { name: "Play", picture: icon("play"), about: "Run the game in the whole window", run: () => turn("playing") },
@@ -302,6 +305,10 @@ function actionOffers() {
         side("bottom", "the shelf"),
         side("right", "the inspector and makers"),
         { name: "Find an object", picture: icon("search"), about: "Narrow the scene list", focuses: true, run: seekOut },
+        appearance("light", "Light mode", "Whatever Windows says", "sun"),
+        appearance("dark", "Dark mode", "Whatever Windows says", "moon"),
+        appearance("system", "Follow Windows for light and dark", "Light when it is", "sun"),
+        ...accents.map(accent),
         movement("on", "Show movement", "Whatever Windows says"),
         movement("off", "Keep still", "Whatever Windows says"),
         movement("system", "Follow Windows for movement", "Move when its animations are on"),

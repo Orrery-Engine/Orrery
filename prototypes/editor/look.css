@@ -1,51 +1,6 @@
 /* The colours, the type and the small controls every panel shares. */
 
 :root {
-    color-scheme: dark;
-
-    /* Neutral greys with no tint, so the warm picture is the only warmth on screen. Each step up is a surface that sits higher. */
-    --backdrop: #151516;
-    --panel: #212123;
-    --float: #2b2b2e;
-    /* The line round a panel, and the dark line where the view is let into the frame. */
-    --edge: #343437;
-    --well: #060607;
-    --fill: rgb(255 255 255 / 0.06);
-    --fillHover: rgb(255 255 255 / 0.1);
-    --thumb: rgb(255 255 255 / 0.13);
-    --line: rgb(255 255 255 / 0.07);
-    /* The lines that tie an object to what it holds, and one change to the next. */
-    --guide: rgb(255 255 255 / 0.09);
-    /* The dark behind a light's pool of colour. */
-    --dark: #111112;
-    --rim: rgb(255 255 255 / 0.08);
-
-    --ink: #ededef;
-    --dim: #b4b4ba;
-    --faint: #919198;
-
-    /* The accent means selected or active. The bright one is for lines and text, the plain one for fills. */
-    --accent: #2f7ef0;
-    --accentBright: #6db0ff;
-    --accentWash: rgb(64 142 255 / 0.17);
-    --error: #ff5f57;
-
-    /* A maker's colour appears only as that maker's dot, outline or name tag. */
-    --otis: #f47fb4;
-    --wren: #45d19d;
-    --halden: #a892f7;
-    --you: #f4f4f5;
-
-    /* The usual colours for the three axes of a 3D gizmo. */
-    --axisX: #f2605a;
-    --axisY: #7ccb52;
-    --axisZ: #5285f5;
-    /* The same under the pointer or in the hand. */
-    --axisXLit: #ff8f89;
-    --axisYLit: #a4ec7c;
-    --axisZLit: #86abff;
-
-    /* Windows offers this family at two useful weights, 400 and 600, so those two carry the hierarchy with the three greys. */
     /* Three sizes. Everything is `--text` except what is said more quietly, and the two or three things a panel opens with. */
     --small: 12px;
     --text: 13px;
@@ -61,14 +16,155 @@
     /* Quick away and gentle to a stop, for anything that moves because somebody touched it. */
     --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 
-    /* How much of the view's light a panel's face takes at its edge, and how far across it that reaches. The hairline takes all of it. */
-    --catch: 0.13;
+    /* How far across a panel's face the view's light reaches. */
     --reach: 150px;
+}
 
-    /* A panel rests on the backdrop, so its shadow is short and close. What floats is further from everything and throws a longer one. */
+/* Dark. The view keeps these colours in light mode too, since what floats over the picture floats over the dark. */
+:root, .view {
+    color-scheme: dark;
+
+    /* Neutral greys with no tint, so the warm picture is the only warmth on screen. Each step up is a surface that sits higher. */
+    --backdrop: #151516;
+    --panel: #212123;
+    --float: #2b2b2e;
+    /* The line round a panel, and the dark line where the view is let into the frame. */
+    --edge: #343437;
+    --well: #060607;
+    --fill: rgb(255 255 255 / 0.06);
+    --fillHover: rgb(255 255 255 / 0.1);
+    /* The empty part of a slider or a switch. */
+    --track: rgb(255 255 255 / 0.1);
+    --thumb: rgb(255 255 255 / 0.13);
+    --thumbShadow: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.35);
+    /* The controls along the top, which rest on the backdrop itself. */
+    --pill: rgb(255 255 255 / 0.06);
+    --pillHover: rgb(255 255 255 / 0.1);
+    --pillShadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+    --line: rgb(255 255 255 / 0.07);
+    /* The lines that tie an object to what it holds, and one change to the next. */
+    --guide: rgb(255 255 255 / 0.09);
+    /* The dark behind a light's pool of colour. */
+    --dark: #111112;
+    --rim: rgb(255 255 255 / 0.08);
+    /* The line round a picture on a card, round a small picture or a patch of colour, and round either under the pointer. */
+    --frame: rgb(255 255 255 / 0.1);
+    --ring: rgb(255 255 255 / 0.14);
+    --frameHover: rgb(255 255 255 / 0.3);
+
+    /* Two weights and three greys carry the hierarchy. The family comes in set weights here, and what is asked for as 500 is drawn as 600. */
+    --strong: 600;
+    --ink: #ededef;
+    --dim: #b4b4ba;
+    --faint: #9b9ba2;
+    /* A button that has nothing to do. */
+    --off: rgb(255 255 255 / 0.22);
+    /* How much black goes into the line round a bulb, so a pale light can still be seen on a pale panel. */
+    --shade: 0%;
+
+    --error: #ff5f57;
+
+    /* Play is the one control in the frame that stands out from it, so it can be found without looking for it. */
+    --start: #f2f2f3;
+    --startHover: #fff;
+    --startInk: #0d0d0e;
+
+    /* A maker's colour appears only as that maker's dot, outline or name tag. */
+    --otis: #f47fb4;
+    --wren: #45d19d;
+    --halden: #a892f7;
+    --you: #f4f4f5;
+
+    /* The usual colours for the three axes of a 3D gizmo. */
+    --axisX: #f56d67;
+    --axisY: #7ccb52;
+    --axisZ: #6796f8;
+    /* The same under the pointer or in the hand. */
+    --axisXLit: #ff8f89;
+    --axisYLit: #a4ec7c;
+    --axisZLit: #86abff;
+
+    /* How much of the view's light a panel's face takes at its edge, how much of it the hairline there keeps back, and how much falls
+       on the backdrop beside the view. */
+    --catch: 0.13;
+    --cover: 0;
+    --spilt: 0.2;
+
+    /* A panel rests on the backdrop, so its shadow is short and close. What floats is further from everything and throws a longer one,
+       and what opens over the rest throws the longest. */
     --resting: 0 0 0 1px rgb(0 0 0 / 0.35), 0 2px 3px rgb(0 0 0 / 0.45), 0 6px 14px rgb(0 0 0 / 0.4);
     --floating: inset 0 0 0 1px rgb(255 255 255 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.1), 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 28px rgb(0 0 0 / 0.4);
+    --lifted: var(--floating), 0 24px 48px -12px rgb(0 0 0 / 0.7);
 }
+
+/* Light. A bright room, where panels are sheets of pale card. What tells one height from another here is shadow, so the shadows are
+   soft and long and the greys between surfaces are close together. */
+.day {
+    color-scheme: light;
+
+    --backdrop: #dfdfe2;
+    --panel: #f8f8f9;
+    --float: #fdfdfe;
+    /* The cut edge of the card, which catches the daylight. The shadow under it draws the line. */
+    --edge: #fff;
+    --fill: rgb(20 20 40 / 0.055);
+    --fillHover: rgb(20 20 40 / 0.09);
+    --track: rgb(20 20 40 / 0.14);
+    --thumb: #fff;
+    --thumbShadow: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.12), 0 2px 5px rgb(0 0 0 / 0.07);
+    --pill: #f6f6f8;
+    --pillHover: #fff;
+    --pillShadow: inset 0 0 0 1px rgb(255 255 255 / 0.9), 0 0 0 0.5px rgb(20 20 40 / 0.12), 0 1px 2px rgb(20 20 40 / 0.1), 0 3px 8px rgb(20 20 40 / 0.05);
+    --line: rgb(20 20 40 / 0.09);
+    --guide: rgb(20 20 40 / 0.15);
+    --rim: rgb(20 20 40 / 0.16);
+    --frame: rgb(0 0 0 / 0.12);
+    --ring: rgb(0 0 0 / 0.16);
+    --frameHover: rgb(0 0 0 / 0.42);
+
+    /* Pale letters on the dark spread a little and dark ones on card are eaten into, so the strong weight goes up a step to look the same. */
+    --strong: 700;
+    --ink: #1c1c1f;
+    --dim: #47474d;
+    --faint: #5f5f66;
+    --off: rgb(20 20 40 / 0.28);
+    --shade: 42%;
+
+    --error: #d42c22;
+
+    --start: #232326;
+    --startHover: #3c3c41;
+    --startInk: #fff;
+
+    --otis: #d43c84;
+    --wren: #14875d;
+    --halden: #7352dd;
+    --you: #1c1c1f;
+
+    --axisX: #c2342c;
+    --axisY: #3b7618;
+    --axisZ: #2a5cd0;
+
+    /* A candle does next to nothing to white card in daylight. A breath of warmth is left on the sheet and the line hardly turns. */
+    --catch: 0.05;
+    --cover: 0.8;
+    --spilt: 0.1;
+
+    /* Each shadow has a tight part where the card meets the backdrop and a wide faint one from the light of the whole room. */
+    --resting: 0 0 0 0.5px rgb(20 20 40 / 0.13), 0 1px 1.5px rgb(20 20 40 / 0.1), 0 4px 8px -2px rgb(20 20 40 / 0.1), 0 14px 24px -10px rgb(20 20 40 / 0.16);
+    --floating: inset 0 0 0 1px rgb(255 255 255 / 0.9), 0 0 0 0.5px rgb(20 20 40 / 0.18), 0 1px 3px rgb(20 20 40 / 0.12), 0 10px 26px rgb(20 20 40 / 0.16);
+    --lifted: var(--floating), 0 28px 56px -12px rgb(20 20 40 / 0.3);
+}
+
+/* The accent means selected or active. The bright one is for lines and text, the plain one for fills. looks.js puts the name of the chosen one on the page, and each button that offers one wears it too. */
+[data-accent="blue"], [data-accent="blue"] .view { --accent: #2f7ef0; --accentBright: #6db0ff; --accentWash: rgb(64 142 255 / 0.17); }
+[data-accent="cyan"], [data-accent="cyan"] .view { --accent: #0b87aa; --accentBright: #62d2f0; --accentWash: rgb(60 190 228 / 0.16); }
+[data-accent="amber"], [data-accent="amber"] .view { --accent: #bd7410; --accentBright: #ffc266; --accentWash: rgb(255 176 64 / 0.16); }
+[data-accent="graphite"], [data-accent="graphite"] .view { --accent: #73737b; --accentBright: #dadae0; --accentWash: rgb(255 255 255 / 0.14); }
+.day[data-accent="blue"], .day [data-accent="blue"] { --accent: #1f6fe5; --accentBright: #0b5cce; --accentWash: rgb(31 111 229 / 0.14); }
+.day[data-accent="cyan"], .day [data-accent="cyan"] { --accent: #0b7c9c; --accentBright: #07627d; --accentWash: rgb(11 124 156 / 0.15); }
+.day[data-accent="amber"], .day [data-accent="amber"] { --accent: #b86c08; --accentBright: #875000; --accentWash: rgb(214 134 20 / 0.19); }
+.day[data-accent="graphite"], .day [data-accent="graphite"] { --accent: #5e5e66; --accentBright: #3a3a40; --accentWash: rgb(20 20 40 / 0.13); }
 
 * { box-sizing: border-box; }
 
@@ -85,9 +181,9 @@ body {
     user-select: none;
 }
 
-h2 { margin: 0; font: 600 var(--text)/18px var(--sans); }
+h2 { margin: 0; font: var(--strong) var(--text)/18px var(--sans); }
 ul, ol { margin: 0; padding: 0; list-style: none; }
-strong { font-weight: 600; }
+strong { font-weight: var(--strong); }
 code { font: 400 var(--small)/16px var(--mono); }
 
 button, input { font: inherit; color: inherit; }
@@ -122,7 +218,7 @@ input::placeholder { color: var(--faint); }
     border-radius: inherit;
     background:
         linear-gradient(var(--away), rgb(from var(--panel) r g b / calc(1 - var(--catch))), rgb(from var(--panel) r g b / calc(1 - var(--catch) * 0.52)) calc(var(--reach) * 0.22), rgb(from var(--panel) r g b / calc(1 - var(--catch) * 0.2)) calc(var(--reach) * 0.5), var(--panel) var(--reach)) padding-box,
-        linear-gradient(var(--away), transparent, var(--edge) calc(var(--reach) * 1.4)) border-box,
+        linear-gradient(var(--away), rgb(from var(--edge) r g b / var(--cover)), var(--edge) calc(var(--reach) * 1.4)) border-box,
         var(--lit) border-box,
         linear-gradient(var(--edge), var(--edge)) border-box;
     will-change: transform;
@@ -148,7 +244,7 @@ input::placeholder { color: var(--faint); }
 .segments { position: relative; display: flex; gap: 2px; padding: 2px; border-radius: var(--round); background: var(--fill); }
 .segments button { position: relative; flex: 1; height: 24px; padding: 0 12px; border-radius: var(--tight); color: var(--dim); white-space: nowrap; transition: color 150ms; }
 .segments button:hover, .segments [aria-checked="true"], .segments [aria-selected="true"] { color: var(--ink); }
-.segments .thumb { position: absolute; top: 2px; bottom: 2px; left: 0; border-radius: var(--tight); background: var(--thumb); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.35); transition: transform 200ms var(--ease), width 200ms var(--ease); }
+.segments .thumb { position: absolute; top: 2px; bottom: 2px; left: 0; border-radius: var(--tight); background: var(--thumb); box-shadow: var(--thumbShadow); transition: transform 200ms var(--ease), width 200ms var(--ease); }
 
 kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 5px; box-shadow: inset 0 0 0 1px var(--rim); color: var(--faint); font: 400 var(--small)/16px var(--sans); }
 
@@ -159,13 +255,13 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
 .z { --axis: var(--axisZ); }
 
 /* A small picture of an object. */
-.portrait { display: grid; flex: none; place-items: center; border-radius: var(--round); background-color: var(--dark); background-image: url(front-room.png); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12); }
+.portrait { display: grid; flex: none; place-items: center; border-radius: var(--round); background-color: var(--dark); background-image: url(front-room.png); box-shadow: inset 0 0 0 1px var(--ring); }
 .portrait.bare { background: var(--fill); color: var(--dim); }
 /* A light has no shape to show, so it is a pool of what it throws on the floor. */
 .portrait.pool { background-image: radial-gradient(ellipse 62% 44% at 50% 58%, rgb(from color-mix(in srgb, var(--paint), white 60%) r g b / calc(var(--power) * 1.8)), rgb(from var(--paint) r g b / calc(var(--power) * 1.5)) 30%, rgb(from var(--paint) r g b / calc(var(--power) * 0.75)) 56%, rgb(from var(--paint) r g b / calc(var(--power) * 0.18)) 84%, transparent), linear-gradient(transparent, rgb(from var(--paint) r g b / calc(var(--power) * 0.16))); }
 
 /* A panel that floats over the rest for a moment: the colour picker and the list of components. */
-.float { position: fixed; inset: auto; margin: 0; padding: 8px; border: 0; border-radius: var(--wide); background: var(--float); color: var(--ink); box-shadow: var(--floating), 0 24px 48px -12px rgb(0 0 0 / 0.7); opacity: 0; transform: scale(0.96); transition: opacity 150ms, transform 150ms var(--ease), display 150ms allow-discrete, overlay 150ms allow-discrete; }
+.float { position: fixed; inset: auto; margin: 0; padding: 8px; border: 0; border-radius: var(--wide); background: var(--float); color: var(--ink); box-shadow: var(--lifted); opacity: 0; transform: scale(0.96); transition: opacity 150ms, transform 150ms var(--ease), display 150ms allow-discrete, overlay 150ms allow-discrete; }
 .float:popover-open { opacity: 1; transform: none; }
 @starting-style {
     .float:popover-open { opacity: 0; transform: scale(0.96); }
@@ -175,6 +271,13 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
 .wren { --maker: var(--wren); }
 .halden { --maker: var(--halden); }
 .you { --maker: var(--you); }
+
+/* While looks.js brings the light over the frame. The light one of the browser's two pictures lies on top, as far as `--lightAt` from
+   the button at `--source`, with an edge soft enough to read as light and not as a wipe. */
+@property --lightAt { syntax: "<length>"; inherits: false; initial-value: 0px; }
+.turning::view-transition-old(root), .turning::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+.turning.day::view-transition-new(root), .turning:not(.day)::view-transition-old(root) { z-index: 1; mask-image: radial-gradient(circle at var(--source), #000 calc(var(--lightAt) - 420px), rgb(0 0 0 / 0.85) calc(var(--lightAt) - 330px), rgb(0 0 0 / 0.5) calc(var(--lightAt) - 210px), rgb(0 0 0 / 0.15) calc(var(--lightAt) - 90px), transparent var(--lightAt)); }
+.turning, .turning *, .turning *::before, .turning *::after { transition: none !important; }
 
 /* movement.js puts this on the page when Windows asks for it, or the person does. */
 .calm, .calm *, .calm *::before, .calm *::after { transition: none !important; animation: none !important; }

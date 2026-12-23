@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="shelf.css">
 <link rel="stylesheet" href="palette.css">
 <script src="movement.js"></script>
+<script src="looks.js"></script>
 </head>
 <body>
 
@@ -183,6 +184,22 @@
 </div>
 
 <div class="float settings" id="settings" popover aria-label="How the editor looks">
+    <div class="value"><span class="name">Appearance</span>
+        <div class="segments" role="radiogroup" aria-label="Appearance">
+            <i class="thumb"></i>
+            <button role="radio" data-appearance="system" aria-checked="false">Follow Windows</button>
+            <button role="radio" data-appearance="light" aria-checked="false">Light</button>
+            <button role="radio" data-appearance="dark" aria-checked="true">Dark</button>
+        </div>
+    </div>
+    <div class="value"><span class="name">Accent</span>
+        <div class="accents" role="radiogroup" aria-label="Accent">
+            <button role="radio" data-accent="blue" aria-checked="true" title="Blue" aria-label="Blue"></button>
+            <button role="radio" data-accent="cyan" aria-checked="false" title="Cyan" aria-label="Cyan"></button>
+            <button role="radio" data-accent="amber" aria-checked="false" title="Amber" aria-label="Amber"></button>
+            <button role="radio" data-accent="graphite" aria-checked="false" title="Graphite" aria-label="Graphite"></button>
+        </div>
+    </div>
     <div class="value"><span class="name">Movement</span>
         <div class="segments" role="radiogroup" aria-label="Movement">
             <i class="thumb"></i>

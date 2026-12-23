@@ -1,8 +1,6 @@
 /* The shelf's three pages, and the two that aren't content: the timeline and the console. */
 
 :root {
-    /* How much taller the shelf stands for the timeline. */
-    --more: 52px;
     /* A track's bed, the line its value draws, what has been played of it, and what lies under that. */
     --bed: rgb(255 255 255 / 0.035);
     --curve: rgb(255 255 255 / 0.34);
@@ -16,6 +14,19 @@
     --warningInk: #f5cf8a;
     --headFace: #f2f2f3;
     --headShade: rgb(0 0 0 / 0.5);
+}
+.day {
+    --bed: rgb(20 20 40 / 0.045);
+    --curve: rgb(20 20 40 / 0.48);
+    --curvePast: rgb(20 20 34 / 0.88);
+    --curveUnder: rgb(20 20 40 / 0.05);
+    --tick: rgb(20 20 40 / 0.26);
+    --keyFace: #4b4b52;
+    --keyEdge: rgb(255 255 255 / 0.95);
+    --warning: #a96200;
+    --warningInk: #764300;
+    --headFace: #232326;
+    --headShade: rgb(20 20 40 / 0.22);
 }
 
 .shelf > header { position: relative; }
@@ -34,7 +45,7 @@
 .transport #roll { margin-left: 4px; background: var(--fill); }
 .transport #roll:hover { background: var(--fillHover); }
 .transport .now { min-width: 62px; margin-left: 4px; color: var(--dim); }
-.transport .now b { color: var(--ink); font-size: var(--title); font-weight: 600; }
+.transport .now b { color: var(--ink); font-size: var(--title); font-weight: var(--strong); }
 .transport #whole { color: var(--faint); }
 .transport .waiting { margin-left: auto; padding-right: 8px; color: var(--dim); font-size: var(--small); white-space: nowrap; opacity: 0; visibility: hidden; transition: opacity 200ms, visibility 200ms; }
 .transport .waiting.said { opacity: 1; visibility: visible; }
@@ -85,7 +96,7 @@
 .key:focus-visible { outline: none; }
 .key:focus-visible i { outline: 2px solid var(--accentBright); outline-offset: 2px; }
 .key .tip { position: absolute; bottom: 24px; left: 50%; display: flex; gap: 8px; height: 24px; padding: 0 10px; border-radius: var(--round); background: var(--float); box-shadow: var(--floating); color: var(--dim); font-size: var(--small); line-height: 24px; white-space: nowrap; translate: -50% 0; animation: arrive 180ms var(--ease) both; pointer-events: none; }
-.key .tip > b:first-child { color: var(--ink); font-weight: 600; }
+.key .tip > b:first-child { color: var(--ink); font-weight: var(--strong); }
 /* At either end of the timeline it stays on the panel. */
 .key[style^="left: 0%"] .tip { left: 0; translate: 0 0; }
 
@@ -119,6 +130,11 @@
 .lines :is(.error, .warning) .code { margin-right: 8px; padding: 2px 6px; border-radius: 5px; background: rgb(from var(--told) r g b / 0.16); color: var(--toldInk); }
 .lines .none { padding: 5px 34px; color: var(--dim); }
 
+@media (max-height: 860px) {
+    /* Four lines and a little, as five no longer fit. */
+    .shelf .lines { height: 104px; }
+    .shelf .page.leaving { top: 42px; }
+}
 @media (max-width: 1600px) {
     .tracks { width: 236px; }
     .track code span { display: none; }

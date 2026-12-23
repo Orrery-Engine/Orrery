@@ -287,6 +287,13 @@ function burning() {
     requestAnimationFrame(function frame(time) {
         requestAnimationFrame(frame);
         const settled = time - struck > opening;
+        // While the light comes over the frame the browser shows a picture of how the room was beside the room as it is. The flames hold
+        // still for that half second, so the two are the same, and then go on from where they were.
+        if (daylight.running) {
+            struck += time - last;
+            last = time;
+            return;
+        }
         if (time - last < (moving && settled ? sliding : rest)) return;
         struck ??= time;
         const follow = calm.matches ? 1 : 1 - Math.exp(-(time - (last ?? time)) / lag);

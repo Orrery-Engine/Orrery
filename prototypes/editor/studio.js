@@ -188,13 +188,15 @@ function room(eye, way) {
     return { point, facing: normal([0, 1 - bend, bend]) };
 }
 
-// The room behind a ball, bright enough round it to show where it stands and dark by the picture's edge.
-function behind(eye, way) {
+// The room behind a ball, bright enough round it to show where it stands and dark by the picture's edge. In light mode the same room is
+// papered white.
+function behind(eye, way, pale) {
     const { point, facing } = room(eye, way);
     const near = 1 / (1 + (point[0] + 0.5) ** 2 * 0.3 + (point[2] - 0.2) ** 2 * 0.16);
-    const lit = 0.0035 + 0.024 * near * limit(dotted(facing, studio.lamp)) * shadow(point);
+    const lamp = near * limit(dotted(facing, studio.lamp)) * shadow(point);
+    const lit = pale ? 0.42 + 1.5 * lamp : 0.0035 + 0.024 * lamp;
     // The ball keeps the last of the light from the floor it touches.
-    const touch = point[1] < studio.floor + 0.01 ? smooth(0.05, 0.75, Math.hypot(point[0], point[2])) : 1;
+    const touch = point[1] < studio.floor + 0.01 ? blend(pale ? 0.25 : 0, 1, smooth(0.05, 0.75, Math.hypot(point[0], point[2]))) : 1;
     return [lit * touch, lit * 0.985 * touch, lit * 0.98 * touch];
 }
 
@@ -230,38 +232,47 @@ const film = Uint8ClampedArray.from({ length: 4096 }, (_, step) => 255 * (1 - Ma
 const developed = (light) => film[Math.min(4095, (Math.sqrt(Math.max(0, light) / 4) * 4095 + 0.5) | 0)];
 
 // Draws one picture onto `canvas`. It stops after every few rows, so a long one can be spread over many frames.
+// A ball is drawn twice, in the dark room and under it in the pale one, and content.css shows the half that goes with the frame. Nearly
+// all of the work is in the ball itself, which is the same in both.
 function* expose(asset, canvas) {
-    const { width, height } = canvas;
-    const context = canvas.getContext("2d");
     const material = materials[asset.name];
+    const width = canvas.width;
+    const height = material ? canvas.height / 2 : canvas.height;
+    const context = canvas.getContext("2d");
     const { eye, ahead, tall } = material ? studio.ball : studio.pool;
     const over = [0, -ahead[2], ahead[1]];
     const rows = 4;
 
     for (let top = 0; top < height; top += rows) {
         const pixels = context.createImageData(width, Math.min(rows, height - top));
+        const paler = material && context.createImageData(pixels);
         for (let index = 0; index < pixels.width * pixels.height; index++) {
             const across = (((index % width) + 0.5) * 2 - width) / height * tall;
             const upward = (1 - ((top + Math.floor(index / width) + 0.5) * 2) / height) * tall;
             const way = normal([across, ahead[1] + over[1] * upward, ahead[2] + over[2] * upward]);
 
-            let colour = material ? null : thrown(asset, eye, way);
-            if (material) {
-                // Where the way out from the camera passes the ball, and how much of this pixel the ball's edge covers.
-                const middle = -dotted(eye, way);
-                const off = Math.sqrt(dotted(eye, eye) - middle * middle);
-                const covers = limit(((1 - off) * height) / (2 * tall * middle) + 0.5);
-                colour = covers < 1 ? behind(eye, way) : [0, 0, 0];
-                if (covers) {
-                    const near = middle - Math.sqrt(Math.max(0, 1 - off * off));
-                    const worn = ball(material, normal([eye[0] + way[0] * near, eye[1] + way[1] * near, eye[2] + way[2] * near]), way);
-                    for (let part = 0; part < 3; part++) colour[part] = blend(colour[part], worn[part], covers);
-                }
+            const put = (into, colour) => {
+                for (let part = 0; part < 3; part++) into.data[index * 4 + part] = developed(colour[part]);
+                into.data[index * 4 + 3] = 255;
+            };
+            if (!material) {
+                put(pixels, thrown(asset, eye, way));
+                continue;
             }
-            for (let part = 0; part < 3; part++) pixels.data[index * 4 + part] = developed(colour[part]);
-            pixels.data[index * 4 + 3] = 255;
+
+            // Where the way out from the camera passes the ball, and how much of this pixel the ball's edge covers.
+            const middle = -dotted(eye, way);
+            const off = Math.sqrt(dotted(eye, eye) - middle * middle);
+            const covers = limit(((1 - off) * height) / (2 * tall * middle) + 0.5);
+            let worn = [0, 0, 0];
+            if (covers) {
+                const near = middle - Math.sqrt(Math.max(0, 1 - off * off));
+                worn = ball(material, normal([eye[0] + way[0] * near, eye[1] + way[1] * near, eye[2] + way[2] * near]), way);
+            }
+            for (const into of [pixels, paler]) put(into, covers === 1 ? worn : behind(eye, way, into === paler).map((part, axis) => blend(part, worn[axis], covers)));
         }
         context.putImageData(pixels, 0, top);
+        if (paler) context.putImageData(paler, 0, height + top);
         yield;
     }
 }

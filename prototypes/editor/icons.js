@@ -42,6 +42,7 @@ const drawn = {
     "pause": '<path d="M8 5v14" /> <path d="M16 5v14" />',
     "error": '<circle cx="12" cy="12" r="9.5" /> <path d="M12 7.5v5" /> <path d="M12 16.25v.01" />',
     "warning": '<path d="M10.3 4.4 2.6 17.6A2 2 0 0 0 4.3 20.6h15.4a2 2 0 0 0 1.7-3L13.7 4.4a2 2 0 0 0-3.4 0z" /> <path d="M12 9.5v4" /> <path d="M12 16.9v.01" />',
+    "moon": '<path d="M20.2 14.6A8.6 8.6 0 1 1 9.4 3.8a7 7 0 0 0 10.8 10.8z" />',
     "stop": '<rect x="5" y="5" width="14" height="14" rx="2" />',
 };
 

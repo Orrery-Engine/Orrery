@@ -29,7 +29,7 @@ function choose(movement) {
         localStorage.setItem("movement", movement);
     } catch {}
     settle();
-    glide(document.querySelector("#settings .segments"));
+    glide(document.querySelector("#settings [aria-label='Movement']"));
     if (was && !calm.matches) replay();
 }
 
@@ -45,6 +45,8 @@ document.addEventListener("DOMContentLoaded", () => {
         const button = event.target.closest("[data-movement]");
         if (button) choose(button.dataset.movement);
     });
-    // A closed panel has no width to place the thumb by.
-    settings.addEventListener("toggle", (event) => event.newState === "open" && glide(settings.querySelector(".segments"), true));
+    // A closed panel has no width to place the thumbs by.
+    settings.addEventListener("toggle", (event) => {
+        if (event.newState === "open") for (const segments of settings.querySelectorAll(".segments")) glide(segments, true);
+    });
 });

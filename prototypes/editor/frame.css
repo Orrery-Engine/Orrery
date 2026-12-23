@@ -19,34 +19,51 @@
 @property --game { syntax: "<number>"; inherits: false; initial-value: 1; }
 @property --play { syntax: "<number>"; inherits: false; initial-value: 0; }
 
+/* How large the panels are. They were drawn for a window 1920 wide and give up width evenly down to 1366, so the view keeps its share.
+   The words stay the same size. `--low` is the shelf's height and `--more` what the timeline adds to it. */
+:root {
+    --list: clamp(216px, round(216px + (100vw - 1366px) * 0.0722, 1px), 256px);
+    --column: clamp(312px, round(312px + (100vw - 1366px) * 0.0867, 1px), 360px);
+    --low: 184px;
+    --more: 52px;
+    /* The space at the sides of a panel, and the column of names in the inspector. */
+    --side: 16px;
+    --names: 76px;
+}
+
 body { display: grid; grid-template-rows: calc(44px * var(--bar)) minmax(0, 1fr); padding: 0 calc(8px * var(--bar)) calc(8px * var(--bar)); }
 
 .frame {
     display: grid;
-    grid-template: "scene view side" minmax(0, 1fr) "shelf shelf side" calc((192px + var(--more) * var(--tall)) * var(--bottom)) / calc(264px * var(--left)) minmax(0, 1fr) calc(368px * var(--right));
+    grid-template: "scene view side" minmax(0, 1fr) "shelf shelf side" calc((var(--low) + 8px + var(--more) * var(--tall)) * var(--bottom)) / calc((var(--list) + 8px) * var(--left)) minmax(0, 1fr) calc((var(--column) + 8px) * var(--right));
     min-height: 0;
 }
 /* Each one is a layer of its own, so sliding it doesn't paint it again. */
 .bar, .scene, .side > .panel, .shelf, .spill { will-change: transform; }
-.scene { grid-area: scene; justify-self: end; width: 256px; height: calc(100vh - 52px - (192px + var(--more) * var(--tall)) * var(--floor)); margin-right: 8px; }
+.scene { grid-area: scene; justify-self: end; width: var(--list); height: calc(100vh - 52px - (var(--low) + 8px + var(--more) * var(--tall)) * var(--floor)); margin-right: 8px; }
 .view { grid-area: view; }
-.side { grid-area: side; display: flex; flex-direction: column; gap: 8px; width: 360px; height: calc(100vh - 52px); margin-left: 8px; }
-.shelf { grid-area: shelf; align-self: start; width: calc(100vw - 16px - 368px * var(--wall)); height: calc(184px + var(--more) * var(--tall)); margin-top: 8px; }
+.side { grid-area: side; display: flex; flex-direction: column; gap: 8px; width: var(--column); height: calc(100vh - 52px); margin-left: 8px; }
+.shelf { grid-area: shelf; align-self: start; width: calc(100vw - 16px - (var(--column) + 8px) * var(--wall)); height: calc(var(--low) + var(--more) * var(--tall)); margin-top: 8px; }
 
 /* The bar rests on the backdrop itself. Its controls are pills, like everything that belongs to the whole window.
    Play sits over its right end, in the space left for it. */
 .bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; align-self: end; gap: 16px; height: 44px; padding: 0 0 0 8px; }
 .bar .left, .bar .right { display: flex; align-items: center; gap: 8px; }
 /* Said once, quietly, over the tools at the foot of the view, when Windows has asked for no movement and nobody has chosen. */
-.quiet { position: fixed; bottom: calc(76px + (192px + var(--more) * var(--tall)) * var(--bottom)); left: calc((100vw + 264px * var(--left) - 368px * var(--right)) / 2); z-index: 1; display: flex; align-items: center; gap: 4px; height: 32px; padding: 0 4px 0 14px; border-radius: 999px; background: var(--float); color: var(--dim); box-shadow: var(--floating); font-size: var(--small); white-space: nowrap; opacity: var(--bar); translate: -50% 0; }
+.quiet { position: fixed; bottom: calc(76px + (var(--low) + 8px + var(--more) * var(--tall)) * var(--bottom)); left: calc((100vw + (var(--list) + 8px) * var(--left) - (var(--column) + 8px) * var(--right)) / 2); z-index: 1; display: flex; align-items: center; gap: 4px; height: 32px; padding: 0 4px 0 14px; border-radius: 999px; background: var(--float); color: var(--dim); box-shadow: var(--floating); font-size: var(--small); white-space: nowrap; opacity: var(--bar); translate: -50% 0; }
 .quiet[hidden] { display: none; }
 .quiet button { height: 24px; padding: 0 10px; border-radius: 999px; transition: background 150ms, color 150ms; }
 .quiet button:hover { background: var(--fillHover); color: var(--ink); }
-.quiet #move { margin-left: 8px; background: var(--fillHover); color: var(--ink); font-weight: 600; }
+.quiet #move { margin-left: 8px; background: var(--fillHover); color: var(--ink); font-weight: var(--strong); }
 .quiet #move:hover { background: var(--thumb); }
 
 .settings { top: 44px; right: 88px; width: 348px; padding: 12px 12px 12px 16px; transform-origin: top right; }
-.settings .value { margin: 0; }
+.settings .value { margin: 0 0 8px; }
+.settings .value:last-child { margin: 0; }
+.accents { display: flex; gap: 12px; padding: 0 4px; }
+.accents button { width: 20px; height: 20px; border-radius: 50%; background: var(--accent); box-shadow: inset 0 0 0 1px var(--ring); transition: box-shadow 150ms, transform 150ms var(--ease); }
+.accents button:hover { transform: scale(1.1); }
+.accents [aria-checked="true"] { box-shadow: 0 0 0 2px var(--float), 0 0 0 4px var(--accent); }
 .settings .segments button { padding: 0 8px; }
 
 .bar .right { justify-content: flex-end; padding-right: 80px; }
@@ -59,10 +76,10 @@ body { display: grid; grid-template-rows: calc(44px * var(--bar)) minmax(0, 1fr)
 .crumbs span { color: var(--dim); }
 .crumbs .icon { color: var(--faint); }
 
-.pill { display: flex; align-items: center; height: 28px; border-radius: 999px; background: var(--fill); box-shadow: inset 0 0 0 1px var(--rim); color: var(--dim); }
+.pill { display: flex; align-items: center; height: 28px; border-radius: 999px; background: var(--pill); box-shadow: var(--pillShadow); color: var(--dim); }
 .pill button { display: flex; align-items: center; gap: 6px; height: 28px; min-width: 32px; padding: 0 8px; border-radius: 999px; justify-content: center; transition: background 150ms, color 150ms; }
 .pill button:hover:enabled { background: var(--fill); color: var(--ink); }
-.pill button:disabled { color: rgb(255 255 255 / 0.22); }
+.pill button:disabled { color: var(--off); }
 
 .history span { padding-right: 4px; font-size: var(--small); }
 .toggles button { color: var(--faint); }
@@ -71,19 +88,18 @@ body { display: grid; grid-template-rows: calc(44px * var(--bar)) minmax(0, 1fr)
 .toggles [aria-pressed="false"] .icon { opacity: 0.6; }
 
 .command { gap: 8px; width: 400px; padding: 0 6px 0 12px; text-align: left; transition: background 150ms; }
-.command:hover { background: var(--fillHover); }
+.command:hover { background: var(--pillHover); }
 .command span { flex: 1; color: var(--faint); }
 .command kbd + kbd { margin-left: -4px; }
 
 .presence { gap: 8px; padding: 0 12px 0 10px; font-size: var(--small); transition: background 150ms; }
-.presence:hover { background: var(--fillHover); }
+.presence:hover { background: var(--pillHover); }
 .presence .dots { display: flex; }
 .presence .dot { box-shadow: 0 0 0 2px var(--float); }
 .presence .dot + .dot { margin-left: -2px; }
 
-/* Play is the one bright control in the frame, so it can be found without looking for it. */
-.play { position: fixed; top: 8px; right: 8px; z-index: 1; display: grid; width: 72px; height: 28px; border-radius: 999px; background: #f2f2f3; color: #0d0d0e; font-weight: 600; opacity: var(--play); translate: 0 calc(-44px * (1 - var(--play))); box-shadow: inset 0 -1px 0 rgb(0 0 0 / 0.18), 0 1px 2px rgb(0 0 0 / 0.5); transition: background 300ms, color 300ms, transform 150ms; }
-.play:hover { background: #fff; }
+.play { position: fixed; top: 8px; right: 8px; z-index: 1; display: grid; width: 72px; height: 28px; border-radius: 999px; background: var(--start); color: var(--startInk); font-weight: 600; opacity: var(--play); translate: 0 calc(-44px * (1 - var(--play))); box-shadow: inset 0 -1px 0 rgb(0 0 0 / 0.18), 0 1px 2px rgb(0 0 0 / 0.5); transition: background 300ms, color 300ms, transform 150ms; }
+.play:hover { background: var(--startHover); }
 .play:active { transform: scale(0.97); }
 .play span { grid-area: 1 / 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding-right: 4px; transition: opacity 300ms; }
 .play .icon { fill: currentColor; stroke-width: 2; }
@@ -108,8 +124,8 @@ body { display: grid; grid-template-rows: calc(44px * var(--bar)) minmax(0, 1fr)
 .row > .icon { width: 16px; color: var(--dim); }
 .row.plain { color: var(--dim); }
 .row.plain > .icon { color: var(--faint); opacity: 0.75; }
-.row.holds { font-weight: 600; }
-.bulb { display: grid; color: color-mix(in srgb, var(--paint) calc(var(--power) * 200%), var(--faint)); }
+.row.holds { font-weight: var(--strong); }
+.bulb { display: grid; color: color-mix(in srgb, color-mix(in srgb, var(--paint) calc(var(--power) * 200%), var(--faint)), #000 var(--shade)); }
 .bulb .icon { fill: rgb(from var(--paint) r g b / calc(var(--power) * 0.6)); }
 .row .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .care { display: flex; opacity: 0; transition: opacity 150ms; }
@@ -145,7 +161,7 @@ body { display: grid; grid-template-rows: calc(44px * var(--bar)) minmax(0, 1fr)
     from { opacity: 0; transform: translateY(6px); }
 }
 
-.inspector .title { display: flex; align-items: center; gap: 12px; padding: 16px; }
+.inspector .title { display: flex; align-items: center; gap: 12px; padding: var(--side); }
 .inspector .title .portrait { width: 56px; height: 56px; }
 .inspector .title h2 { margin-bottom: 2px; font-size: var(--title); line-height: 22px; }
 .inspector .title code { color: var(--faint); user-select: text; }
@@ -154,8 +170,8 @@ body { display: grid; grid-template-rows: calc(44px * var(--bar)) minmax(0, 1fr)
 .nothing { padding: 20px 16px 4px; }
 .nothing p { margin: 4px 0 0; color: var(--dim); }
 
-.part { padding: 4px 16px; border-top: 1px solid var(--line); }
-.fold { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 36px; padding-right: 2px; font-weight: 600; }
+.part { padding: 4px var(--side); border-top: 1px solid var(--line); }
+.fold { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 36px; padding-right: 2px; font-weight: var(--strong); }
 .fold .icon { color: var(--faint); transition: transform 200ms var(--ease); }
 .fold[aria-expanded="false"] .icon { transform: rotate(-90deg); }
 
@@ -165,7 +181,7 @@ body { display: grid; grid-template-rows: calc(44px * var(--bar)) minmax(0, 1fr)
 .rows > div { min-height: 0; overflow: hidden; }
 
 /* Every control runs from the end of the names to the edge of the panel, so the rows line up with each other and with the button under them. */
-.value { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 28px; margin-bottom: 8px; }
+.value { display: grid; grid-template-columns: var(--names) minmax(0, 1fr); align-items: center; gap: 8px; min-height: 28px; margin-bottom: 8px; }
 .value .name { display: flex; align-items: center; gap: 6px; color: var(--dim); font-size: var(--small); }
 .value .dot { width: 6px; height: 6px; }
 .value .link, .value .lead { display: grid; place-items: center; width: 20px; height: 20px; margin-left: auto; border-radius: var(--tight); color: var(--faint); transition: color 150ms, background 150ms; }
@@ -183,7 +199,7 @@ body { display: grid; grid-template-rows: calc(44px * var(--bar)) minmax(0, 1fr)
 /* A number being dragged stays lit after the pointer has left it. */
 .field.scrubbing { background: var(--fillHover); }
 .field .number { text-align: right; }
-.field .axis { color: var(--axis, var(--faint)); font-size: var(--small); font-weight: 600; }
+.field .axis { color: var(--axis, var(--faint)); font-size: var(--small); font-weight: var(--strong); }
 .field .axis b { color: var(--axis); }
 .field .unit { color: var(--faint); font-size: var(--small); }
 .dial { flex: none; fill: none; stroke: var(--axis); stroke-width: 1.5; stroke-linecap: round; }
@@ -191,7 +207,7 @@ body { display: grid; grid-template-rows: calc(44px * var(--bar)) minmax(0, 1fr)
 .dial line { transform: rotate(var(--turn)); transform-origin: 7px 7px; }
 
 .colour { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 4px; }
-.colour .swatch { width: 28px; height: 28px; border-radius: var(--round); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.18); transition: transform 150ms var(--ease); }
+.colour .swatch { width: 28px; height: 28px; border-radius: var(--round); box-shadow: inset 0 0 0 1px var(--ring); transition: transform 150ms var(--ease); }
 .colour .swatch:hover { transform: scale(1.06); }
 .colour .hex { text-transform: uppercase; }
 .swatch { display: inline-block; background: var(--paint); }
@@ -201,7 +217,7 @@ body { display: grid; grid-template-rows: calc(44px * var(--bar)) minmax(0, 1fr)
 .range { display: grid; grid-template-columns: minmax(0, 1fr) calc((100% - 8px) / 3); align-items: center; gap: 4px; }
 .slider { position: relative; height: 28px; margin-right: 12px; border-radius: var(--tight); cursor: ew-resize; touch-action: none; }
 .slider::before, .slider::after { content: ""; position: absolute; top: 12px; left: 0; height: 4px; border-radius: 2px; }
-.slider::before { right: 0; background: var(--fillHover); }
+.slider::before { right: 0; background: var(--track); }
 .slider::after { width: var(--at); background: var(--accent); transition: width 200ms var(--ease); }
 .slider i { position: absolute; top: 6px; left: var(--at); z-index: 1; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: #f4f4f5; box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.3), 0 1px 2px rgb(0 0 0 / 0.5), 0 3px 6px rgb(0 0 0 / 0.3); transition: left 200ms var(--ease), transform 150ms var(--ease); }
 .slider:active i { transform: scale(1.12); }
@@ -218,15 +234,15 @@ body { display: grid; grid-template-rows: calc(44px * var(--bar)) minmax(0, 1fr)
     to { opacity: 0; transform: none; }
 }
 
-.note { margin: -2px 0 10px 84px; color: var(--faint); font-size: var(--small); line-height: 16px; }
+.note { margin: -2px 0 10px calc(var(--names) + 8px); color: var(--faint); font-size: var(--small); line-height: 16px; }
 .note:empty { display: none; }
 
-.toggle { justify-self: start; width: 36px; height: 20px; padding: 2px; border-radius: 999px; background: var(--fillHover); transition: background 200ms; }
+.toggle { justify-self: start; width: 36px; height: 20px; padding: 2px; border-radius: 999px; background: var(--track); transition: background 200ms; }
 .toggle::before { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: #f4f4f5; box-shadow: 0 1px 2px rgb(0 0 0 / 0.5); transition: transform 200ms var(--ease); }
 .toggle[aria-checked="true"] { background: var(--accent); }
 .toggle[aria-checked="true"]::before { transform: translateX(16px); }
 
-.add, .unroll { display: flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: 28px; margin: 12px 16px 0; border-radius: var(--round); background: var(--fill); color: var(--dim); transition: background 150ms, color 150ms; }
+.add, .unroll { display: flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: 28px; margin: 12px var(--side) 0; border-radius: var(--round); background: var(--fill); color: var(--dim); transition: background 150ms, color 150ms; }
 :is(.add, .unroll):hover { background: var(--fillHover); color: var(--ink); }
 
 /* The colour picker: a square of every strength and brightness of one hue, and a strip to choose the hue. */
@@ -252,14 +268,14 @@ body { display: grid; grid-template-rows: calc(44px * var(--bar)) minmax(0, 1fr)
 .makers .me { display: flex; align-items: center; gap: 6px; padding-right: 8px; font-size: var(--small); }
 .makers .me .dot { width: 6px; height: 6px; }
 .makers .me span:last-child { color: var(--faint); }
-.roster { display: grid; flex: none; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0 16px 12px; }
+.roster { display: grid; flex: none; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0 var(--side) 12px; }
 .hand { position: relative; display: block; width: 100%; border-radius: var(--round); text-align: left; }
 .hand .portrait { height: 68px; margin-bottom: 8px; transition: box-shadow 150ms; }
 .hand .pool { background-position: 0 -6px, 0 0; }
-.hand:hover .portrait { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.3); }
+.hand:hover .portrait { box-shadow: inset 0 0 0 1px var(--frameHover); }
 /* What they have in hand is written on its picture, over enough shade to be read on any of them. */
 .hand .on { position: absolute; top: 28px; right: 0; left: 0; height: 40px; padding: 20px 8px 0; border-radius: 0 0 var(--round) var(--round); background: linear-gradient(transparent, rgb(0 0 0 / 0.72) 70%); color: rgb(255 255 255 / 0.92); font-size: var(--small); line-height: 16px; text-shadow: 0 0 4px #000; }
-.hand .name { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.hand .name { display: flex; align-items: center; gap: 6px; font-weight: var(--strong); }
 .hand .job { display: block; padding-left: 14px; color: var(--faint); font-size: var(--small); line-height: 16px; }
 .hand.lit .portrait { animation: taken 1800ms ease-out both; }
 @keyframes taken {
@@ -290,13 +306,13 @@ body { display: grid; grid-template-rows: calc(44px * var(--bar)) minmax(0, 1fr)
 .feed .change, .feed .aside { grid-column: 2 / 4; }
 .feed .change { display: flex; align-items: center; gap: 6px; }
 .feed .change .was, .feed .change .icon { color: var(--faint); }
-.feed .swatch, .note .swatch { width: 12px; height: 12px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16); vertical-align: -2px; }
+.feed .swatch, .note .swatch { width: 12px; height: 12px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--ring); vertical-align: -2px; }
 .feed .aside { color: var(--faint); font-size: var(--small); line-height: 16px; }
 /* The newest change is the news, and the value it left behind is the headline. The rest stand back. */
 .feed li:first-child { margin-bottom: 6px; padding: 10px 8px; background: var(--fill); }
 .feed li:first-child::after { bottom: -14px; }
-.feed li:first-child .what b { color: var(--ink); font-weight: 600; }
-.feed li:first-child .now { font-size: var(--title); font-weight: 600; line-height: 24px; }
+.feed li:first-child .what b { color: var(--ink); font-weight: var(--strong); }
+.feed li:first-child .now { font-size: var(--title); font-weight: var(--strong); line-height: 24px; }
 .feed li:first-child .swatch { width: 18px; height: 18px; border-radius: var(--tight); }
 .feed li:first-child .aside { color: var(--dim); }
 
@@ -306,3 +322,33 @@ body { display: grid; grid-template-rows: calc(44px * var(--bar)) minmax(0, 1fr)
 /* A red dot on the console's tab until its errors have been seen. */
 .shelf .alert { display: inline-block; width: 6px; height: 6px; margin: 0 -2px 1px 6px; border-radius: 50%; background: var(--error); transition: opacity 300ms 500ms, scale 300ms 500ms var(--ease); }
 .shelf .alert.seen { opacity: 0; scale: 0; }
+
+/* A low window, such as a laptop's 1366 by 768. The shelf and the inspector close up, and the makers' pictures become strips with the
+   name under each, so more of the feed can be read and the view keeps its height. */
+@media (max-height: 860px) {
+    :root { --low: 156px; --more: 80px; --side: 14px; }
+    .inspector { max-height: calc(100% - 268px); }
+    .inspector .title { padding-block: 12px; }
+    .inspector .title .portrait { width: 44px; height: 44px; }
+    .inspector .body { padding-bottom: 14px; }
+    .part { padding-block: 2px; }
+    .fold { height: 34px; }
+    .value { margin-bottom: 6px; }
+    .note { margin-bottom: 6px; }
+    .add, .unroll { margin-top: 8px; }
+    .makers > header { height: 40px; }
+    .roster { padding-bottom: 10px; }
+    .hand .portrait { height: 40px; margin-bottom: 5px; }
+    .hand .pool { background-position: 0 -4px, 0 0; }
+    .hand .on { top: 0; padding-top: 20px; }
+    .hand .job { display: none; }
+    .feed { padding-top: 6px; }
+    .feed li { padding-block: 5px; }
+    .feed li:first-child { padding-block: 7px; }
+    .shelf > header { height: 42px; }
+}
+/* The narrow columns: three numbers side by side, and names in the scene that have the room their buttons take until those show. */
+@media (max-width: 1500px) {
+    .row:not(:hover, :focus-visible, :has(:focus-visible)) .care:not(:has([aria-pressed="true"])) { width: 0; margin-left: -8px; overflow: hidden; }
+    .trio .field { gap: 4px; padding: 0 7px; }
+}

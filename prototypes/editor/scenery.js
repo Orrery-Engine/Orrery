@@ -21,7 +21,7 @@ const sources = {
         uniform vec4 lamp[LIGHTS]; uniform vec3 shine[LIGHTS]; uniform vec4 beam[LIGHTS]; uniform int lamps;
         uniform vec3 moonWay; uniform vec3 moon; uniform mat4 moonSight; uniform mat4 keySight;
         uniform mediump sampler2DShadow moonShade; uniform mediump sampler2DShadow keyShade; uniform sampler2D closed;
-        uniform mat4 table;
+        uniform mat4 table; uniform float day;
         out vec4 colour;
 
         const vec3 keyWay = normalize(vec3(0.5, 1.0, -0.62));
@@ -71,9 +71,10 @@ const sources = {
 
             float shut = texture(closed, gl_FragCoord.xy / whole).r;
             // The even light a clay room is looked at by: a pale sky, a darker floor, and one soft lamp up behind the eye.
-            vec3 light = mix(vec3(0.045, 0.045, 0.047), vec3(0.180, 0.182, 0.192), n.y * 0.5 + 0.5) * shut;
+            // By day there is more of it.
+            vec3 light = mix(vec3(0.045, 0.045, 0.047), vec3(0.180, 0.182, 0.192), n.y * 0.5 + 0.5) * shut * mix(1.0, 3.6, day);
             float key = max(0.0, dot(n, keyWay));
-            if (key > 0.0) light += vec3(0.235, 0.232, 0.228) * key * open(keyShade, keySight, 0.0075, keyWay) * mix(1.0, shut, 0.4);
+            if (key > 0.0) light += vec3(0.235, 0.232, 0.228) * mix(1.0, 2.6, day) * key * open(keyShade, keySight, 0.0075, keyWay) * mix(1.0, shut, 0.4);
             float night = max(0.0, dot(n, moonWay));
             if (night > 0.0) light += moon * night * open(moonShade, moonSight, 0.0022, moonWay);
 
@@ -144,9 +145,9 @@ const sources = {
             }
             colour = vec4(vec3(total > 0.0 ? sum / total : 1.0), 1.0);
         }`],
-    // What is behind the room: a dark sweep of paper, with the shadow of the room on it, and the grid when it's asked for.
+    // What is behind the room: a sweep of paper, dark or pale as the frame is, with the shadow of the room on it, and the grid when it's asked for.
     paper: [null, `
-        uniform vec2 size; uniform vec2 slope; uniform mat3 axes; uniform vec3 eye; uniform vec4 room; uniform float ruled; uniform bool only; uniform vec2 range;
+        uniform vec2 size; uniform vec2 slope; uniform mat3 axes; uniform vec3 eye; uniform vec4 room; uniform float ruled; uniform bool only; uniform vec2 range; uniform float day;
         out vec4 colour;
         float rule(vec2 at, float each) {
             vec2 off = abs(fract(at / each - 0.5) - 0.5) * each, width = fwidth(at);
@@ -156,20 +157,20 @@ const sources = {
         void main() {
             vec2 at = gl_FragCoord.xy / size * 2.0 - 1.0;
             vec3 ray = axes * vec3(at * slope, 1.0);
-            float grey = mix(0.150, 0.092, smoothstep(0.0, 1.5, length(at * vec2(0.8, 1.0))));
+            float grey = mix(mix(0.150, 0.092, smoothstep(0.0, 1.5, length(at * vec2(0.8, 1.0)))), mix(0.915, 0.800, smoothstep(0.1, 1.6, length(at * vec2(0.8, 1.0)))), day);
             float drop = (only ? 0.0 : -0.1) - eye.y;
             float far = drop / ray.y;
             vec2 spot = eye.xz + ray.xz * far;
             float lines = 0.0;
             if (far > 0.0) {
                 vec2 off = max(max(room.xy - spot, spot - room.zw), 0.0);
-                grey *= 1.0 - 0.5 * exp(-length(off) * 1.5);
+                grey *= 1.0 - mix(0.5, 0.3, day) * exp(-length(off) * 1.5);
                 lines = max(rule(spot, 0.25) * 0.22, rule(spot, 1.0)) * exp(-length(spot - vec2(0.1, 2.0)) * 0.2) * ruled;
             }
             grey += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
             // The grid is as deep as the floor it lies on, a hair nearer, so whatever stands on the floor hides it.
             gl_FragDepth = only && far > 0.0 ? 0.49995 + 0.5 * ((range.y + range.x) - 2.0 * range.x * range.y / far) / (range.y - range.x) : 1.0;
-            colour = only ? vec4(vec3(1.0), lines * 0.34) : vec4(vec3(grey) * vec3(1.0, 1.0, 1.02), 1.0);
+            colour = only ? vec4(vec3(1.0 - day), lines * 0.34) : vec4(vec3(grey) * vec3(1.0, 1.0, 1.02), 1.0);
         }`],
     // A soft halo round a flame.
     halo: [`
@@ -352,7 +353,7 @@ function scenery(canvas) {
     let castFor;
 
     // `parts` are the shapes to draw with how each stands and how clear it is, `look` is the eye, and `size` the view in pixels.
-    return function draw({ parts, look, size, scale, lights, moon, outlines, drawn, ruled, table, halos }) {
+    return function draw({ parts, look, size, scale, lights, moon, outlines, drawn, ruled, table, halos, day }) {
         const [wide, high] = size;
         if (!sheets || wide > canvas.width || high > canvas.height) {
             const roomy = (side, had) => Math.max(had, Math.ceil(side / 128) * 128);
@@ -423,7 +424,7 @@ function scenery(canvas) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.clear(gl.DEPTH_BUFFER_BIT);
         const axes = [...look.right, ...look.up, ...look.ahead];
-        const paper = { size, slope, axes, eye: look.eye, room: [walls.left - 0.12, walls.near - 0.12, walls.right + 0.12, walls.far + 0.12], ruled, range };
+        const paper = { size, slope, axes, eye: look.eye, room: [walls.left - 0.12, walls.near - 0.12, walls.right + 0.12, walls.far + 0.12], ruled, range, day };
         use("paper");
         send({ ...paper, only: false });
         wash();
@@ -432,7 +433,7 @@ function scenery(canvas) {
         use("solid");
         send({
             sight, eye: look.eye, whole, lamps: { whole: lights.length }, moonWay: moon.way.map((part) => -part), moon: moon.shine, moonSight: moonLook, keySight: keyLook,
-            moonShade: bind(0, shades.moon.map), keyShade: bind(1, shades.key.map), closed: bind(2, sheets.closed), table: stand(table),
+            moonShade: bind(0, shades.moon.map), keyShade: bind(1, shades.key.map), closed: bind(2, sheets.closed), table: stand(table), day,
         });
         if (lights.length) send({ lamp: listed(4, lights.map((light) => [...light.place, light.reach])), shine: listed(3, lights.map((light) => light.shine)), beam: listed(4, lights.map((light) => light.beam ? [...light.beam, 1] : [0, 0, 0, 0])) });
         const clayed = (part) => {
