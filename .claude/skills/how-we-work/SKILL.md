@@ -72,7 +72,7 @@ A department owns folders, and a job goes to whichever department owns most of t
 | Interface | The HUD system and the HUD designer | Opens in stage 3 |
 | Audio | Sound events and mixing | Opens in stage 3 |
 
-The four that are open each have a page named after the department: `foundation`, `hub`, `runtime` and `quality`. A head reads `heading-a-department` and a builder reads `building-a-job`. Anybody writing code reads `how-we-write-code`, and anybody writing words reads `how-we-write`.
+The four that are open each have a page named after the department: `foundation`, `hub`, `runtime` and `quality`. A head reads `heading-a-department` and a builder reads `building-a-job`. Anybody writing code reads `how-we-write-code`, and anybody writing words reads `how-we-write`. `team-messages` covers how we brief, ask and answer each other.
 
 All of these pages are skills in `.claude/skills`. The agents in `.claude/agents` are the department heads and the builder, and each one starts with the pages it needs already loaded.
 

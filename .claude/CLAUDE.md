@@ -10,7 +10,7 @@ The heads and the builder are the agents in `.claude/agents`: `foundation-head`,
 
 ## Before you write anything
 
-Code follows the `how-we-write-code` skill. Everything else you write, including reports, briefs and commit messages, follows `how-we-write`. Alejandro reads both kinds for a machine-written feel and sends back what has it.
+Code follows the `how-we-write-code` skill. Everything else you write, including reports, briefs and commit messages, follows `how-we-write`, and a message to anybody on the team follows `team-messages`. Alejandro reads all of it for a machine-written feel and sends back what has it.
 
 ## Talking to Alejandro
 

@@ -6,6 +6,7 @@ disallowedTools: Agent
 skills:
     - how-we-work
     - how-we-write
+    - team-messages
     - how-we-write-code
     - building-a-job
 ---

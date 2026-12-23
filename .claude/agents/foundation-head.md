@@ -5,6 +5,7 @@ model: opus
 skills:
     - how-we-work
     - how-we-write
+    - team-messages
     - how-we-write-code
     - heading-a-department
     - foundation
