@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="frame.css">
 <link rel="stylesheet" href="viewport.css">
 <link rel="stylesheet" href="content.css">
+<link rel="stylesheet" href="palette.css">
 <script src="movement.js"></script>
 </head>
 <body>
@@ -29,7 +30,7 @@
         </div>
     </div>
 
-    <button class="pill command" id="command">
+    <button class="pill command" id="command" title="Run a command (Ctrl+K)" aria-haspopup="dialog">
         <i data-icon="search"></i><span>Run a command</span><kbd>Ctrl</kbd><kbd>K</kbd>
     </button>
 
@@ -170,6 +171,17 @@
     <ul></ul>
 </div>
 
+<div class="palette" id="palette" popover="manual" role="dialog" aria-label="Run a command">
+    <div class="sheet">
+        <div class="ask">
+            <i data-icon="search"></i><span class="chips"></span>
+            <input role="combobox" aria-expanded="true" aria-controls="offers" aria-autocomplete="list" aria-label="Command" spellcheck="false" autocomplete="off">
+            <span class="aside"></span>
+        </div>
+        <div class="answers"><i class="lit"></i><ul id="offers" role="listbox" aria-label="What it could be"></ul></div>
+    </div>
+</div>
+
 <script src="icons.js"></script>
 <script src="scene.js"></script>
 <script src="assets.js"></script>
@@ -196,6 +208,8 @@
 <script src="edges.js"></script>
 <script src="makers.js"></script>
 <script src="stage.js"></script>
+<script src="offers.js"></script>
+<script src="palette.js"></script>
 <script src="keys.js"></script>
 <script src="editor.js"></script>
 </body>

@@ -28,7 +28,7 @@ const past = {
 function called(change) {
     if (change.path === "editor.hidden") return `${change.now ? "Hide" : "Show"} ${change.on}`;
     if (change.path === "editor.locked") return `${change.now ? "Lock" : "Unlock"} ${change.on}`;
-    const verbs = { "object.set": "Set", "object.add": "Add", "object.create": "Create" };
+    const verbs = { "object.set": "Set", "object.add": "Add", "object.remove": "Remove", "object.create": "Create", "object.delete": "Delete" };
     return `${verbs[change.command]} ${change.on} ${change.path ?? ""}`.trim();
 }
 
@@ -43,7 +43,7 @@ function back(command) {
     if (!change) return;
     arriving?.finish();
 
-    const object = change.command === "object.create" ? change.object : objects.find((object) => object.name === change.on);
+    const object = change.objects?.[0] ?? objects.find((object) => object.name === change.on);
     const reversal = { time: present(), maker: "You", command, of: change, on: change.on, path: change.path };
 
     if (change.command === "object.set") {
@@ -57,23 +57,24 @@ function back(command) {
         reselect(object);
         refresh(object, change.path);
         passage(object, change.path, from, to, 480);
-    } else if (change.command === "object.add") {
-        const other = undoing && since(change, (other) => other.path?.startsWith(`${change.path}.`));
+    } else if (change.values) {
+        // Adding a component and taking one off are each other's reverse, and so are making objects and deleting them below.
+        const leaves = undoing === (change.command === "object.add");
+        const other = leaves && since(change, (other) => other.path?.startsWith(`${change.path}.`));
         if (other) return refuse(`${other.maker} has changed ${change.on} ${change.path} since, so it stays as it is.`);
-        for (const [name, field] of Object.entries(components[change.path])) {
-            if (undoing) delete object.values[`${change.path}.${name}`];
-            else object.values[`${change.path}.${name}`] = field.start;
-        }
+        if (leaves) for (const path of Object.keys(change.values)) delete object.values[path];
+        else Object.assign(object.values, change.values);
         changes.push(reversal);
         if (object === chosen) inspector(object, true);
         else reselect(object);
         refresh(object);
     } else {
         changes.push(reversal);
+        const leaves = undoing === (change.command === "object.create");
         shuffle(() => {
-            if (undoing) objects.splice(objects.indexOf(object), 1);
-            else objects.splice(change.index, 0, object);
-            if (!undoing || object === chosen) select(undoing ? change.under : object);
+            if (leaves) objects.splice(objects.indexOf(object), change.objects.length);
+            else objects.splice(change.index, 0, ...change.objects);
+            if (!leaves || change.objects.includes(chosen)) select(leaves ? change.under : object);
             refresh(object);
         });
     }

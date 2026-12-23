@@ -42,7 +42,9 @@ function entry(change, index) {
     const sentences = {
         "object.set": `${who} set ${on} <code>${change.path}</code>`,
         "object.add": `${who} added <code>${change.path}</code> to ${on}`,
+        "object.remove": `${who} took <code>${change.path}</code> off ${on}`,
         "object.create": `${who} created ${on}`,
+        "object.delete": `${who} deleted ${on}`,
         "undo": `${who} undid <b>${change.of && called(change.of)}</b>`,
         "redo": `${who} redid <b>${change.of && called(change.of)}</b>`,
     };
@@ -130,6 +132,8 @@ for (const kind of ["pointerdown", "keydown"]) panel.addEventListener(kind, () =
 function land() {
     if (!coming.length) return;
     if (busy()) return setTimeout(land, 1000);
+    // One still counting gets to its end first, or this one would take a value halfway there for the one it replaces.
+    arriving?.finish();
 
     const next = coming.shift();
     const object = objects.find((object) => object.name === next.on);

@@ -52,20 +52,24 @@ function goals() {
     return { left: open && wanted.left, bottom: open && wanted.bottom, right: open && wanted.right, bar: open, marks: !wanted.playing, floor: wanted.bottom, wall: wanted.right, play: open || wanted.playing, game: wanted.playing ? 1 : views.shares[views.chosen] };
 }
 
+// Moves a spring on by some seconds, along the exact path of one that settles without swinging past. Says whether it's there.
+function pulled(spring, goal, seconds) {
+    const off = spring.at - goal;
+    const push = spring.speed + spring.pull * off;
+    const fade = Math.exp(-spring.pull * seconds);
+    spring.at = goal + (off + push * seconds) * fade;
+    spring.speed = (spring.speed - spring.pull * push * seconds) * fade;
+    const there = calm.matches || (Math.abs(spring.at - goal) < 0.0005 && Math.abs(spring.speed) < 0.005);
+    if (there) Object.assign(spring, { at: Number(goal), speed: 0 });
+    return there;
+}
+
 function step(time, before) {
     const seconds = Math.min(0.05, (time - before) / 1000);
     let rest = true;
     for (const [name, goal] of Object.entries(goals())) {
         const spring = springs[name];
-        // The exact path of a spring that settles without swinging past.
-        const off = spring.at - goal;
-        const push = spring.speed + spring.pull * off;
-        const fade = Math.exp(-spring.pull * seconds);
-        spring.at = goal + (off + push * seconds) * fade;
-        spring.speed = (spring.speed - spring.pull * push * seconds) * fade;
-        const there = calm.matches || (Math.abs(spring.at - goal) < 0.0005 && Math.abs(spring.speed) < 0.005);
-        if (there) Object.assign(spring, { at: Number(goal), speed: 0 });
-        else rest = false;
+        if (!pulled(spring, goal, seconds)) rest = false;
         for (const mover of movers) mover.style.setProperty(`--${name}`, spring.at.toFixed(4));
     }
     moving = !rest;

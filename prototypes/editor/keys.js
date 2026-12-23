@@ -1,5 +1,5 @@
 // The editor's keys. Each one calls the same function as the button that does the same thing. Tab and Escape belong to the frame and
-// are in stage.js, and Ctrl+K is kept for the command palette.
+// are in stage.js, and Ctrl+K belongs to the command palette, in palette.js.
 
 const plain = {
     q: () => tools.pick("select"),

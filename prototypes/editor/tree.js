@@ -103,11 +103,23 @@ function make() {
         seeker.value = "";
         for (let holder = parent; holder; holder = above(holder)) shut.delete(holder.id);
         objects.splice(index, 0, object);
-        past.note({ time: present(), maker: "You", command: "object.create", on: name, object, index, under: parent });
+        past.note({ time: present(), maker: "You", command: "object.create", on: name, objects: [object], index, under: parent });
         select(object);
         refresh(object);
     });
     list.querySelector(`[data-id="${id}"]`).scrollIntoView({ block: "nearest" });
+}
+
+// Deletes an object and everything under it, and selects what held it.
+function erase(object) {
+    const gone = [object, ...beneath(object)];
+    const under = above(object) ?? null;
+    shuffle(() => {
+        past.note({ time: present(), maker: "You", command: "object.delete", on: object.name, objects: gone, index: objects.indexOf(object), under });
+        objects.splice(objects.indexOf(object), gone.length);
+        if (gone.includes(chosen)) select(under);
+        refresh(object);
+    });
 }
 
 list.addEventListener("click", (event) => {

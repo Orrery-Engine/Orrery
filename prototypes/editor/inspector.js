@@ -255,11 +255,20 @@ function offer() {
 }
 
 function add(component) {
-    for (const [name, field] of Object.entries(components[component])) chosen.values[`${component}.${name}`] = field.start;
-    past.note({ time: present(), maker: "You", command: "object.add", on: chosen.name, path: component });
+    const values = Object.fromEntries(Object.entries(components[component]).map(([name, field]) => [`${component}.${name}`, field.start]));
+    Object.assign(chosen.values, values);
+    past.note({ time: present(), maker: "You", command: "object.add", on: chosen.name, path: component, values });
     adder.hidePopover();
     inspector(chosen, true);
     refresh(chosen);
+}
+
+function takeOff(object, component) {
+    const values = Object.fromEntries(Object.entries(object.values).filter(([path]) => path.startsWith(`${component}.`)));
+    for (const path of Object.keys(values)) delete object.values[path];
+    past.note({ time: present(), maker: "You", command: "object.remove", on: object.name, path: component, values });
+    inspector(object, true);
+    refresh(object);
 }
 
 adder.addEventListener("input", offer);
