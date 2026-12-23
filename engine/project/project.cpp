@@ -4,14 +4,20 @@
 #include "core/platform.h"
 
 #include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <functional>
 #include <optional>
 #include <system_error>
+#include <thread>
 
 namespace orrery {
 
 namespace disk = std::filesystem;
+
+// How long something busy is tried again for, in seconds. Windows sleeps about 15 ms at the least, so this is three or four tries.
+// With one thread saving while another read the scene nonstop, none needed more than three. A hub saves under its lock.
+constexpr double patience = 0.05;
 
 // The files at the top of a project, from its root.
 static const disk::path projectFile = "project.json", attributesFile = ".gitattributes", ignoreFile = ".gitignore";
@@ -68,18 +74,35 @@ static bool holds(const disk::path& root, Id scene) {
     return disk::is_regular_file(root / sceneFile(scene), failed);
 }
 
-// The whole of a file. The path in a refusal is left for the caller, who knows it from the root.
-static Result<std::string> slurp(const disk::path& file) {
-    auto busy = Error{"busy", "", "The file couldn't be opened. Close whatever else has it open and try again.", "", ""};
-    std::ifstream in(file, std::ios::binary | std::ios::ate);
-    if (!in) return busy;
+// Makes an attempt again while it's refused as busy, until patience runs out.
+template <class Attempt> static auto patiently(const Attempt& attempt) {
+    auto deadline = platform::now() + patience;
+    auto outcome = attempt();
+    while (!outcome.ok() && outcome.error().code == "busy" && platform::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        outcome = attempt();
+    }
+    return outcome;
+}
 
-    // One byte more than parse takes is enough for it to refuse, and a huge file stays out of memory.
-    std::string text(std::min(static_cast<size_t>(in.tellg()), textLimit + 1), '\0');
-    in.seekg(0);
-    in.read(text.data(), static_cast<std::streamsize>(text.size()));
-    if (!in) return busy;
-    return text;
+// The whole of a file, or notFound at once when there isn't one. The path in a refusal is left for the caller, who knows it
+// from the root.
+static Result<std::string> slurp(const disk::path& file) {
+    return patiently([&]() -> Result<std::string> {
+        std::ifstream in(file, std::ios::binary | std::ios::ate);
+        if (in) {
+            // One byte more than parse takes is enough for it to refuse, and a huge file stays out of memory.
+            std::string text(std::min(static_cast<size_t>(in.tellg()), textLimit + 1), '\0');
+            in.seekg(0);
+            in.read(text.data(), static_cast<std::streamsize>(text.size()));
+            if (in) return text;
+        }
+
+        std::error_code failed;
+        if (disk::status(file, failed).type() == disk::file_type::not_found)
+            return Error{"notFound", "", "There's no file there. It may have been deleted.", "", ""};
+        return Error{"busy", "", "The file couldn't be opened. Close whatever else has it open and try again.", "", ""};
+    });
 }
 
 // Every file the project writes goes through here.
@@ -93,7 +116,7 @@ static Result<Ok> store(const disk::path& root, const disk::path& path, const st
     out.close();
     if (!out) return refusal("invalid", path, "The file couldn't be written. Check that the disk has room and the folder takes new files.");
 
-    auto swapped = platform::replace(temporary, target);
+    auto swapped = patiently([&] { return platform::replace(temporary, target); });
     if (swapped.ok()) return Ok{};
     auto error = swapped.error();
     error.path = spelled(path);
@@ -195,12 +218,17 @@ Result<std::vector<Record>> Project::read(Id scene, const Schema& schema, const 
     std::vector<std::optional<Result<Record>>> loaded(files.size());
     each(files.size(), [&](size_t index) {
         auto text = slurp(base / files[index]);
-        loaded[index] = text.ok() ? readObject(text.value(), schema, migrations) : Result<Record>(text.error());
+        if (text.ok())
+            loaded[index] = readObject(text.value(), schema, migrations);
+        else if (text.error().code != "notFound")
+            loaded[index] = text.error();
     });
 
     std::vector<Record> records;
     records.reserve(files.size());
     for (size_t index = 0; index < files.size(); index++) {
+        // Erased since the folder was listed.
+        if (!loaded[index]) continue;
         auto& outcome = *loaded[index];
         if (!outcome.ok()) {
             auto error = outcome.error();
@@ -224,11 +252,13 @@ Result<Ok> Project::save(Id scene, const Record& record) {
 }
 
 Result<Ok> Project::erase(Id scene, Id object) {
-    std::error_code failed;
-    disk::remove(file(scene, object), failed);
-    if (failed)
-        return refusal("busy", objectFile(scene, object), "The file couldn't be deleted. Close whatever else has it open and try again.");
-    return Ok{};
+    return patiently([&]() -> Result<Ok> {
+        std::error_code failed;
+        disk::remove(file(scene, object), failed);
+        if (failed)
+            return refusal("busy", objectFile(scene, object), "The file couldn't be deleted. Close whatever else has it open and try again.");
+        return Ok{};
+    });
 }
 
 disk::path Project::file(Id scene, Id object) const {

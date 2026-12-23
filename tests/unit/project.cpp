@@ -5,11 +5,15 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <share.h>
 #include <string>
+#include <thread>
 #include <vector>
 
 using orrery::Id;
@@ -57,6 +61,14 @@ struct Hold {
     explicit Hold(const files::path& file) : held(_wfsopen(file.c_str(), L"rb", _SH_DENYRW)) { REQUIRE(held); }
     ~Hold() { fclose(held); }
 };
+
+// Lets go of a file a moment after taking it, as a reader or a virus scanner does.
+static std::jthread briefly(const files::path& file) {
+    return std::jthread([held = std::make_unique<Hold>(file)]() mutable {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        held.reset();
+    });
+}
 
 struct Folders {
     files::path folder = files::temp_directory_path() / ("orrery project " + std::to_string(orrery::platform::pid()));
@@ -336,6 +348,59 @@ TEST_CASE_FIXTURE(Folders, "erasing a file another program holds is busy") {
     auto lamp = id("e_7f3k2m9q4d1x");
     Hold hold(project.file(scene, lamp));
     refused(project.erase(scene, lamp), "busy", "scenes/" + scene.text() + "/objects/e_7f3k2m9q4d1x.json");
+}
+
+TEST_CASE_FIXTURE(Folders, "a read, a save and an erase wait for a file that is soon let go") {
+    auto [project, scene] = lit(folder);
+    auto lamp = id("e_7f3k2m9q4d1x");
+    auto target = project.file(scene, lamp);
+    {
+        auto holder = briefly(target);
+        CHECK(project.read(scene, schema, migrations).ok());
+    }
+    {
+        auto holder = briefly(target);
+        CHECK(project.save(scene, record("e_7f3k2m9q4d1x", "Lantern")).ok());
+    }
+    {
+        auto holder = briefly(target);
+        CHECK(project.erase(scene, lamp).ok());
+    }
+    CHECK_FALSE(files::exists(target));
+}
+
+TEST_CASE_FIXTURE(Folders, "a settings file that isn't there is not waited for") {
+    auto project = Project::create(folder, "Test").value();
+    files::remove(folder / "settings/simulation.json");
+    auto start = orrery::platform::now();
+    for (int attempt = 0; attempt < 40; attempt++) project.settings("simulation");
+    // Forty waits would be two seconds.
+    CHECK(orrery::platform::now() - start < 1.0);
+}
+
+TEST_CASE_FIXTURE(Folders, "an object erased while its scene is being read is left out") {
+    auto [project, scene] = lit(folder);
+    auto random = orrery::Random(5);
+    std::vector<Id> saved;
+    for (int number = 0; number < 400; number++) {
+        Record made;
+        made.id = Id::make(Id::Kind::object, random);
+        made.name = "Lamp";
+        REQUIRE(project.save(scene, made).ok());
+        saved.push_back(made.id);
+    }
+
+    std::atomic<bool> done = false;
+    std::jthread eraser([&] {
+        for (auto each : saved) project.erase(scene, each);
+        done = true;
+    });
+    std::string refusal;
+    while (!done) {
+        auto outcome = project.read(scene, schema, migrations);
+        if (!outcome.ok()) refusal = outcome.error().code;
+    }
+    CHECK(refusal == "");
 }
 
 TEST_CASE_FIXTURE(Folders, "missing settings read as their defaults") {
