@@ -12,6 +12,9 @@
 
 namespace orrery {
 
+// In levels, counting an object at the top as one. flecs is built for 128, and somewhere past 3000 it overflows the stack.
+constexpr int depthLimit = 100;
+
 // flecs calls these to make, move and unmake components. Each is handed a run of them, and the hooks' ctx says which component.
 static const Component& described(const ecs_type_info_t* info) { return *static_cast<const Component*>(info->hooks.ctx); }
 
@@ -101,6 +104,31 @@ static Error notHeld(Id id, std::string path) {
     return {"notFound", std::move(path), "The object doesn't have that component. Add it first.", "", id.text()};
 }
 
+static Error tooDeep(Id parent) {
+    return {"range", "parent", "Objects can only sit 100 levels deep. Put it higher up.", "at most 100 levels", parent.text()};
+}
+
+// The level an object is at: 1 at the top, and 0 for the empty ID.
+static int level(const World& world, Id id) {
+    int count = 0;
+    for (auto above = id; above; above = world.parent(above)) count++;
+    return count;
+}
+
+// How many levels an object and everything under it take up. A row at a time, so that it doesn't recurse.
+static int height(const World& world, Id id) {
+    int levels = 0;
+    for (std::vector<Id> row{id}; !row.empty(); levels++) {
+        std::vector<Id> below;
+        for (auto each : row) {
+            auto under = world.children(each);
+            below.insert(below.end(), under.begin(), under.end());
+        }
+        row = std::move(below);
+    }
+    return levels;
+}
+
 World::World(const Schema& schema) : schema(schema), store(std::make_unique<Store>()) {}
 
 World::~World() = default;
@@ -108,6 +136,7 @@ World::~World() = default;
 Result<Ok> World::create(Id id, std::string name, Id parent) {
     if (has(id)) return Error{"taken", "id", "An object already has that ID. Make a new one.", "", id.text()};
     if (parent && !has(parent)) return noObject(parent, "parent");
+    if (level(*this, parent) >= depthLimit) return tooDeep(parent);
 
     auto entity = ecs_new(store->ecs);
     ecs_set_id(store->ecs, entity, store->identity, sizeof(Id), &id);
@@ -149,6 +178,7 @@ Result<Ok> World::reparent(Id id, Id parent) {
     if (parent && !has(parent)) return noObject(parent, "parent");
     for (auto above = parent; above; above = this->parent(above))
         if (above == id) return Error{"cycle", "parent", "An object can't go under itself or anything below it.", "", parent.text()};
+    if (level(*this, parent) + height(*this, id) > depthLimit) return tooDeep(parent);
 
     auto entity = store->objects.at(id).entity;
     if (parent)

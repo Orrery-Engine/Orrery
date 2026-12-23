@@ -289,3 +289,53 @@ TEST_CASE_FIXTURE(Fixture, "whatever a system leaves in memory hashes without th
 
     CHECK(orrery::hash(world) == healthy);
 }
+
+// Objects each under the one before, so the one at index 0 is at level 1.
+static std::vector<orrery::Id> chain(orrery::World& world, Fixture& fixture, int length) {
+    std::vector<orrery::Id> made;
+    for (int each = 0; each < length; each++) {
+        auto id = fixture.fresh();
+        REQUIRE(world.create(id, "Link", each ? made.back() : orrery::Id{}).ok());
+        made.push_back(id);
+    }
+    return made;
+}
+
+TEST_CASE_FIXTURE(Fixture, "a hundred levels can be created and the next is refused") {
+    orrery::World world(schema);
+    auto links = chain(world, *this, 100);
+    auto refused = world.create(fresh(), "Deeper", links.back());
+    REQUIRE_FALSE(refused.ok());
+    CHECK(refused.error().code == "range");
+    CHECK(refused.error().path == "parent");
+    CHECK(refused.error().got == links.back().text());
+    CHECK(world.count() == 100);
+}
+
+TEST_CASE_FIXTURE(Fixture, "a move is refused when the deepest object under it would pass a hundred levels") {
+    orrery::World world(schema);
+    auto links = chain(world, *this, 100);
+    // Three levels on one side and two on the other, both ways round, so that neither the first child nor the last will do.
+    for (bool deepFirst : {true, false}) {
+        auto top = fresh(), one = fresh(), two = fresh(), bottom = fresh();
+        world.create(top, "Top");
+        world.create(one, "One", top);
+        world.create(two, "Two", top);
+        world.create(bottom, "Bottom", (one < two) == deepFirst ? one : two);
+
+        auto refused = world.reparent(top, links[97]);
+        REQUIRE_FALSE(refused.ok());
+        CHECK(refused.error().code == "range");
+        CHECK(refused.error().path == "parent");
+        CHECK_FALSE(world.parent(top));
+
+        CHECK(world.reparent(top, links[96]).ok());
+        world.destroy(top);
+    }
+}
+
+TEST_CASE_FIXTURE(Fixture, "a move that would make a loop says cycle even when it is also too deep") {
+    orrery::World world(schema);
+    auto links = chain(world, *this, 100);
+    CHECK(world.reparent(links.front(), links.back()).error().code == "cycle");
+}
