@@ -45,7 +45,7 @@ kbd { font: inherit; }
 .editor[data-layout="2"] > .panel:not(.view) { display: none; grid-area: view; z-index: 1; margin-top: var(--head); }
 .editor[data-layout="2"][data-open~="scene"] { --left: clamp(230px, 16cqw, 300px); }
 .editor[data-layout="2"][data-open~="inspector"] { --right: clamp(320px, 20cqw, 384px); }
-.editor[data-layout="2"][data-open~="activity"] { --right: clamp(360px, 25cqw, 460px); }
+.editor[data-layout="2"][data-open~="activity"] { --right: clamp(calc(var(--side) + 14px), 25cqw, 460px); }
 .editor[data-layout="2"][data-open~="strip"] { --under: clamp(190px, 27cqh, 280px); }
 .editor[data-layout="2"][data-open~="scene"] > .tree { display: flex; justify-self: start; width: var(--left); }
 .editor[data-layout="2"][data-open~="inspector"] > .inspector, .editor[data-layout="2"][data-open~="activity"] > .activity { display: flex; justify-self: end; width: var(--right); }
