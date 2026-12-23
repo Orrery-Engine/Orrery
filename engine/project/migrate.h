@@ -14,7 +14,8 @@ namespace orrery {
 class Project;
 class Schema;
 
-// The steps that bring a file written by an older Orrery up to date. kind is "object", "scene", "prefab" or "settings".
+// The steps that bring a file written by an older Orrery up to date. kind is "object", "scene", "prefab", "settings" or
+// "project".
 class Migrations {
 public:
     // lift turns a file of version from into the next one. It needn't set v.
