@@ -10,7 +10,7 @@ const present = () => Math.floor(at(14, 32, 19) + (Date.now() - opened) / 1000);
 
 function tree() {
     const list = document.getElementById("tree");
-    const focused = list.contains(document.activeElement) && document.activeElement.dataset.id;
+    const focused = list.contains(document.activeElement) && document.activeElement.closest(".row").dataset.id;
 
     document.getElementById("count").textContent = objects.length;
     list.innerHTML = objects.map((object, index) => {
@@ -109,4 +109,7 @@ undo();
 inspector(chosen);
 for (const segments of document.querySelectorAll(".segments")) glide(segments, true);
 sized.observe(document.querySelector(".picture"));
-setTimeout(land, 6000);
+burning();
+// The room is seen dark for a moment before the frame settles round it.
+setTimeout(arrange, calm.matches ? 0 : 280);
+setTimeout(land, 3000);

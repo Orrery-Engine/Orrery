@@ -3,28 +3,20 @@
 
 const view = document.getElementById("view");
 
-// Where the room's floor and ceiling lines meet in the picture, so the z arrow points into the room.
-const vanishing = [830, 420];
-// How far into the room the camera stands, and how many pixels a metre covers one metre in front of it. Both are guesses.
-// The picture can't be taken again, so a moved object's marks are carried to where it would roughly appear.
-const eye = 0.3;
-const reach = 500;
-
 const homes = new Map(objects.map((object) => [object, object.values["transform.position"]]));
 // The makers whose change has just landed. Their outlines are bright until they settle.
 const lit = new Set();
 // How many of the picture's pixels one pixel of the screen covers, so lines keep their weight whatever size the view is.
 let unit = 1;
 
-// Where a point of the picture belongs once its object has moved from where it stood when the picture was taken.
+// Where a point of the picture belongs once its object has moved from where it stood when the picture was taken. The point is
+// taken out into the room, moved as the object was, and seen by the camera again.
 function carried(object) {
     const home = homes.get(object);
     const here = object.values["transform.position"];
-    const depth = Math.max(0.5, home[2] - eye);
-    const shrink = depth / Math.max(0.2, depth + here[2] - home[2]);
-    const across = ((here[0] - home[0]) * reach) / depth;
-    const up = ((here[1] - home[1]) * reach) / depth;
-    return ([x, y]) => [vanishing[0] + (x + across - vanishing[0]) * shrink, vanishing[1] + (y - up - vanishing[1]) * shrink];
+    if (same(home, here)) return (point) => point;
+    const forward = Math.max(0.3, camera.see(home)[2]);
+    return (point) => camera.project(camera.unproject(point, forward).map((part, axis) => part + here[axis] - home[axis]));
 }
 
 // An object's outline as lists of points. A light has no shape in the picture, so it gets a ring where it stands.
@@ -55,8 +47,9 @@ function seat(object) {
 }
 
 function arrows([x, y]) {
-    const depth = Math.hypot(vanishing[0] - x, vanishing[1] - y);
-    const axes = { x: [1, 0.03, 88], y: [0, -1, 88], z: [(vanishing[0] - x) / depth, (vanishing[1] - y) / depth, 66] };
+    // The x arrow points away from where the room's crosswise lines meet, and the z arrow toward where its long lines do.
+    const toward = ([left, top], way) => [(left - x) * way, (top - y) * way].map((part) => part / Math.hypot(left - x, top - y));
+    const axes = { x: [...toward(camera.vanishing.x, -1), 88], y: [0, -1, 88], z: [...toward(camera.vanishing.z, 1), 66] };
 
     return Object.entries(axes).map(([axis, [across, down, long]]) => {
         const along = (far, aside = 0) => [x + (across * far - down * aside) * unit, y + (down * far + across * aside) * unit];
@@ -112,7 +105,7 @@ view.addEventListener("click", (event) => {
 
 const sized = new ResizeObserver(([entry]) => {
     unit = 1600 / entry.contentRect.width;
-    document.getElementById("marks").style.setProperty("--unit", unit);
+    document.querySelector(".picture").style.setProperty("--unit", unit);
     marks();
 });
 

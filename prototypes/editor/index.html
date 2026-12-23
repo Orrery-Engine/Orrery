@@ -34,13 +34,17 @@
     <div class="right">
         <button class="pill presence" id="presence"></button>
         <div class="pill toggles" role="group" aria-label="Panels">
-            <button aria-pressed="true" title="Scene"><i data-icon="panel-left"></i></button>
-            <button aria-pressed="true" title="Shelf"><i data-icon="panel-bottom"></i></button>
-            <button aria-pressed="true" title="Inspector and makers"><i data-icon="panel-right"></i></button>
+            <button data-side="left" aria-pressed="true" title="Scene"><i data-icon="panel-left"></i></button>
+            <button data-side="bottom" aria-pressed="true" title="Shelf"><i data-icon="panel-bottom"></i></button>
+            <button data-side="right" aria-pressed="true" title="Inspector and makers"><i data-icon="panel-right"></i></button>
         </div>
-        <button class="play" id="play"><i data-icon="play" data-size="14"></i>Play</button>
     </div>
 </header>
+
+<button class="play" id="play">
+    <span><i data-icon="play" data-size="14"></i>Play</span>
+    <span><svg class="icon" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>Stop</span>
+</button>
 
 <main class="frame">
     <section class="panel scene" aria-label="Scene">
@@ -54,7 +58,11 @@
 
     <section class="view" id="view" aria-label="Game view">
         <div class="picture">
-            <img src="front-room.png" alt="A candle-lit front room: a boarded window on the left, a table under a sheet, a door at the far end.">
+            <div class="photo">
+                <img src="front-room.png" width="1600" height="900" alt="A candle-lit front room: a boarded window on the left, a table under a sheet, a door at the far end.">
+                <canvas class="light" width="1600" height="900" aria-hidden="true"></canvas>
+                <canvas class="light" width="1600" height="900" aria-hidden="true"></canvas>
+            </div>
             <svg class="marks" id="marks" viewBox="0 0 1600 900" aria-hidden="true"></svg>
             <div class="tags" id="tags"></div>
         </div>
@@ -69,7 +77,7 @@
         <div class="glass options" role="group" aria-label="View options">
             <button title="Grid"><i data-icon="grid-3x3"></i></button>
             <button title="Focus on the selection (F)"><i data-icon="focus"></i></button>
-            <button title="Show only the view"><i data-icon="expand"></i></button>
+            <button id="alone" aria-pressed="false" title="Show only the view (Tab)"><i data-icon="expand"></i></button>
         </div>
 
         <button class="glass through" id="through" title="The game view looks through this camera"></button>
@@ -103,7 +111,7 @@
                 <button role="tab" aria-selected="false">Console<span class="alert" title="1 error"></span></button>
             </div>
             <label class="field search"><i data-icon="search"></i><input placeholder="Find content" aria-label="Find content"></label>
-            <button class="tool" title="Close the shelf"><i data-icon="chevron-down"></i></button>
+            <button class="tool" id="shut" title="Close the shelf"><i data-icon="chevron-down"></i></button>
         </header>
         <ul class="assets" id="assets"></ul>
     </section>
@@ -124,8 +132,11 @@
 <script src="values.js"></script>
 <script src="inspector.js"></script>
 <script src="picker.js"></script>
+<script src="camera.js"></script>
+<script src="light.js"></script>
 <script src="viewport.js"></script>
 <script src="makers.js"></script>
+<script src="stage.js"></script>
 <script src="editor.js"></script>
 </body>
 </html>

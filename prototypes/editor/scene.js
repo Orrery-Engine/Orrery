@@ -85,6 +85,7 @@ const changes = [
 
 // These arrive one at a time while the page is open, so the makers can be seen working.
 const coming = [
+    { maker: "Otis", on: "Lamp", path: "light.lumens", now: 880 },
     { maker: "Halden", on: "Door", path: "script.sound", now: "door-creak" },
     { maker: "Wren", on: "Ribbon", path: "transform.rotation", now: [0, 41, 0] },
     { maker: "Otis", on: "Moon", path: "light.lumens", now: 840 },

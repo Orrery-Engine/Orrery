@@ -31,8 +31,11 @@ function entry(change) {
 
 function feed() {
     const list = document.getElementById("feed");
+    // Somebody reading further down keeps their place when a line arrives at the top.
+    const reading = list.scrollTop && list.scrollHeight - list.scrollTop;
     list.innerHTML = changes.toReversed().map(entry).join("");
-    if (changes.length > told) {
+    if (reading) list.scrollTop = list.scrollHeight - reading;
+    if (changes.length > told && !reading) {
         // The new line fades in while the rest moves down by its height to make room.
         list.style.setProperty("--drop", `${list.firstElementChild.offsetHeight}px`);
         list.classList.remove("landing");
@@ -42,7 +45,46 @@ function feed() {
     told = changes.length;
 }
 
-const busy = () => held || document.querySelector(":popover-open") || panel.contains(document.activeElement);
+// A slider keeps the focus after it's let go, so focus alone doesn't mean somebody is busy. Typing does.
+const busy = () => held || document.querySelector(":popover-open") || (panel.contains(document.activeElement) && document.activeElement.matches("input"));
+
+// A maker's change to a number counts through the values between, so the inspector, the marks and the light all go there together.
+const crossing = 1300;
+let arriving;
+
+function travel(object, path, from, to) {
+    const list = Array.isArray(to);
+    const start = performance.now();
+    // Whole numbers are counted in whole numbers.
+    const finest = [from, to].flat().every(Number.isInteger) ? 1 : 100;
+    const between = (one, other, share) => Math.round((one + (other - one) * share) * finest) / finest;
+    const set = (share) => {
+        object.values[path] = share === 1 ? to : list ? to.map((part, axis) => between(from[axis], part, share)) : between(from, to, share);
+        if (object === chosen) {
+            sync(object, path);
+            panel.querySelector(`[data-path="${path}"]`)?.classList.toggle("travelling", share < 1);
+        }
+        marks();
+    };
+    const count = (now) => {
+        const part = Math.min(1, Math.max(0, (now - start) / crossing));
+        set(part * part * (3 - 2 * part));
+        if (part < 1) arriving.next = requestAnimationFrame(count);
+        else arriving = null;
+    };
+    set(0);
+    arriving = {
+        next: requestAnimationFrame(count),
+        // A person who takes hold of a value in the inspector gets the one the maker sent, at once.
+        finish() {
+            cancelAnimationFrame(arriving.next);
+            arriving = null;
+            set(1);
+        },
+    };
+}
+
+for (const kind of ["pointerdown", "keydown"]) panel.addEventListener(kind, () => arriving?.finish(), true);
 
 // One of the changes scene.js holds in `coming` arrives every few seconds. It waits while a person is in the middle of one of their own.
 function land() {
@@ -56,5 +98,6 @@ function land() {
     object.values[next.path] = next.now;
     flash(next.maker);
     record(next.maker, object, next.path, was);
+    if (typeof next.now !== "string" && typeof next.now !== "boolean" && !calm.matches) travel(object, next.path, was, next.now);
     setTimeout(land, 7000);
 }

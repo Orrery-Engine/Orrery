@@ -1,15 +1,23 @@
 /* The view: the game's picture, the marks drawn on it, and the controls that float over it. */
 
-.view { position: relative; overflow: hidden; container-type: size; border-radius: var(--wide); background: #000; box-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 16px 40px -12px rgb(0 0 0 / 0.7); }
+.view { position: relative; overflow: hidden; container-type: size; border-radius: calc(var(--wide) * var(--bar)); background: #000; box-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 16px 40px -12px rgb(0 0 0 / 0.7); }
 
 /* The picture covers the view whatever shape the view is, and everything drawn on it is placed in the picture's own 1600 by 900.
    When the sides are cut off, more is cut from the right, where the room is dark. */
-.picture { --across: max(100cqw, 100cqh * 16 / 9); position: absolute; top: calc((100cqh - var(--across) * 9 / 16) / 2); left: calc((100cqw - var(--across)) * 0.3); width: var(--across); aspect-ratio: 16 / 9; }
-.picture img { display: block; width: 100%; height: 100%; }
+.picture { --unit: 1; --across: max(100cqw, 100cqh * 16 / 9); position: absolute; top: calc((100cqh - var(--across) * 9 / 16) / 2); left: calc((100cqw - var(--across)) * 0.3); width: var(--across); aspect-ratio: 16 / 9; }
+/* The photograph keeps its own size and is scaled to fit, which the graphics card can do without painting it again. Nothing drawn
+   on it is scaled, so lines and names keep their weight. */
+.photo { position: absolute; isolation: isolate; width: 1600px; height: 900px; transform: scale(calc(1 / var(--unit))); transform-origin: 0 0; will-change: transform; }
+.photo img { display: block; }
+/* light.js draws what the light does to the picture: how much each spot is dimmed, then how much it is lifted. */
+.light { position: absolute; inset: 0; mix-blend-mode: multiply; pointer-events: none; }
+.light + .light { mix-blend-mode: color-dodge; }
 /* The rim sits over the picture, so the view keeps an edge where the room is as dark as the backdrop. */
-.view::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.06); pointer-events: none; }
+.view::after { --bar: inherit; content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.06); opacity: var(--bar); pointer-events: none; }
 
-.marks, .tags { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+/* `--marks` goes from 1 to 0 as the game starts, and everything that belongs to the editor leaves the picture with it. */
+.marks, .tags { position: absolute; inset: 0; width: 100%; height: 100%; opacity: var(--marks); pointer-events: none; }
+.view > .glass { opacity: var(--marks); }
 
 /* Line weights are in screen pixels. `--unit` is how many of the picture's pixels one screen pixel covers. */
 .marks * { fill: none; stroke-linejoin: round; stroke-linecap: round; }
@@ -77,8 +85,8 @@
 .dock .wide { display: flex; gap: 6px; width: auto; padding: 0 12px 0 10px; }
 .dock hr { width: 1px; height: 18px; margin: 0 6px; border: 0; background: rgb(255 255 255 / 0.14); }
 .dock [aria-checked="true"], .dock [aria-checked="true"]:hover { background: var(--accent); color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 1px 3px rgb(0 0 0 / 0.4); }
-.dock [aria-pressed="true"] { color: #fff; }
-.dock [aria-pressed="true"] .icon { color: var(--accentBright); }
+.dock [aria-pressed="true"], .options [aria-pressed="true"] { color: #fff; }
+.dock [aria-pressed="true"] .icon, .options [aria-pressed="true"] .icon { color: var(--accentBright); }
 
 /* Names on the picture. The selected object gets a glass label beside its arrows. A maker's work gets a small tag, quiet until
    that maker's change lands. */
