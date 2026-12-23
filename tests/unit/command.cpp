@@ -1,0 +1,365 @@
+#include "command/command.h"
+#include "core/hash.h"
+#include "describe/builtin.h"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <limits>
+#include <string>
+#include <utility>
+#include <vector>
+
+using orrery::Id;
+using orrery::Json;
+
+namespace {
+
+// Sorts after the built-in components, so it's the last one a create walks.
+struct Zone {
+    double radius = 1;
+};
+
+orrery::Schema withBuiltin() {
+    orrery::Schema schema;
+    orrery::builtin(schema);
+    return schema;
+}
+
+std::string quoted(Id id) { return "\"" + id.text() + "\""; }
+
+std::string idOnly(Id id) { return "{\"id\": " + quoted(id) + "}"; }
+
+// value and expect are JSON text, and an empty expect leaves it out.
+std::string params(Id id, const std::string& path, const std::string& value, const std::string& expect = "") {
+    auto text = "{\"id\": " + quoted(id) + ", \"path\": \"" + path + "\", \"value\": " + value;
+    if (!expect.empty()) text += ", \"expect\": " + expect;
+    return text + "}";
+}
+
+std::string component(Id id, const std::string& name) { return "{\"id\": " + quoted(id) + ", \"component\": \"" + name + "\"}"; }
+
+struct Desk {
+    orrery::Schema schema;
+    orrery::Random ids{3};
+    orrery::World world;
+    orrery::Migrations migrations;
+    orrery::Commands commands;
+
+    Desk() : schema(withBuiltin()), world(schema), commands(schema, migrations) {}
+
+    orrery::Result<orrery::Applied> run(const char* method, const std::string& text, const char* maker = "remy") {
+        return commands.apply(world, {method, orrery::parse(text).value(), maker}, ids);
+    }
+
+    Id create(const std::string& text) { return Id::parse(run("object.create", text).value().result["id"].asText()).value(); }
+
+    Id make(const std::string& name, Id parent = {}) {
+        auto under = parent ? ", \"parent\": " + quoted(parent) : "";
+        return create("{\"name\": \"" + name + "\"" + under + "}");
+    }
+
+    Id lamp(Id parent = {}) {
+        auto under = parent ? ", \"parent\": " + quoted(parent) : "";
+        return create("{\"name\": \"Lamp\", \"components\": {\"light\": {}}" + under + "}");
+    }
+
+    // One of each writing method. Under room go three objects whose IDs sort deepest first, so a delete's inverse has to
+    // order them itself, and the deepest has a light away from its defaults.
+    std::vector<std::pair<const char*, std::string>> cases(Id room, Id lit) {
+        auto wing = Id::parse("e_zzzzzzzzzzzz").value(), shelf = Id::parse("e_mmmmmmmmmmmm").value();
+        auto book = Id::parse("e_111111111111").value();
+        create("{\"name\": \"Wing\", \"id\": " + quoted(wing) + ", \"parent\": " + quoted(room) + "}");
+        create("{\"name\": \"Shelf\", \"id\": " + quoted(shelf) + ", \"parent\": " + quoted(wing) + "}");
+        create("{\"name\": \"Book\", \"id\": " + quoted(book) + ", \"parent\": " + quoted(shelf) +
+               ", \"components\": {\"light\": {\"colour\": [0.5, 0.25, 1], \"kind\": \"spot\", \"lumens\": 5}}}");
+
+        return {
+            {"object.set", params(lit, "light.lumens", "450")},
+            {"object.set", params(lit, "name", "\"Lantern\"")},
+            {"object.set", params(lit, "parent", quoted(shelf))},
+            {"object.set", params(lit, "parent", "null")},
+            {"object.add", component(lit, "transform")},
+            {"object.remove", component(book, "light")},
+            {"object.create", "{\"name\": \"Desk\", \"parent\": " + quoted(room) +
+                                  ", \"components\": {\"light\": {\"lumens\": 90}, \"transform\": {}}}"},
+            {"object.delete", idOnly(room)},
+        };
+    }
+};
+
+} // namespace
+
+TEST_CASE_FIXTURE(Desk, "creating an object with a light gives it an ID and its values") {
+    auto made = run("object.create", R"({"name": "Lamp", "components": {"light": {"lumens": 450}}})").value();
+    auto id = orrery::Id::parse(made.result["id"].asText()).value();
+    CHECK(world.get(id, "light", "lumens").value() == orrery::Json(450.0));
+    CHECK(made.saved == std::vector<orrery::Id>{id});
+}
+
+TEST_CASE_FIXTURE(Desk, "setting a value reports the one it replaced") {
+    auto id = lamp();
+    auto set = run("object.set", params(id, "light.lumens", "450")).value();
+    CHECK(set.result["was"] == orrery::Json(800.0));
+    CHECK(set.touched[0].path == "light.lumens");
+}
+
+TEST_CASE_FIXTURE(Desk, "a set that expected a different value is refused as stale and changes nothing") {
+    auto id = lamp();
+    auto before = orrery::hash(world);
+    auto set = run("object.set", params(id, "light.lumens", "450", "100"));
+    CHECK(set.error().code == "stale");
+    CHECK(set.error().got == "800.0");
+    CHECK(set.error().want == "100.0");
+    CHECK(orrery::hash(world) == before);
+}
+
+TEST_CASE_FIXTURE(Desk, "a bad value is refused with the path and what was wanted") {
+    auto id = lamp();
+    CHECK(run("object.set", params(id, "light.lumens", "-1")).error().code == "range");
+    CHECK(run("object.set", params(id, "light.mass", "2")).error().path == "light.mass");
+    CHECK(run("object.set", params(id, "wings.span", "2")).error().code == "unknown");
+}
+
+TEST_CASE_FIXTURE(Desk, "a command for an object that was just deleted is refused and nothing is created") {
+    auto id = lamp();
+    run("object.delete", idOnly(id));
+    auto late = run("object.set", params(id, "light.lumens", "450"));
+    CHECK(late.error().code == "notFound");
+    CHECK(world.count() == 0);
+}
+
+TEST_CASE_FIXTURE(Desk, "applying a command's inverse puts the world back") {
+    auto room = make("Room"), id = lamp(room);
+    for (auto [method, text] : cases(room, id)) {
+        CAPTURE(method);
+        CAPTURE(text);
+        auto before = orrery::hash(world);
+        auto done = commands.apply(world, {method, orrery::parse(text).value(), "remy"}, ids).value();
+        CHECK(orrery::hash(world) != before);
+        for (auto& undo : done.inverse) {
+            auto undone = commands.apply(world, undo, ids);
+            CHECK_MESSAGE(undone.ok(), undo.method, " ", orrery::write(undo.params));
+        }
+        CHECK(orrery::hash(world) == before);
+    }
+}
+
+TEST_CASE_FIXTURE(Desk, "a command without a maker is refused") {
+    CHECK(run("object.create", R"({"name": "Lamp"})", "").error().path == "maker");
+    CHECK(world.count() == 0);
+}
+
+TEST_CASE_FIXTURE(Desk, "describing with no params lists every method and component") {
+    auto all = commands.describe(orrery::parse("{}").value());
+    CHECK(all["methods"].asMap().size() == 7);
+    CHECK(all["components"].asList().size() == 2);
+    CHECK(commands.describe(orrery::parse(R"({"component": "light"})").value()) == orrery::describe(*schema.find("light")));
+}
+
+TEST_CASE_FIXTURE(Desk, "describing a method gives its params, and an unknown name gives null") {
+    CHECK(commands.describe(orrery::parse(R"({"method": "object.set"})").value()).has("expect"));
+    CHECK(commands.describe(orrery::parse(R"({"method": "object.fly"})").value()).isNull());
+    CHECK(commands.describe(orrery::parse(R"({"component": "wings"})").value()).isNull());
+}
+
+TEST_CASE_FIXTURE(Desk, "reading commands are marked as not writing") {
+    CHECK_FALSE(commands.writes("object.get"));
+    CHECK_FALSE(commands.writes("object.list"));
+    CHECK(commands.writes("object.set"));
+}
+
+TEST_CASE_FIXTURE(Desk, "a create with a bad value in its last component leaves no object behind") {
+    schema.add<Zone>("zone", "", {orrery::field("radius", &Zone::radius)});
+    REQUIRE(schema.all().back()->name == "zone");
+    auto before = orrery::hash(world);
+    auto made = run("object.create",
+                    R"({"name": "Lamp", "components": {"light": {"lumens": 1}, "transform": {}, "zone": {"radius": "wide"}}})");
+    CHECK(made.error().code == "mismatch");
+    CHECK(made.error().path == "zone.radius");
+    CHECK(orrery::hash(world) == before);
+}
+
+TEST_CASE_FIXTURE(Desk, "a delete's undo refused partway can itself be undone") {
+    auto room = make("Room");
+    auto top = make("Link", room);
+    auto bottom = top;
+    for (int each = 1; each < 10; each++) bottom = make("Link", bottom);
+    Id deep = make("Step");
+    for (int each = 1; each < 95; each++) deep = make("Step", deep);
+
+    auto deleted = run("object.delete", idOnly(top), "remy").value();
+    REQUIRE(run("object.set", params(room, "parent", quoted(deep)), "otis").ok());
+    auto before = orrery::hash(world);
+
+    // Room is now 96 levels down, so four of the ten links fit under it.
+    std::vector<orrery::Command> back;
+    bool refused = false;
+    for (const auto& undo : deleted.inverse) {
+        auto held = orrery::hash(world);
+        auto done = commands.apply(world, undo, ids);
+        if (!done.ok()) {
+            CHECK(done.error().code == "range");
+            CHECK(orrery::hash(world) == held);
+            refused = true;
+            break;
+        }
+        back.insert(back.begin(), done.value().inverse.begin(), done.value().inverse.end());
+    }
+    REQUIRE(refused);
+    CHECK(back.size() == 4);
+
+    for (const auto& undo : back) CHECK(commands.apply(world, undo, ids).ok());
+    CHECK(orrery::hash(world) == before);
+}
+
+TEST_CASE_FIXTURE(Desk, "a refused command says why and leaves the world alone") {
+    auto room = make("Room"), id = lamp(room);
+    auto missing = Id::parse("e_222222222222").value();
+    auto here = quoted(id), gone = quoted(missing);
+    auto with = [](const std::string& more) { return "{\"name\": \"X\", " + more + "}"; };
+
+    struct Refusal {
+        const char* method;
+        std::string text;
+        const char* code;
+        const char* path;
+    };
+    std::vector<Refusal> refusals{
+        {"object.fly", "{}", "unknown", "method"},
+
+        {"object.create", "{}", "invalid", "name"},
+        {"object.create", R"({"name": 5})", "mismatch", "name"},
+        {"object.create", with("\"id\": " + here), "taken", "id"},
+        {"object.create", with(R"("id": "lamp")"), "invalid", "id"},
+        {"object.create", with(R"("id": "s_222222222222")"), "invalid", "id"},
+        {"object.create", with("\"parent\": " + gone), "notFound", "parent"},
+        {"object.create", with(R"("parent": 5)"), "invalid", "parent"},
+        {"object.create", with(R"("components": [])"), "mismatch", "components"},
+        {"object.create", with(R"("components": {"wings": {}})"), "unknown", "wings"},
+        {"object.create", with(R"("components": {"parent": "e_222222222222"})"), "unknown", "parent"},
+        {"object.create", with(R"("components": {"prefab": "p_222222222222"})"), "unknown", "prefab"},
+        {"object.create", with(R"("components": {"v": 9})"), "unknown", "v"},
+        {"object.create", with(R"("components": {"light": 5})"), "mismatch", "light"},
+        {"object.create", with(R"("components": {"light": {"mass": 1}})"), "unknown", "light.mass"},
+        {"object.create", with(R"("components": {"light": {"lumens": -1}})"), "range", "light.lumens"},
+
+        {"object.delete", "{}", "invalid", "id"},
+        {"object.delete", idOnly(missing), "notFound", "id"},
+
+        {"object.set", "{\"id\": " + here + ", \"path\": \"parent\"}", "invalid", "value"},
+        {"object.set", "{\"id\": " + here + ", \"value\": 1}", "invalid", "path"},
+        {"object.set", params(missing, "name", "\"X\""), "notFound", "id"},
+        {"object.set", params(id, "light", "1"), "unknown", "light"},
+        {"object.set", params(id, "light.lumens", "\"dim\""), "mismatch", "light.lumens"},
+        {"object.set", params(id, "light.lumens", "-1"), "range", "light.lumens"},
+        {"object.set", params(id, "transform.position", "[1, 2, 3]"), "notFound", "transform.position"},
+        {"object.set", params(id, "light.lumens", "1", "\"dim\""), "mismatch", "light.lumens"},
+        {"object.set", params(id, "name", "5"), "mismatch", "name"},
+        {"object.set", params(id, "name", "\"X\"", "\"Lantern\""), "stale", "name"},
+        {"object.set", params(id, "parent", "5"), "invalid", "parent"},
+        {"object.set", params(id, "parent", "null", "null"), "stale", "parent"},
+        {"object.set", params(id, "parent", "null", "\"top\""), "invalid", "parent"},
+        {"object.set", params(id, "parent", gone), "notFound", "parent"},
+        {"object.set", params(room, "parent", here), "cycle", "parent"},
+
+        {"object.add", component(id, "light"), "taken", "light"},
+        {"object.add", component(id, "wings"), "unknown", "wings"},
+        {"object.add", component(missing, "light"), "notFound", "id"},
+        {"object.add", idOnly(id), "invalid", "component"},
+
+        {"object.remove", component(id, "transform"), "notFound", "transform"},
+        {"object.remove", component(id, "wings"), "unknown", "wings"},
+        {"object.remove", component(missing, "light"), "notFound", "id"},
+        {"object.remove", idOnly(id), "invalid", "component"},
+
+        {"object.get", idOnly(missing), "notFound", "id"},
+        {"object.list", "{\"under\": " + gone + "}", "notFound", "under"},
+        {"object.list", R"({"under": null})", "invalid", "under"},
+    };
+
+    auto before = orrery::hash(world);
+    for (const auto& [method, text, code, path] : refusals) {
+        CAPTURE(method);
+        CAPTURE(text);
+        auto done = run(method, text);
+        REQUIRE_FALSE(done.ok());
+        CHECK(done.error().code == code);
+        CHECK(done.error().path == path);
+        CHECK_FALSE(done.error().detail.empty());
+        CHECK(orrery::hash(world) == before);
+    }
+}
+
+TEST_CASE_FIXTURE(Desk, "an expected value is compared as the field would hold it") {
+    auto id = lamp();
+    CHECK(run("object.set", params(id, "light.lumens", "450", "800")).ok());
+    CHECK(run("object.set", params(id, "name", "\"Lantern\"", "\"Lamp\"")).ok());
+    CHECK(run("object.set", params(id, "parent", "null", "null")).ok());
+}
+
+TEST_CASE_FIXTURE(Desk, "an object at the top was under null") {
+    auto id = lamp();
+    CHECK(run("object.set", params(id, "parent", "null")).value().result["was"].isNull());
+}
+
+TEST_CASE_FIXTURE(Desk, "a change reports what it touched and which files to write or remove") {
+    auto room = make("Room");
+    auto made = run("object.create", R"({"name": "Lamp"})").value();
+    auto id = Id::parse(made.result["id"].asText()).value();
+    REQUIRE(made.touched.size() == 1);
+    CHECK(made.touched[0].path == "");
+
+    auto added = run("object.add", component(id, "light")).value();
+    CHECK(added.touched[0].path == "light");
+    CHECK(added.saved == std::vector<Id>{id});
+    CHECK(added.result == orrery::parse("{}").value());
+    CHECK(run("object.remove", component(id, "light")).value().touched[0].path == "light");
+
+    REQUIRE(run("object.set", params(id, "parent", quoted(room))).ok());
+    auto deleted = run("object.delete", idOnly(room)).value();
+    std::vector<Id> both{room, id};
+    std::ranges::sort(both);
+    CHECK(deleted.erased == both);
+    CHECK(deleted.saved.empty());
+    CHECK(deleted.result["deleted"] == Json(Json::List{both[0].text(), both[1].text()}));
+    REQUIRE(deleted.touched.size() == 2);
+    CHECK(deleted.touched[0].path == "");
+    CHECK(deleted.touched[1].path == "");
+}
+
+TEST_CASE_FIXTURE(Desk, "getting an object gives what its file would hold") {
+    auto room = make("Room"), id = lamp(room);
+    auto got = run("object.get", idOnly(id)).value();
+    auto file = "{\"id\": " + quoted(id) + ", \"light\": {}, \"name\": \"Lamp\", \"parent\": " + quoted(room) + ", \"v\": 1}";
+    CHECK(got.result == orrery::parse(file).value());
+    CHECK(got.saved.empty());
+    CHECK(got.inverse.empty());
+}
+
+TEST_CASE_FIXTURE(Desk, "listing under an object gives everything below it and leaves it out") {
+    auto room = make("Room"), shelf = make("Shelf", room), book = make("Book", shelf);
+    make("Elsewhere");
+    auto under = run("object.list", "{\"under\": " + quoted(room) + "}").value().result["objects"];
+    REQUIRE(under.asList().size() == 2);
+    CHECK(under[0]["id"].asText() == std::min(shelf, book).text());
+    CHECK(under[1]["id"].asText() == std::max(shelf, book).text());
+    CHECK(under[0]["name"].asText() == (shelf < book ? "Shelf" : "Book"));
+    CHECK(run("object.list", "{}").value().result["objects"].asList().size() == 4);
+}
+
+TEST_CASE_FIXTURE(Desk, "a new object's params are never treated as an old file") {
+    migrations.add("object", 1, [](Json& file) { file["name"] = "Lifted"; });
+    auto id = make("Lamp");
+    CHECK(world.name(id) == "Lamp");
+}
+
+TEST_CASE_FIXTURE(Desk, "a delete that can't record one object removes none of them") {
+    auto room = make("Room"), id = lamp(room);
+    make("Shelf", room);
+    // Only a system can leave this behind, and no file or command could carry it back.
+    world.edit<orrery::Light>(id)->lumens = std::numeric_limits<double>::quiet_NaN();
+    auto before = orrery::hash(world);
+    CHECK(run("object.delete", idOnly(room)).error().code == "invalid");
+    CHECK(orrery::hash(world) == before);
+}
