@@ -11,6 +11,10 @@ set(HTTPLIB_USE_OPENSSL_IF_AVAILABLE OFF CACHE BOOL "")
 set(HTTPLIB_USE_ZLIB_IF_AVAILABLE OFF CACHE BOOL "")
 set(HTTPLIB_USE_BROTLI_IF_AVAILABLE OFF CACHE BOOL "")
 set(HTTPLIB_USE_ZSTD_IF_AVAILABLE OFF CACHE BOOL "")
+# How many lists and maps may sit inside each other. Turning them into our own values recurses once a level, so a file of
+# nothing but [ would run out of stack and take the hub down. A plain variable, because a build folder made earlier has
+# this cached as OFF and a cache default wouldn't replace it.
+set(YYJSON_READER_DEPTH_LIMIT 64)
 
 # SYSTEM keeps their headers out of our warnings. EXCLUDE_FROM_ALL builds only what we link.
 FetchContent_Declare(flecs
