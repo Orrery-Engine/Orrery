@@ -26,7 +26,15 @@ struct Record {
     int version = 1;
 };
 
-// What a file holds, with every value checked. An old file is brought up to date in memory.
+// A file's object with everything wrong in it, in the order it's met. The record is whole only when there are no faults.
+// Otherwise it holds what could be read, and an ID that couldn't is empty.
+struct Reading {
+    Record record;
+    std::vector<Error> faults;
+};
+
+Reading examine(std::string_view text, const Schema& schema, const Migrations& migrations);
+// What a file holds, with every value checked, or the first fault in it. An old file is brought up to date in memory.
 Result<Record> readObject(std::string_view text, const Schema& schema, const Migrations& migrations);
 std::string writeObject(const Record& record);
 

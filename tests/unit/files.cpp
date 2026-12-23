@@ -541,3 +541,46 @@ TEST_CASE_FIXTURE(Files, "a world saved to records and loaded again hashes the s
     CHECK(second.count() == 100);
     CHECK(orrery::hash(first) == orrery::hash(second));
 }
+
+// Where each fault is, in the order they come.
+static std::vector<std::string> paths(const orrery::Reading& reading) {
+    std::vector<std::string> found;
+    for (const auto& fault : reading.faults) found.push_back(fault.path);
+    return found;
+}
+
+TEST_CASE_FIXTURE(Files, "every bad value in a file is found, and readObject gives the first") {
+    auto text = R"({"id": "e_7f3k2m9q4d1x", "light": {"lumens": -1, "mass": 2}, "name": 5, "parent": "lamp", "v": 1, "wings": {}})";
+    auto reading = orrery::examine(text, schema, migrations);
+    CHECK(paths(reading) == std::vector<std::string>{"name", "parent", "light.lumens", "light.mass", "wings"});
+    CHECK(reading.faults[2].code == "range");
+    CHECK(reading.record.id == parsed("e_7f3k2m9q4d1x"));
+    refused(read(text), "mismatch", "name");
+}
+
+TEST_CASE_FIXTURE(Files, "a file with no ID or name is told both before anything about its values") {
+    auto reading = orrery::examine(R"({"parent": "lamp", "v": 1})", schema, migrations);
+    CHECK(paths(reading) == std::vector<std::string>{"id", "name", "parent"});
+}
+
+TEST_CASE_FIXTURE(Files, "a bad parent leaves the ID, and a good parent survives a bad ID") {
+    auto reading = orrery::examine(R"({"id": "lamp", "name": "Lamp", "parent": "e_2b8d1x0c9k3m", "v": 1})", schema, migrations);
+    CHECK(paths(reading) == std::vector<std::string>{"id"});
+    CHECK(reading.record.parent == parsed("e_2b8d1x0c9k3m"));
+}
+
+TEST_CASE_FIXTURE(Files, "every bad override is found") {
+    auto head = std::string(R"({"id": "e_7f3k2m9q4d1x", "name": "Lamp", "v": 1, )");
+    auto overrides = R"("overrides": {"e_2b8d1x0c9k3m": {"light": {"lumens": -1}}, "lamp": {"wings": {}}}})";
+    std::vector<std::string> inside{"overrides.e_2b8d1x0c9k3m.light.lumens", "overrides.lamp", "overrides.lamp.wings"};
+
+    auto without = orrery::examine(head + overrides, schema, migrations);
+    auto want = inside;
+    want.insert(want.begin(), "overrides");
+    CHECK(paths(without) == want);
+
+    // A prefab that is there and wrong is one fault, and is not also reported as missing.
+    auto wrong = orrery::examine(head + R"("prefab": "lamp", )" + overrides, schema, migrations);
+    want.front() = "prefab";
+    CHECK(paths(wrong) == want);
+}

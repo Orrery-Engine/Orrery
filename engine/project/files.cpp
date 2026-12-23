@@ -42,106 +42,123 @@ static Result<Id> identify(const Json& given, Id::Kind kind, const std::string& 
     return id;
 }
 
-// One component's fields, each known and checked. Defaults are still in. path is what an error calls the component.
-static Result<Json> fields(const Schema& schema, const std::string& name, const Json& given, const std::string& path) {
-    auto component = schema.find(name);
-    if (!component) return unknown(path);
-    if (!given.isMap()) return mismatch(path, "a map of fields");
-
+// One component's fields, each known and checked. Defaults are still in, and a bad value is left out. path is what a fault
+// calls the component.
+static Json fields(const Schema& schema, const std::string& name, const Json& given, const std::string& path,
+                   std::vector<Error>& faults) {
     Json values = Json::Map();
+    auto component = schema.find(name);
+    if (!component) {
+        faults.push_back(unknown(path));
+        return values;
+    }
+    if (!given.isMap()) {
+        faults.push_back(mismatch(path, "a map of fields"));
+        return values;
+    }
+
     for (const auto& [key, value] : given.asMap()) {
         auto at = path + "." + key;
         auto field = component->field(key);
-        if (!field) return unknown(at);
-        if (!storable(value)) return unstorable(at);
-        auto checked = check(*field, value);
-        if (!checked.ok()) {
+        if (!field) {
+            faults.push_back(unknown(at));
+        } else if (!storable(value)) {
+            faults.push_back(unstorable(at));
+        } else if (auto checked = check(*field, value); checked.ok()) {
+            values[key] = std::move(checked.value());
+        } else {
             auto error = checked.error();
             error.path = at;
-            return error;
+            faults.push_back(std::move(error));
         }
-        values[key] = std::move(checked.value());
     }
     return values;
 }
 
 // What an instance changes in its prefab. A value equal to the component's default stays, as the prefab may say otherwise.
-static Result<Json> overriding(const Schema& schema, const Json& given) {
-    if (!given.isMap()) return mismatch("overrides", "a map from object IDs to components");
-
+static Json overriding(const Schema& schema, const Json& given, std::vector<Error>& faults) {
     Json every = Json::Map();
+    if (!given.isMap()) {
+        faults.push_back(mismatch("overrides", "a map from object IDs to components"));
+        return every;
+    }
+
     for (const auto& [inner, components] : given.asMap()) {
         auto path = "overrides." + inner;
         auto id = identify(inner, Id::Kind::object, path);
-        if (!id.ok()) return id.error();
-        if (!components.isMap()) return mismatch(path, "a map of components");
+        if (!id.ok()) faults.push_back(id.error());
+        if (!components.isMap()) {
+            faults.push_back(mismatch(path, "a map of components"));
+            continue;
+        }
 
         Json& kept = every[inner] = Json::Map();
-        for (const auto& [name, values] : components.asMap()) {
-            auto checked = fields(schema, name, values, path + "." + name);
-            if (!checked.ok()) return checked.error();
-            kept[name] = std::move(checked.value());
-        }
+        for (const auto& [name, values] : components.asMap()) kept[name] = fields(schema, name, values, path + "." + name, faults);
     }
     return every;
 }
 
 // An object's map, already at the latest version. The caller sets version.
-static Result<Record> assemble(const Json& file, const Schema& schema) {
+static Reading assemble(const Json& file, const Schema& schema) {
+    Reading reading;
+    auto& [record, faults] = reading;
     for (auto key : {"id", "name"})
-        if (!file.has(key)) return Error{"invalid", key, std::string("The file has no ") + key + ". Add it.", "", ""};
+        if (!file.has(key)) faults.push_back({"invalid", key, std::string("The file has no ") + key + ". Add it.", "", ""});
 
-    Record record;
-    auto id = identify(file["id"], Id::Kind::object, "id");
-    if (!id.ok()) return id.error();
-    record.id = id.value();
+    // An ID under a key, or the empty one when the key is absent or what it holds is wrong.
+    auto identified = [&](const char* key, Id::Kind kind) {
+        if (!file.has(key)) return Id{};
+        auto id = identify(file[key], kind, key);
+        if (id.ok()) return id.value();
+        faults.push_back(id.error());
+        return Id{};
+    };
 
-    if (!file["name"].isText()) return mismatch("name", "text");
-    if (!storable(file["name"])) return unstorable("name");
-    record.name = file["name"].asText();
-
-    if (file.has("parent")) {
-        auto parent = identify(file["parent"], Id::Kind::object, "parent");
-        if (!parent.ok()) return parent.error();
-        record.parent = parent.value();
+    record.id = identified("id", Id::Kind::object);
+    if (file.has("name")) {
+        if (!file["name"].isText())
+            faults.push_back(mismatch("name", "text"));
+        else if (!storable(file["name"]))
+            faults.push_back(unstorable("name"));
+        else
+            record.name = file["name"].asText();
     }
-    if (file.has("prefab")) {
-        auto prefab = identify(file["prefab"], Id::Kind::prefab, "prefab");
-        if (!prefab.ok()) return prefab.error();
-        record.prefab = prefab.value();
-    }
+    record.parent = identified("parent", Id::Kind::object);
+    record.prefab = identified("prefab", Id::Kind::prefab);
     if (file.has("overrides")) {
-        if (!record.prefab)
-            return Error{"invalid", "overrides", "Only an instance of a prefab has overrides. Add prefab, or take overrides out.", "", ""};
-        auto overrides = overriding(schema, file["overrides"]);
-        if (!overrides.ok()) return overrides.error();
-        record.overrides = std::move(overrides.value());
+        if (!file.has("prefab"))
+            faults.push_back({"invalid", "overrides", "Only an instance of a prefab has overrides. Add prefab, or take overrides out.", "", ""});
+        record.overrides = overriding(schema, file["overrides"], faults);
     }
 
     for (const auto& [key, value] : file.asMap()) {
         if (key == "id" || key == "name" || key == "parent" || key == "prefab" || key == "overrides" || key == "v") continue;
 
-        auto checked = fields(schema, key, value, key);
-        if (!checked.ok()) return checked.error();
-
         // A default left in would give the same data two spellings.
+        const Json checked = fields(schema, key, value, key, faults);
         Json differing = Json::Map();
-        for (const auto& [name, held] : checked.value().asMap())
+        for (const auto& [name, held] : checked.asMap())
             if (held != schema.find(key)->field(name)->fallback) differing[name] = held;
         record.components[key] = std::move(differing);
     }
-    return record;
+    return reading;
+}
+
+Reading examine(std::string_view text, const Schema& schema, const Migrations& migrations) {
+    auto file = parse(text);
+    if (!file.ok()) return {{}, {file.error()}};
+    auto lifted = migrations.lift("object", file.value());
+    if (!lifted.ok()) return {{}, {lifted.error()}};
+
+    auto reading = assemble(file.value(), schema);
+    reading.record.version = migrations.latest("object");
+    return reading;
 }
 
 Result<Record> readObject(std::string_view text, const Schema& schema, const Migrations& migrations) {
-    auto file = parse(text);
-    if (!file.ok()) return file.error();
-    auto lifted = migrations.lift("object", file.value());
-    if (!lifted.ok()) return lifted.error();
-
-    auto record = assemble(file.value(), schema);
-    if (record.ok()) record.value().version = migrations.latest("object");
-    return record;
+    auto reading = examine(text, schema, migrations);
+    if (!reading.faults.empty()) return reading.faults.front();
+    return std::move(reading.record);
 }
 
 std::string writeObject(const Record& record) {
@@ -169,12 +186,12 @@ Result<Record> take(const World& world, Id id, const Migrations& migrations) {
         for (const auto& field : world.schema.find(name)->fields) values[field.name] = world.get(id, name, field.name).value();
     }
 
-    auto record = assemble(file, world.schema);
-    if (record.ok()) {
-        record.value().version = migrations.latest("object");
-        return record;
+    auto reading = assemble(file, world.schema);
+    if (reading.faults.empty()) {
+        reading.record.version = migrations.latest("object");
+        return std::move(reading.record);
     }
-    auto error = record.error();
+    auto error = reading.faults.front();
     error.code = "invalid";
     return error;
 }
