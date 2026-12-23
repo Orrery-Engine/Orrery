@@ -24,3 +24,7 @@ Every call to the operating system goes in `engine/core/windows.cpp`, behind the
 Number formatting is our first guess. A double has to write in the shortest form that reads back to the same value, and it has to keep its decimal point so it doesn't come back as an integer. Paths are the second, since a project will be opened from folders with spaces in the name and from long paths.
 
 The storage library, flecs, is on trial during stage 0. If it can't pass the world's tests, we stop and tell the chief engineer, and the design names what replaces it.
+
+## Lessons
+
+Turn a path into text with `platform::spell`. In Task 7 a folder whose name wasn't valid Unicode made listing scenes throw, because `path::string()` and `u8string()` both throw on a name they can't spell, and Windows allows such names.
