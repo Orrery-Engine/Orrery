@@ -65,6 +65,7 @@ inspector(chosen);
 label();
 rule();
 reel.build();
+logbook.write();
 for (const segments of document.querySelectorAll(".segments")) glide(segments, true);
 glide(dock, true);
 sized.observe(document.querySelector(".picture"));

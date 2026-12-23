@@ -71,6 +71,8 @@ function step(time, before) {
     let rest = true;
     for (const [name, goal] of Object.entries(goals())) {
         const spring = springs[name];
+        // One that's at rest where it belongs has nothing new to say, and most of them are in most movements.
+        if (spring.at === Number(goal) && !spring.speed) continue;
         if (!pulled(spring, goal, seconds)) rest = false;
         for (const mover of movers) mover.style.setProperty(`--${name}`, spring.at.toFixed(4));
     }
@@ -134,6 +136,8 @@ const play = document.getElementById("play");
 function turn(name) {
     wanted[name] = !wanted[name];
     arrange();
+    if (name === "playing") log("runner", wanted.playing ? "Started front-room in the whole window." : "Stopped front-room.");
+    if (name === "bottom") logbook.look();
 }
 
 function press(button, name) {

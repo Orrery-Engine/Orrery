@@ -109,13 +109,14 @@ const timeline = {
     ],
 };
 
+// `on` and `path` are what a message is about, for the ones that are about something in the scene.
 const messages = [
     { time: at(14, 27, 58), from: "runner", text: "Started front-room with no window." },
     { time: at(14, 28, 3), from: "check", text: "door-opens passed." },
     { time: at(14, 28, 50), from: "hub", text: "Reloaded door.luau for one runner." },
-    { time: at(14, 30, 31), from: "hub", level: "error", text: "range: Otis sent -50 for Lamp light.lumens. The least it can be is 0." },
-    { time: at(14, 31, 14), from: "runner", level: "warning", text: "Door has no script.sound, so it opens in silence." },
-    { time: at(14, 32, 7), from: "hub", text: "Told Wren that Otis set Lamp light.lumens to 450, replacing 300." },
+    { time: at(14, 30, 31), from: "hub", level: "error", text: "range: Otis sent -50 for Lamp light.lumens. The least it can be is 0.", on: "Lamp", path: "light.lumens" },
+    { time: at(14, 31, 14), from: "runner", level: "warning", text: "Door has no script.sound, so it opens in silence.", on: "Door", path: "script.sound" },
+    { time: at(14, 32, 7), from: "hub", text: "Told Wren that Otis set Lamp light.lumens to 450, replacing 300.", on: "Lamp", path: "light.lumens" },
 ];
 
 const commands = [

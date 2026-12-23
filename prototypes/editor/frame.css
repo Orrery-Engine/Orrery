@@ -208,6 +208,16 @@ body { display: grid; grid-template-rows: calc(44px * var(--bar)) minmax(0, 1fr)
 /* While the pointer holds it, or a maker's change is counting through it, a control keeps up and nothing else eases it. */
 .slider.scrubbing::after, .slider.scrubbing i, .travelling .slider::after, .travelling .slider i { transition: transform 150ms var(--ease); }
 
+/* A value somebody was led to: a ring closes in on it, stays a moment and lets go. */
+.value { position: relative; }
+.fold[aria-expanded="true"] + .rows > div:has(.sought) { overflow: visible; }
+.value.sought::after { content: ""; position: absolute; inset: -4px -8px; border-radius: 10px; box-shadow: inset 0 0 0 2px var(--accentBright); background: var(--accentWash); pointer-events: none; animation: sought 2200ms var(--ease) both; }
+@keyframes sought {
+    from { opacity: 0; transform: scale(1.06, 1.7); }
+    14%, 72% { opacity: 1; transform: none; }
+    to { opacity: 0; transform: none; }
+}
+
 .note { margin: -2px 0 10px 84px; color: var(--faint); font-size: var(--small); line-height: 16px; }
 .note:empty { display: none; }
 
@@ -293,4 +303,6 @@ body { display: grid; grid-template-rows: calc(44px * var(--bar)) minmax(0, 1fr)
 /* The shelf under the view: content, the timeline and the console take turns in it. */
 .shelf > header { padding-left: 8px; }
 .shelf .search { width: 200px; margin-left: auto; }
-.shelf .alert { display: inline-block; width: 6px; height: 6px; margin: 0 -2px 1px 6px; border-radius: 50%; background: var(--error); }
+/* A red dot on the console's tab until its errors have been seen. */
+.shelf .alert { display: inline-block; width: 6px; height: 6px; margin: 0 -2px 1px 6px; border-radius: 50%; background: var(--error); transition: opacity 300ms 500ms, scale 300ms 500ms var(--ease); }
+.shelf .alert.seen { opacity: 0; scale: 0; }

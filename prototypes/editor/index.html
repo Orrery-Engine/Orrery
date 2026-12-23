@@ -134,7 +134,7 @@
                 <i class="thumb"></i>
                 <button role="tab" data-tab="content" aria-controls="pageContent" aria-selected="true">Content</button>
                 <button role="tab" data-tab="timeline" aria-controls="pageTimeline" aria-selected="false" tabindex="-1">Timeline</button>
-                <button role="tab" data-tab="console" aria-controls="pageConsole" aria-selected="false" tabindex="-1">Console<span class="alert" title="1 error"></span></button>
+                <button role="tab" data-tab="console" aria-controls="pageConsole" aria-selected="false" tabindex="-1">Console<span class="alert"></span></button>
             </div>
             <div class="own" data-page="content">
                 <div class="segments kinds" id="kinds" role="radiogroup" aria-label="Kind of content"></div>
@@ -146,7 +146,15 @@
                 <span class="now"><b id="clock">0.00</b> s</span><span id="whole"></span>
                 <span class="waiting" id="waiting" role="status">Only a preview. Makers' changes wait until you stop.</span>
             </div>
-            <div class="own" data-page="console" hidden inert></div>
+            <div class="own" data-page="console" hidden inert>
+                <div class="segments kinds" id="levels" role="radiogroup" aria-label="Which messages">
+                    <i class="thumb"></i>
+                    <button role="radio" data-level="all" aria-checked="true">All<span></span></button>
+                    <button role="radio" data-level="error" aria-checked="false">Errors<span></span></button>
+                    <button role="radio" data-level="warning" aria-checked="false">Warnings<span></span></button>
+                </div>
+                <label class="field search"><i data-icon="search"></i><input id="comb" placeholder="Find" aria-label="Find a message" spellcheck="false"></label>
+            </div>
             <button class="tool" id="shut" title="Close the shelf"><i data-icon="chevron-down"></i></button>
         </header>
         <div class="page" id="pageContent" data-page="content" role="tabpanel" aria-label="Content">
@@ -162,7 +170,9 @@
                 <div class="playhead" role="slider" tabindex="0" aria-label="Playhead" aria-valuemin="0" aria-valuemax="8"><i></i></div>
             </div>
         </div>
-        <div class="page" id="pageConsole" data-page="console" role="tabpanel" aria-label="Console" hidden inert></div>
+        <div class="page" id="pageConsole" data-page="console" role="tabpanel" aria-label="Console" hidden inert>
+            <ol class="lines" id="lines" role="log"></ol>
+        </div>
     </section>
 </main>
 
@@ -234,6 +244,7 @@
 <script src="offers.js"></script>
 <script src="preview.js"></script>
 <script src="reel.js"></script>
+<script src="logbook.js"></script>
 <script src="palette.js"></script>
 <script src="keys.js"></script>
 <script src="editor.js"></script>

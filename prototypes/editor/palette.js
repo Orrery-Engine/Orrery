@@ -179,7 +179,7 @@ function settleOn(offer) {
 
     const refusal = offer.check?.();
     if (refusal) {
-        messages.push({ time: present(), from: "hub", level: "error", text: `${refusal.code}: ${refusal.asked} ${refusal.why}`, on: refusal.on, path: refusal.path });
+        log("hub", `${refusal.code}: ${refusal.asked} ${refusal.why}`, { level: "error", on: refusal.on, path: refusal.path });
         palette.refusal = refusal;
         palette.offers = refusal.instead ? [{ ...refusal.instead, about: "instead" }] : [];
         palette.at = 0;

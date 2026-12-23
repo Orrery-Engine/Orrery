@@ -25,6 +25,15 @@ const same = (one, other) => JSON.stringify(one) === JSON.stringify(other);
 
 const latest = (object, path) => changes.findLast((change) => change.on === object.name && change.path === path);
 
+// What follows a number, and nothing after any other kind of value.
+const suffix = ({ type, unit }) => (type === "number" && { degrees: "°", lm: " lm" }[unit]) || "";
+
+// A value the way a person would type it.
+const typable = (path, value) => ({ colour: () => hex(value), switch: () => (value ? "on" : "off") }[schema(path).type]?.() ?? [value].flat().join(" "));
+
+// A value as markup, with its unit.
+const said = (path, value) => `${shown(path, value)}${schema(path).type === "colour" ? ` ${hex(value)}` : suffix(schema(path))}`;
+
 // A value as it appears in the inspector's notes and in the makers' feed.
 function shown(path, value) {
     if (path.endsWith("colour")) return `<span class="swatch" style="--paint: ${paint(value)}" title="${hex(value)}"></span>`;

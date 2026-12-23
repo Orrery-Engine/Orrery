@@ -2,24 +2,27 @@
    sets its place, its size and `--open`, which goes from 0 in the pill to 1. */
 
 :root {
-    --pane: rgb(30 30 32 / 0.54);
+    --pane: rgb(30 30 32 / 0.6);
     --paneRim: rgb(255 255 255 / 0.13);
     --paneTop: rgb(255 255 255 / 0.2);
     --paneShadow: 0 2px 6px rgb(0 0 0 / 0.35), 0 24px 70px rgb(0 0 0 / 0.55);
     --paneInk: rgb(255 255 255 / 0.94);
-    --paneDim: rgb(255 255 255 / 0.66);
-    --paneFaint: rgb(255 255 255 / 0.54);
+    --paneDim: rgb(255 255 255 / 0.76);
+    --paneFaint: rgb(255 255 255 / 0.64);
     --paneLine: rgb(255 255 255 / 0.09);
     /* The line the keys are on, and the answers already given. */
     --paneLit: rgb(255 255 255 / 0.12);
     --paneChip: rgb(255 255 255 / 0.13);
+    /* What the rest of the window sinks under while the box is open, and an error's own word on its red. */
+    --dimming: rgb(0 0 0 / 0.26);
+    --errorInk: #ffafab;
 }
 
 @property --open { syntax: "<number>"; inherits: false; initial-value: 0; }
 
 /* The whole window, so a press outside the sheet is a press on this. It stays drawn for as long as the sheet takes to leave, and
    answers nothing in that time. */
-.palette { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; background: rgb(0 0 0 / calc(0.26 * var(--open))); color: var(--paneInk); pointer-events: none; transition: display 540ms allow-discrete, overlay 540ms allow-discrete; }
+.palette { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; background: rgb(from var(--dimming) r g b / calc(alpha * var(--open))); color: var(--paneInk); pointer-events: none; transition: display 540ms allow-discrete, overlay 540ms allow-discrete; }
 .palette:popover-open { display: block; pointer-events: auto; }
 .palette::backdrop { display: none; }
 
@@ -71,7 +74,7 @@
 
 /* The engine's own word for what went wrong, then what to do about it. */
 .refusal { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; padding: 11px 12px; }
-.refusal code { padding: 2px 8px; border-radius: var(--tight); background: rgb(from var(--error) r g b / 0.2); color: color-mix(in srgb, var(--error), white 45%); }
+.refusal code { padding: 2px 8px; border-radius: var(--tight); background: rgb(from var(--error) r g b / 0.2); color: var(--errorInk); }
 @supports not (backdrop-filter: blur(1px)) {
     .sheet { background: var(--float); }
 }

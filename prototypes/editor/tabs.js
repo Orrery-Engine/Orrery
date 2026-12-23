@@ -38,6 +38,7 @@ const tabs = {
         // A row that has been hidden had no width to place its thumb by.
         for (const segments of document.querySelectorAll(`.shelf [data-page="${name}"] .segments`)) glide(segments, true);
         arrange();
+        if (name === "console") logbook.write();
     },
 };
 

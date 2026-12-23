@@ -6,15 +6,6 @@
 
 const mono = (text) => `<code>${text}</code>`;
 
-// What follows a number, and nothing after any other kind of value.
-const suffix = ({ type, unit }) => (type === "number" && { degrees: "°", lm: " lm" }[unit]) || "";
-
-// A value as markup, with its unit.
-const said = (path, value) => `${shown(path, value)}${schema(path).type === "colour" ? ` ${hex(value)}` : suffix(schema(path))}`;
-
-// A value the way a person would type it.
-const typable = (path, value) => ({ colour: () => hex(value), switch: () => (value ? "on" : "off") }[schema(path).type]?.() ?? [value].flat().join(" "));
-
 // Where the letters typed are in a text: in one piece, best at the start of a word, or split over the starts of several words, so
 // "sbs" finds Side by side. Dots and dashes count as spaces. `rank` is lower for a better match.
 function fit(text, typed) {

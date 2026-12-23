@@ -156,6 +156,24 @@ function sync(object, path) {
     if (object.kind === "light") relight(object);
 }
 
+// Selects an object and draws the eye to one of its values, whatever was put away or folded.
+let sighted;
+function attend(object, path) {
+    if (!wanted.right) turn("right");
+    select(object);
+    const row = panel.querySelector(`[data-path="${path}"]`);
+    if (!row) return;
+    const fold = row.closest(".part").querySelector(".fold");
+    if (fold.getAttribute("aria-expanded") === "false") fold.click();
+    row.scrollIntoView({ block: "nearest" });
+    for (const other of panel.querySelectorAll(".sought")) other.classList.remove("sought");
+    // Pressed twice, it has to start again from nothing.
+    row.offsetWidth;
+    row.classList.add("sought");
+    clearTimeout(sighted);
+    sighted = setTimeout(() => row.classList.remove("sought"), 2200);
+}
+
 // Which value a control changes: its path, what the engine says about it, and which axis if it is one of three.
 function aim(element) {
     const path = element.closest(".value").dataset.path;

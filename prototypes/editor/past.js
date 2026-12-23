@@ -9,6 +9,8 @@ const past = {
     // Every new change goes into the record through here. One of yours can be undone from then on.
     note(change) {
         changes.push(change);
+        const lost = replaced(change);
+        if (lost) log("hub", `Told ${lost.maker === "You" ? "you" : lost.maker} that ${change.maker === "You" ? "you" : change.maker} set ${change.on} ${change.path} to ${typable(change.path, change.now)}, replacing ${typable(change.path, lost.now)}.`, { on: change.on, path: change.path });
         if (change.maker !== "You") return;
         past.done.push(change);
         past.undone.length = 0;
@@ -23,6 +25,12 @@ const past = {
     undo: () => back("undo"),
     redo: () => back("redo"),
 };
+
+// When one maker's value replaces another's within a minute, the hub tells the maker who lost. This is the change that was replaced.
+function replaced(change) {
+    const before = "was" in change && changes.slice(0, changes.indexOf(change)).findLast((other) => other.on === change.on && other.path === change.path);
+    return before && before.maker !== change.maker && change.time - before.time < 60 ? before : null;
+}
 
 // How a change is named on the button, after "Undo" or "Redo".
 function called(change) {
@@ -59,7 +67,7 @@ function back(command) {
         const [from, to] = undoing ? [change.now, change.was] : [change.was, change.now];
         if (!same(object.values[change.path] ?? false, from)) {
             const other = since(change, (other) => other.path === change.path);
-            return refuse(`${other?.maker ?? "Another maker"} has changed ${change.on} ${change.path} since, so it stays as it is.`);
+            return refuse(`${other?.maker ?? "Another maker"} has changed ${change.on} ${change.path} since, so it stays as it is.`, change);
         }
         changes.push({ ...reversal, was: from, now: to });
         object.values[change.path] = to;
@@ -70,7 +78,7 @@ function back(command) {
         // Adding a component and taking one off are each other's reverse, and so are making objects and deleting them below.
         const leaves = undoing === (change.command === "object.add");
         const other = leaves && since(change, (other) => other.path?.startsWith(`${change.path}.`));
-        if (other) return refuse(`${other.maker} has changed ${change.on} ${change.path} since, so it stays as it is.`);
+        if (other) return refuse(`${other.maker} has changed ${change.on} ${change.path} since, so it stays as it is.`, change);
         if (leaves) for (const path of Object.keys(change.values)) delete object.values[path];
         else Object.assign(object.values, change.values);
         changes.push(reversal);
@@ -94,8 +102,9 @@ function back(command) {
 // What was taken back is selected, so it can be seen going back.
 const reselect = (object) => object !== chosen && select(object);
 
-function refuse(why) {
+function refuse(why, { on, path }) {
     tell(why);
+    log("hub", `stale: ${why}`, { level: "warning", on, path });
     titles();
 }
 

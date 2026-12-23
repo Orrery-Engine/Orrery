@@ -11,6 +11,9 @@
     --tick: rgb(255 255 255 / 0.2);
     --keyFace: #d6d6da;
     --keyEdge: rgb(0 0 0 / 0.6);
+    /* A warning in the console. An error has `--error`. */
+    --warning: #f0b64a;
+    --warningInk: #f5cf8a;
     --headFace: #f2f2f3;
     --headShade: rgb(0 0 0 / 0.5);
 }
@@ -96,6 +99,25 @@
 .lanes.dragging .playhead i { transform: scale(1.15); }
 .playhead:focus-visible i { outline: 2px solid var(--accentBright); outline-offset: 2px; }
 .ruler, .cues { cursor: ew-resize; }
+
+/* The console. What went wrong is told by a mark at the start of its line and the engine's word for it, and the words stay plain. */
+/* As tall as five lines, so none is cut in half where the list begins. */
+.shelf .lines { flex: none; height: 130px; padding: 0 8px; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
+.lines li > * { display: flex; align-items: center; gap: 12px; width: 100%; height: 26px; padding: 0 12px 0 8px; border-radius: var(--tight); text-align: left; transition: background 150ms; }
+.lines button:hover { background: var(--fill); }
+.lines button:focus-visible { outline-offset: -2px; }
+.lines .level { display: grid; flex: none; width: 14px; }
+.lines time, .lines .from { flex: none; color: var(--faint); font-size: var(--small); }
+.lines .from { width: 48px; }
+.lines .text { flex: 1; min-width: 0; overflow: hidden; color: var(--dim); text-overflow: ellipsis; white-space: nowrap; }
+.lines button > .icon { color: var(--faint); opacity: 0; transition: opacity 150ms; }
+.lines button:is(:hover, :focus-visible) > .icon { opacity: 1; }
+.lines .error { --told: var(--error); --toldInk: var(--errorInk); }
+.lines .warning { --told: var(--warning); --toldInk: var(--warningInk); }
+.lines :is(.error, .warning) .level { color: var(--told); }
+.lines :is(.error, .warning) .text { color: var(--ink); }
+.lines :is(.error, .warning) .code { margin-right: 8px; padding: 2px 6px; border-radius: 5px; background: rgb(from var(--told) r g b / 0.16); color: var(--toldInk); }
+.lines .none { padding: 5px 34px; color: var(--dim); }
 
 @media (max-width: 1600px) {
     .tracks { width: 236px; }

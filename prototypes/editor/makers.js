@@ -53,9 +53,7 @@ function entry(change, index) {
     const kept = { "editor.hidden": ["showed", "hid"], "editor.locked": ["unlocked", "locked"] }[change.path];
     if (kept) sentences["object.set"] = `${who} ${kept[Number(change.now)]} ${on}`;
 
-    // When one maker's value replaces another's within a minute, the hub tells the maker who lost.
-    const before = changes.findLast((other) => other.on === change.on && other.path === change.path && other.time < change.time);
-    const replaced = "was" in change && before && before.maker !== change.maker && change.time - before.time < 60;
+    const before = replaced(change);
 
     // A key is moved in time, whatever its value is measured in.
     const unit = (change.of ?? change).command === "timeline.move" ? " s" : "";
@@ -63,7 +61,7 @@ function entry(change, index) {
     return `<li>
         ${dot(change.maker)}<span class="what">${sentences[change.command]}</span><time>${index ? clock(change.time).slice(0, 5) : clock(change.time)}</time>
         ${"was" in change && !kept ? `<span class="change"><span class="was">${shown(change.path, change.was)}${unit}</span>${icon("arrow-right", 12)}<span class="now">${shown(change.path, change.now)}${unit}</span></span>` : ""}
-        ${replaced ? `<span class="aside">Replaced ${before.maker === "You" ? "your" : before.maker + "'s"} ${shown(change.path, before.now)}, and ${before.maker === "You" ? "you were" : before.maker + " was"} told.</span>` : ""}
+        ${before ? `<span class="aside">Replaced ${before.maker === "You" ? "your" : before.maker + "'s"} ${shown(change.path, before.now)}, and ${before.maker === "You" ? "you were" : before.maker + " was"} told.</span>` : ""}
     </li>`;
 }
 
@@ -140,7 +138,9 @@ for (const kind of ["pointerdown", "keydown"]) panel.addEventListener(kind, (eve
 // One of the changes scene.js holds in `coming` arrives every few seconds. It waits while a person is in the middle of one of their own.
 function land() {
     if (!coming.length) return;
-    if (busy()) return setTimeout(land, 1000);
+    // What you have just changed is the news for a few seconds before a maker's change takes its place.
+    const fresh = past.done.length && present() - past.done.at(-1).time < 4;
+    if (busy() || fresh) return setTimeout(land, 1000);
     // One still counting gets to its end first, or this one would take a value halfway there for the one it replaces.
     arriving?.finish();
 
