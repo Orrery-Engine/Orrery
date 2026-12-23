@@ -2,3 +2,7 @@ BasedOnStyle: LLVM
 IndentWidth: 4
 ColumnLimit: 140
 PointerAlignment: Left
+# The handbook keeps a short if or loop with its one statement, and public: and private: at the margin.
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+AccessModifierOffset: -4
