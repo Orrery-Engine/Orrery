@@ -35,6 +35,11 @@ quality:
                 - tests/!(rules).ps1
                 - bench/**
                 - docs/budgets.md
+graphics:
+    - changed-files:
+          - any-glob-to-any-file:
+                - engine/render/**
+                - shaders/**
 editor:
     - changed-files:
           - any-glob-to-any-file: prototypes/**
