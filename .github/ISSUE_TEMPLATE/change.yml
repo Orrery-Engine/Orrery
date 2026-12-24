@@ -1,0 +1,29 @@
+name: Design change
+description: A change to the approved design. The director decides it.
+labels: [change, director]
+body:
+    - type: markdown
+      attributes:
+          value: |
+              **The director decides this.** Nothing gets built until there's an answer here.
+    - type: textarea
+      id: now
+      attributes:
+          label: What the design says now
+          description: The section of the design and what it asks for.
+      validations:
+          required: true
+    - type: textarea
+      id: want
+      attributes:
+          label: What should change, and why
+          description: What you found that the design didn't allow for. If there's more than one way, say which you'd choose.
+      validations:
+          required: true
+    - type: textarea
+      id: cost
+      attributes:
+          label: What it costs
+          description: Work already built that would have to change, and what happens if the design stays as it is.
+      validations:
+          required: true

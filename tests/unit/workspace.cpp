@@ -17,7 +17,7 @@ namespace files = std::filesystem;
 
 namespace {
 
-const std::string token = "0123456789abcdef0123456789abcdef";
+const std::string token = "these-words-stand-in-for-a-token";
 
 struct Space {
     files::path root = files::temp_directory_path() / ("orrery workspace " + std::to_string(orrery::platform::pid()));

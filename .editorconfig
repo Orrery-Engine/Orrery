@@ -1,0 +1,5 @@
+# shfmt reads this: the git hooks indent by 4, with the arms of a case indented.
+[.githooks/*]
+indent_style = space
+indent_size = 4
+switch_case_indent = true

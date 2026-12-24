@@ -75,7 +75,7 @@ function Get-Held($address, $object) {
     ($reply.Content | ConvertFrom-Json).result
 }
 
-function Confirm-Answers($address) {
+function Confirm-Answer($address) {
     $answer = (Send-Status $address @{ Authorization = "Bearer $($address.token)" }).Content | ConvertFrom-Json
     Confirm-That ($null -ne $answer.result.seq) "status didn't come back with a seq"
 }
@@ -121,12 +121,12 @@ static class Keys {
 }
 
 function Send-Key($program, $hub, $kind) {
-    $sender = Start-Process $program -ArgumentList $hub.Id, $kind -PassThru -WindowStyle Hidden
+    $sending = Start-Process $program -ArgumentList $hub.Id, $kind -PassThru -WindowStyle Hidden
     # As in Start-Hub, so that ExitCode can be read.
-    $null = $sender.Handle
-    $started.Add($sender)
-    Confirm-That ($sender.WaitForExit(20000)) "the process sending the key didn't end"
-    Confirm-That ($sender.ExitCode -eq 0) "the key wasn't sent: the program sending it ended with code $($sender.ExitCode)"
+    $null = $sending.Handle
+    $started.Add($sending)
+    Confirm-That ($sending.WaitForExit(20000)) "the process sending the key didn't end"
+    Confirm-That ($sending.ExitCode -eq 0) "the key wasn't sent: the program sending it ended with code $($sending.ExitCode)"
 }
 
 # ---- orrery, the command line ----
@@ -195,7 +195,7 @@ function Read-Object($workspace, $object) {
 }
 
 # Sets eight different values on the lamp, each from its own process.
-function Start-Writes($workspace, $from, $to) {
+function Start-Batch($workspace, $from, $to) {
     $values = @(
         @('name', 'Bright'), @('parent', $door), @('light.colour', '[0.5, 0.25, 0.125]'), @('light.kind', 'spot'),
         @('light.lumens', '1234'), @('transform.position', '[1, 2, 3]'), @('transform.rotation', '[0, 1, 0, 0]'),
@@ -246,7 +246,7 @@ try {
     $address = Wait-Address $first $workspace
     Confirm-That ($address.port -gt 0 -and $address.port -le 65535) "hub.json's port is $($address.port)"
     Confirm-That ($address.token -cmatch '^[0-9a-f]{32}$') "hub.json's token isn't 32 characters of hex"
-    Confirm-Answers $address
+    Confirm-Answer $address
     $status = 0
     try { $null = Send-Status $address @{} } catch { $status = [int]$_.Exception.Response.StatusCode }
     Confirm-That ($status -eq 401) "a request without the token got $status and not 401"
@@ -259,7 +259,7 @@ try {
     Confirm-Refused (Start-Hub $workspace) "a hub is already running here (process $($first.Id))"
     Confirm-That (Test-Path -LiteralPath $temporary) "the refused hub deleted the first one's temporary file"
     Confirm-That ((Read-Address $workspace).token -ceq $address.token) "the refused hub changed hub.json"
-    Confirm-Answers $address
+    Confirm-Answer $address
 
     $check = '2, a hub waits for whatever else has the project'
     $workspace = New-Workspace 'held'
@@ -278,7 +278,7 @@ try {
     } finally {
         $lock.Close()
     }
-    Confirm-Answers (Wait-Address $patient $workspace)
+    Confirm-Answer (Wait-Address $patient $workspace)
 
     $check = '3, five hubs started together leave one'
     # Once as fast as they can be started, and once all waiting on a lock that's then let go.
@@ -297,7 +297,7 @@ try {
         foreach ($each in $five) {
             if ($each.Id -ne $winner.Id) { Confirm-Refused $each "a hub is already running here (process $($winner.Id))" }
         }
-        Confirm-Answers (Wait-Address $winner $workspace)
+        Confirm-Answer (Wait-Address $winner $workspace)
     }
 
     $check = '4, a hub starts over what a killed one left'
@@ -308,7 +308,7 @@ try {
     Set-Content -LiteralPath $temporary 'half'
     $next = Start-Hub $workspace
     $address = Wait-Address $next $workspace
-    Confirm-Answers $address
+    Confirm-Answer $address
     Confirm-That ($address.token -cne $old.token) "the new hub has the old token"
     Confirm-That (-not (Test-Path -LiteralPath $temporary)) "the temporary file a killed write left is still there"
 
@@ -317,7 +317,7 @@ try {
     $address.pid = $PID
     [IO.File]::WriteAllText("$workspace\.orrery\hub.json", ($address | ConvertTo-Json))
     $next = Start-Hub $workspace
-    Confirm-Answers (Wait-Address $next $workspace)
+    Confirm-Answer (Wait-Address $next $workspace)
 
     $check = '4, a hub that fails to start leaves no old hub.json'
     Stop-Outright $next
@@ -491,16 +491,16 @@ try {
     $check = '15, eight writes at once with no hub all land'
     foreach ($round in 1..3) {
         $workspace = New-Workspace "eight $round"
-        foreach ($each in @(Start-Writes $workspace 0 7)) { $null = Confirm-Ran (Wait-Orrery $each) }
+        foreach ($each in @(Start-Batch $workspace 0 7)) { $null = Confirm-Ran (Wait-Orrery $each) }
         Confirm-Written (Confirm-Ran (Invoke-Orrery $workspace @('object.get', "id=$lamp") 'remy')) 'the file'
     }
 
     $check = '16, writes and a hub that start together lose nothing'
     foreach ($round in 1..3) {
         $workspace = New-Workspace "together $round"
-        $writes = @(Start-Writes $workspace 0 2)
+        $writes = @(Start-Batch $workspace 0 2)
         $hub = Start-Hub $workspace
-        $writes += @(Start-Writes $workspace 3 7)
+        $writes += @(Start-Batch $workspace 3 7)
         foreach ($each in $writes) { $null = Confirm-Ran (Wait-Orrery $each) }
         $address = Wait-Address $hub $workspace
         # A file leaves defaults out, and none of the eight values is one.

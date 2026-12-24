@@ -1,0 +1,251 @@
+# Proves what CI's rules job reads with: the engine's rules, the commit hook, the issue line, what needs a build and
+# the build's summary. Each rule is broken in a small tree of its own to see it turned away, and the near misses are
+# there to see them let through. tools/dev.ps1 test rules runs it, and so does the rules job.
+
+$ErrorActionPreference = 'Stop'
+
+$rules = "$PSScriptRoot/../.github/scripts/rules.ps1"
+$issue = "$PSScriptRoot/../.github/scripts/issue.ps1"
+$builds = "$PSScriptRoot/../.github/scripts/builds.ps1"
+$summary = "$PSScriptRoot/../.github/scripts/summary.ps1"
+$hooks = (Resolve-Path "$PSScriptRoot/../.githooks").ProviderPath
+$scratch = Join-Path ([IO.Path]::GetTempPath()) "orrery rules $PID"
+$failures = [Collections.Generic.List[string]]::new()
+$cases = 0
+
+function Confirm-That($passed, $name, $said) {
+    $script:cases++
+    if (-not $passed) { $failures.Add("$name`n    it said: $($said -join "`n    ")") }
+}
+
+$pin = 'GIT_TAG 0123456789012345678901234567890123456789 # v1.0'
+$clean = @{
+    'engine/pch.h'              = '#include <string>'
+    'engine/core/platform.h'    = '#include <string>'
+    'engine/core/windows.cpp'   = "#include `"core/platform.h`"`n#include <windows.h>"
+    'engine/describe/shape.h'   = '#include "core/platform.h"'
+    'engine/world/world.h'      = '#include "describe/shape.h"'
+    'engine/project/files.h'    = '#include "world/world.h"'
+    'engine/command/command.h'  = '#include "project/files.h"'
+    'engine/hub/hub.h'          = '#include "command/command.h"'
+    'engine/sim/step.h'         = "#include `"world/world.h`"`n#include `"command/command.h`""
+    'apps/hub/main.cpp'         = '#include "hub/hub.h"'
+    'tests/unit/hub.cpp'        = "#include `"hub/hub.h`"`n#include <doctest/doctest.h>"
+    'cmake/deps.cmake'          = "FetchContent_Declare(flecs`n    GIT_REPOSITORY https://example.com/flecs`n    $pin`n    SYSTEM)"
+}
+
+# Runs the rules on the clean tree with some files added or replaced.
+function Get-Fault($files) {
+    $tree = Join-Path $scratch 'tree'
+    if (Test-Path -LiteralPath $tree) { Remove-Item -LiteralPath $tree -Recurse -Force }
+    $all = $clean.Clone()
+    foreach ($path in $files.Keys) { $all[$path] = $files[$path] }
+    foreach ($path in $all.Keys) {
+        $null = New-Item -ItemType File -Force -Path "$tree/$path"
+        [IO.File]::WriteAllText("$tree/$path", $all[$path])
+    }
+    & $rules $tree
+}
+
+function Confirm-Refused($name, $files, $place, $words) {
+    $said = @(Get-Fault $files)
+    $passed = $LASTEXITCODE -eq 1 -and $said.Count -eq 1 -and $said[0].StartsWith("${place}: ") -and $said[0].Contains($words)
+    Confirm-That $passed $name $said
+}
+
+function Confirm-Allowed($name, $files) {
+    $said = @(Get-Fault $files)
+    Confirm-That ($LASTEXITCODE -eq 0 -and -not $said.Count) $name $said
+}
+
+# git runs the hook as it would for a commit, with its own sh, on both systems.
+function Confirm-Message($name, $message, $words) {
+    $file = Join-Path $scratch 'message'
+    [IO.File]::WriteAllText($file, $message)
+    $ErrorActionPreference = 'Continue'
+    $said = @(git -C "$scratch/repository" -c "core.hooksPath=$hooks" hook run commit-msg -- $file 2>&1 | ForEach-Object { "$_" })
+    $passed = if ($words) { $LASTEXITCODE -eq 1 -and "$said".Contains($words) } else { $LASTEXITCODE -eq 0 }
+    Confirm-That $passed $name $said
+}
+
+function Confirm-Description($name, $description, $named) {
+    $said = @(& $issue $description)
+    Confirm-That ($LASTEXITCODE -eq $(if ($named) { 0 } else { 1 })) $name $said
+}
+
+function Confirm-Build($name, [string[]]$paths, $expected) {
+    $said = & $builds $paths
+    Confirm-That ($said -eq $expected) $name $said
+}
+
+$onGitHub = $env:GITHUB_ACTIONS
+$env:GITHUB_ACTIONS = $null
+try {
+    $null = New-Item -ItemType Directory -Force -Path "$scratch/repository"
+    git init --quiet "$scratch/repository"
+
+    Confirm-Allowed 'a clean tree passes' @{}
+
+    $only = 'Only engine/core/windows.cpp'
+    Confirm-Refused 'windows.h in another engine file is turned away' `
+        @{ 'engine/core/jobs.cpp' = "`n#include <windows.h>" } 'engine/core/jobs.cpp:2' $only
+    Confirm-Refused 'windows.h in capitals and quotes, with spaces round the hash, is turned away' `
+        @{ 'apps/hub/main.cpp' = '  #  include "Windows.H"' } 'apps/hub/main.cpp:1' $only
+    Confirm-Refused 'windows.h in a test is turned away' `
+        @{ 'tests/unit/hub.cpp' = "#include <windows.h>`r`n" } 'tests/unit/hub.cpp:1' $only
+    Confirm-Allowed 'a commented out windows.h is let through' @{ 'engine/core/jobs.cpp' = '// #include <windows.h>' }
+    Confirm-Allowed 'windows.h in a prototype is let through' @{ 'prototypes/editor/main.cpp' = '#include <windows.h>' }
+    Confirm-Allowed 'a header of our own that ends in windows.h is let through' `
+        @{ 'engine/sim/windows.h' = ''; 'engine/sim/step.cpp' = '#include "sim/windows.h"' }
+
+    Confirm-Refused 'core including from describe is turned away' `
+        @{ 'engine/core/json.h' = '#include "describe/shape.h"' } 'engine/core/json.h:1' "core can't include from describe"
+    Confirm-Refused 'world including from hub by a path with dots is turned away' `
+        @{ 'engine/world/world.cpp' = "`n`n#include `"../hub/hub.h`"" } 'engine/world/world.cpp:3' "world can't include from hub"
+    Confirm-Refused 'world including from hub by a path that starts with a dot is turned away' `
+        @{ 'engine/world/world.cpp' = '#include "./../hub/hub.h"' } 'engine/world/world.cpp:1' "world can't include from hub"
+    Confirm-Refused 'world including from hub in angle brackets is turned away' `
+        @{ 'engine/world/world.cpp' = '#include <hub/hub.h>' } 'engine/world/world.cpp:1' "world can't include from hub"
+    Confirm-Refused 'an include in other capitals is turned away, as Windows would compile it' `
+        @{ 'engine/world/world.cpp' = '#include "Hub\Hub.h"' } 'engine/world/world.cpp:1' "world can't include from hub"
+    Confirm-Refused 'sim including from hub is turned away' `
+        @{ 'engine/sim/step.cpp' = '#include "hub/hub.h"' } 'engine/sim/step.cpp:1' "sim can't include from hub"
+    Confirm-Refused 'sim including from project is turned away' `
+        @{ 'engine/sim/step.cpp' = '#include "project/files.h"' } 'engine/sim/step.cpp:1' "sim can't include from project"
+    Confirm-Refused 'hub including from sim is turned away' `
+        @{ 'engine/hub/hub.cpp' = '#include "sim/step.h"' } 'engine/hub/hub.cpp:1' "hub can't include from sim"
+    Confirm-Refused 'a file straight in engine including from a folder is turned away' `
+        @{ 'engine/pch.h' = '#include "core/platform.h"' } 'engine/pch.h:1' 'belongs to no folder'
+    Confirm-Refused 'an engine folder with no place in the order is turned away once' `
+        @{ 'engine/render/draw.h' = '#include "hub/hub.h"'; 'engine/render/mesh.h' = '' } 'engine/render/draw.h:1' 'Give it one'
+    Confirm-Allowed 'a file beside another is included by its name alone' `
+        @{ 'engine/hub/notices.h' = ''; 'engine/hub/notices.cpp' = "#include `"notices.h`"`n#include `"../core/platform.h`"`n#include `"pch.h`"" }
+    Confirm-Allowed 'a library''s header is let through' `
+        @{ 'engine/core/json.cpp' = '#include <yyjson.h>' }
+    Confirm-Allowed 'a commented out include from a later folder is let through' `
+        @{ 'engine/core/json.h' = '// #include "hub/hub.h"' }
+
+    $unpinned = 'Pin flecs to'
+    Confirm-Refused 'a library pinned to a tag is turned away' `
+        @{ 'cmake/deps.cmake' = "FetchContent_Declare(flecs`n    GIT_TAG v4.2.0 # v4.2.0`n)" } 'cmake/deps.cmake:2' $unpinned
+    Confirm-Refused 'a library pinned to a short hash is turned away' `
+        @{ 'cmake/deps.cmake' = "FetchContent_Declare(flecs`r`n    GIT_TAG 6566d4b # v4.2.0`r`n)" } 'cmake/deps.cmake:2' $unpinned
+    Confirm-Refused 'a hash with no tag beside it is turned away' `
+        @{ 'cmake/deps.cmake' = "FetchContent_Declare(flecs`n    GIT_TAG $('a' * 40)`n    SYSTEM) # v1" } 'cmake/deps.cmake:2' $unpinned
+    Confirm-Refused 'a library with no GIT_TAG is turned away' `
+        @{ 'cmake/deps.cmake' = "`nFetchContent_Declare(flecs`n    GIT_REPOSITORY https://example.com/flecs`n    # $pin`n)" } 'cmake/deps.cmake:2' $unpinned
+    Confirm-Refused 'a library declared in other capitals is still read' `
+        @{ 'cmake/deps.cmake' = 'fetchcontent_declare(flecs GIT_TAG main)' } 'cmake/deps.cmake:1' $unpinned
+    Confirm-Allowed 'a commented out library is let through' `
+        @{ 'cmake/deps.cmake' = "# FetchContent_Declare(old GIT_TAG main)`nFetchContent_Declare(flecs $pin`n)" }
+
+    $env:GITHUB_ACTIONS = 'true'
+    $said = @(Get-Fault @{ 'engine/core/jobs.cpp' = '#include <windows.h>' })
+    $env:GITHUB_ACTIONS = $null
+    Confirm-That ("$said".StartsWith('::error file=engine/core/jobs.cpp,line=1::Only ')) 'on GitHub a fault is an annotation on its line' $said
+
+    Confirm-Message 'a plain subject is let through' "Refuse to put an object under its own child`n" ''
+    Confirm-Message 'a subject of 72 characters is let through' ('a' * 72) ''
+    Confirm-Message 'a subject of 73 characters is turned away' ('a' * 73) '73 characters'
+    # 72 characters and 144 bytes.
+    Confirm-Message 'an accented letter counts as one character' ([string][char]0xE9 * 72) ''
+    Confirm-Message 'a full stop at the end is turned away' "Say what broke.`n" 'full stop'
+    Confirm-Message 'a full stop before a carriage return is turned away' "Say what broke.`r`n" 'full stop'
+    Confirm-Message 'a prefix is turned away' 'fix: the lamp' 'prefix'
+    Confirm-Message 'a scoped prefix is turned away' 'fix(hub): the lamp' 'prefix'
+    Confirm-Message 'a subject that only starts with a prefix''s letters is let through' 'Fixtures: keep one per test' ''
+    Confirm-Message 'a merge commit keeps its long subject' "Merge branch 'main' into $('a' * 80)" ''
+    Confirm-Message 'a revert keeps its long subject' "Revert `"$('a' * 80)`"" ''
+    foreach ($start in 'Merge remote-tracking branch', 'Merge pull request', 'Merge commit') {
+        Confirm-Message "a subject starting $start keeps its length" "$start $('a' * 80)" ''
+    }
+    Confirm-Message 'a long subject about merging two things is turned away' "Merge two undo entries $('a' * 60)" 'characters'
+    Confirm-Message 'a long subject about reverting something is turned away' "Revert the $('a' * 70)" 'characters'
+
+    $refused = 'no AI tool'
+    # The first eight are known by the address or the bot's name alone, and the rest by the name alone.
+    foreach ($line in 'Claude Opus 4.5 (1M context) <noreply@anthropic.com>', 'GPT <noreply@openai.com>',
+            'Cursor Agent <cursoragent@cursor.com>', 'aider (gpt-4o) <noreply@aider.chat>',
+            'Copilot Autofix <175728472+Copilot@users.noreply.github.com>', 'devin-ai-integration[bot] <x@example.com>',
+            'copilot-swe-agent[bot] <x@example.com>', 'gemini-code-assist[bot] <x@example.com>',
+            'Claude <x@example.com>', 'Claude Code', 'claude opus 4.5 <x@example.com>', 'Claude Sonnet 5.6 <x@example.com>',
+            'Cursor <x@example.com>', 'Copilot <x@example.com>', 'Codex <x@example.com>', 'ChatGPT <x@example.com>',
+            'Gemini <x@example.com>') {
+        Confirm-Message "a co-author line naming $line is turned away" "Add a lamp`n`nCo-Authored-By: $line`n" $refused
+    }
+    Confirm-Message 'a name before a carriage return is turned away' "Add a lamp`r`n`r`nCo-authored-by: Claude`r`n" $refused
+    Confirm-Message 'a merge commit with an AI co-author is turned away' "Merge branch 'main'`n`nCo-authored-by: Claude <x@example.com>" $refused
+    foreach ($line in 'Claude Martin <claude.martin@example.com>', 'Jean-Claude <jc@example.com>', 'Devin Lee <devin@example.com>',
+            'Gemini Okafor <g@example.com>') {
+        Confirm-Message "a person called $line can be a co-author" "Add a lamp`n`nCo-authored-by: $line`n" ''
+    }
+    Confirm-Message 'a message that talks about the rule is let through' "Refuse Co-authored-by: Claude lines`n`nThe line Co-authored-by: Claude <x> stays out." ''
+
+    Confirm-Description 'Closes and a number names the issue' "## Problem`n`nCloses #12" $true
+    Confirm-Description 'Part of in other capitals names the issue' "PART OF #3`r`n" $true
+    Confirm-Description 'No issue with a reason is enough' 'No issue: a typo' $true
+    Confirm-Description 'Fixes and a number names the issue' 'Fixes #12' $true
+    Confirm-Description 'Closes as a list item names the issue' "## Problem`n`n- Closes #12" $true
+    Confirm-Description 'Part of as a list item names the issue' '* Part of #3' $true
+    Confirm-Description 'Fixes as an indented list item names the issue' '  + Fixes #12' $true
+    Confirm-Description 'No issue as a list item is enough' '- No issue: a typo' $true
+    Confirm-Description 'an empty description is turned away' '' $false
+    Confirm-Description 'Closes with no number is turned away' 'Closes #' $false
+    Confirm-Description 'No issue with no reason is turned away' "No issue:`n`n## Change" $false
+    Confirm-Description 'a line inside an HTML comment does not count' "<!-- Write it like`nCloses #12`nor No issue: and why. -->`nCloses #" $false
+    Confirm-Description 'a number in the middle of a sentence does not count' 'This closes #12 one day' $false
+
+    Confirm-Build 'documents alone build nothing' 'README.md', 'docs/design/a.png', 'reports/x.html', '.claude/agents/a.json' 'false'
+    Confirm-Build 'prototypes, hooks and forms build nothing' 'prototypes/imgui-check/main.cpp', '.githooks/commit-msg',
+        '.github/labeler.yml', '.github/ISSUE_TEMPLATE/bug.yml', '.github/scripts/rules.ps1' 'false'
+    Confirm-Build 'linter settings build nothing' '.clang-format', '.codespellrc', '.editorconfig', '.markdown-lint.yml', '.prettierrc',
+        '.powershell-psscriptanalyzer.psd1' 'false'
+    Confirm-Build 'the workflows that only read files build nothing' '.github/workflows/ci-rules.yml',
+        '.github/workflows/ci-lint.yml' 'false'
+    Confirm-Build 'no change builds nothing' @() 'false'
+    foreach ($path in 'engine/core/id.cpp', 'CMakeLists.txt', 'tools/dev.ps1', 'samples/minimal/project.json',
+            '.github/workflows/ci.yml', '.github/workflows/ci-build.yml', '.github/scripts/summary.ps1', 'a-new-folder/x.txt',
+            'engine/docs/x.cpp') {
+        Confirm-Build "$path builds" 'README.md', $path 'true'
+    }
+
+    $build = "$scratch/build"
+    $null = New-Item -ItemType Directory -Force -Path "$build/CMakeFiles/4.0", "$build/Testing/Temporary"
+    Set-Content "$build/CMakeFiles/4.0/CMakeCXXCompiler.cmake" 'set(CMAKE_CXX_COMPILER_VERSION "19.99.1")'
+    $said = @(& $summary $build)
+    Confirm-That ($LASTEXITCODE -eq 1 -and "$said" -match '19\.99\.1.*no test log') 'a build with no test log fails and says so' $said
+    Set-Content "$build/Testing/Temporary/LastTest.log" 'Start testing'
+    $said = @(& $summary $build)
+    Confirm-That ($LASTEXITCODE -eq 1 -and "$said".Contains('no count from doctest')) 'a test log with no count fails' $said
+    Set-Content "$build/Testing/Temporary/LastTest.log" '[doctest] test cases:   0 |   0 passed | 0 failed | 12 skipped'
+    $said = @(& $summary $build)
+    Confirm-That ($LASTEXITCODE -eq 1 -and $said -contains 'No test case ran, so nothing was tested.') 'a count of 0 fails' $said
+    Set-Content "$build/Testing/Temporary/LastTest.log" "TEST CASE:  a lamp lights`nlamp.cpp(3): MESSAGE: skipped: no lamp`n[doctest] test cases:  1 |  1 passed | 0 failed | 0 skipped"
+    $said = @(& $summary $build)
+    Confirm-That ($LASTEXITCODE -eq 1 -and $said -contains 'Test cases run: 0. Skipped: 1.') 'a run whose only case says it skipped fails' $said
+    Set-Content "$build/Testing/Temporary/LastTest.log" @'
+TEST CASE:  a lamp lights
+
+lamp.cpp(3): MESSAGE: nothing to see
+
+TEST CASE:  the server answers only on the loopback address
+
+server.cpp(181): MESSAGE: skipped: this machine has no address but the loopback one
+
+[doctest] test cases:  12 |  12 passed | 0 failed | 0 skipped
+'@
+    $said = @(& $summary $build)
+    $expected = '- the server answers only on the loopback address (this machine has no address but the loopback one)'
+    Confirm-That ($LASTEXITCODE -eq 0 -and $said -contains 'Test cases run: 11. Skipped: 1.' -and $said -contains $expected) 'a case that says it skipped is counted and named' $said
+    Set-Content "$build/Testing/Temporary/LastTest.log" '[doctest] test cases:  12 |  12 passed | 0 failed | 2 skipped'
+    $said = @(& $summary $build)
+    Confirm-That ($said -contains 'Test cases run: 12. Skipped: 2.' -and $said -contains '- 2 marked skip() in the code') 'cases doctest skipped are counted' $said
+} finally {
+    $env:GITHUB_ACTIONS = $onGitHub
+    if (Test-Path -LiteralPath $scratch) { Remove-Item -LiteralPath $scratch -Recurse -Force }
+}
+
+foreach ($failure in $failures) { "failed: $failure" }
+"$($cases - $failures.Count) of $cases rule cases passed."
+# A native command's code would otherwise be what tools/dev.ps1 reads.
+exit [int]($failures.Count -gt 0)

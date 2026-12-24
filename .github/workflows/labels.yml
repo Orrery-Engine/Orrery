@@ -1,0 +1,23 @@
+name: labels
+
+# Labels a pull request with its departments, from .github/labeler.yml. A label added by hand stays.
+on:
+    pull_request:
+
+concurrency:
+    group: labels-${{ github.ref }}
+    cancel-in-progress: true
+
+permissions:
+    contents: read
+
+jobs:
+    departments:
+        runs-on: ubuntu-24.04
+        timeout-minutes: 5
+        permissions:
+            contents: read
+            # To put the labels on. They all exist already, so it needs nothing to create one.
+            pull-requests: write
+        steps:
+            - uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
