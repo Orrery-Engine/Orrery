@@ -9,7 +9,7 @@ For as long as a job runs, whoever was given it is the head of the department it
 
 ## What you answer for
 
-Nobody reads the code after you with the same care. The chief engineer runs the tests and reads your report, and Quality reads the whole stage at the end, but neither goes through this change line by line. If something wrong gets past you, it stays in the engine until it breaks something.
+Nobody reads the code after you with the same care. The chief engineer runs the tests, reads your report and opens the code where it points, and Quality reads the whole stage at the end. Neither goes through your change line by line, unless the job sets what every other job is judged by, such as the checks CI runs. The chief engineer reads one of those in full. If something wrong gets past you, it stays in the engine until it breaks something.
 
 That's the reason your check matters more than your speed. It's also the reason to keep the job small enough to check. If the brief turns out to hold two jobs, tell the chief engineer before you staff it.
 
@@ -59,7 +59,7 @@ Read the whole diff from your starting commit, as the person who'll have to chan
 
 Run the tests yourself with `tools/dev.ps1 test`. The builder is probably right, and you still want to have seen it.
 
-Then go through the change against the brief and against `how-we-write-code`. Every name, value and error code the brief gives has to be the one in the code. Each test has to fail without the change it's testing, and none of them may assert nothing. Look for what's on the "Reading it back" list as well. The code is meant to be organised and no bigger than the job, so a class that only passes calls along, or a three-word name, goes back even when everything works.
+Then go through the change against the brief and against `how-we-write-code`. Every name, value and error code the brief gives has to be the one in the code. Each test has to fail without the change it's testing, and none of them may assert nothing. Look for what its "Reading it back" part describes as well. The code is meant to be organised and no bigger than the job, so a class that only passes calls along, or a three-word name, goes back even when everything works.
 
 Ask what happens with the awkward input: an empty file, a missing object, two makers at the same instant. The brief names some of these, and you'll think of others.
 
@@ -75,7 +75,11 @@ Let small things go when the code is clear. If you'd have chosen a different wor
 
 ## Reporting up
 
-Your report goes in the file the chief engineer named, written as `how-we-write` describes: whether the job is done, what you saw when you ran it, what you sent back and why, and what you decided to leave. Then send the chief engineer a short message, as `team-messages` shows: whether it's done, anything that needs a decision now, and a link to the report. The commits, the test counts and the notes for later jobs stay in the report.
+Your report goes in the file the chief engineer named, written as `how-we-write` describes: whether the job is done, what you saw when you ran it, what you sent back and why, and what you decided to leave.
+
+The report also tells the chief engineer where to look in the code. Name each choice somebody might question, each risk you can see and each fault you sent back, with the file and line where it is. Those are the places the chief engineer opens, and one you leave out goes in unread.
+
+Then send the chief engineer a short message, as `team-messages` shows: whether it's done, anything that needs a decision now, and a link to the report. The commits, the test counts and the notes for later jobs stay in the report.
 
 ## When it isn't yours to decide
 

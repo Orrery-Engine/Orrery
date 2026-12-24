@@ -49,7 +49,7 @@ gh pr ready
 
 The build waits because Windows minutes are paid for, and they count double while the repo is private. Every push to a ready pull request builds again.
 
-Write the body in the file under the headings from the [template](.github/PULL_REQUEST_TEMPLATE.md). It needs one of these at the start of a line: `Closes #12`, `Part of #12`, or `No issue:` and the reason.
+Write the body in the file under the headings from the [template](.github/PULL_REQUEST_TEMPLATE.md). It needs one of these at the start of a line: `Closes #12`, `Part of #12`, or `No issue:` and the reason. A job from a stage's plan says `Part of`, even when the job is finished, because its issue is the whole stage's and `Closes` would close it. `Closes` is for an issue the pull request finishes, such as a bug.
 
 Your branch has to be up to date with `main` before it merges, because merging runs nothing again. To catch up, merge `main` into it. Never rebase or force-push a branch that has a pull request open.
 

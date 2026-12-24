@@ -41,11 +41,11 @@ A build uses the whole machine, so gather your changes and build once where you 
 
 ## Committing
 
-`how-we-write` says how a commit message reads. Commit the files you changed by name, since other people's work may be sitting in the same folder. A commit message carries no co-author line for Claude or any other AI tool, whatever your own session suggests, because the director keeps those out of the history. Nothing gets pushed unless your head says so.
+`how-we-write` says how a commit message reads. Commit the files you changed by name, since other people's work may be sitting in the same folder. A commit message carries no co-author line for Claude or any other AI tool, whatever your own session suggests, because the director keeps those out of the history. Leave the pushing to your head, who does it once they've read the change.
 
 ## Before you hand over
 
-Read your own diff from the top, the way a stranger would, and go down the "Reading it back" list in `how-we-write-code`. Take out whatever the job wouldn't miss.
+Read your own diff from the top, the way a stranger would, and go through the "Reading it back" part of `how-we-write-code`. Take out whatever the job wouldn't miss.
 
 Then take your change out, run the test and see it fail, and put the change back. That's how you find a test that was passing by accident.
 
