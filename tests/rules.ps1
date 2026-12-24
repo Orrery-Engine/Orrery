@@ -188,9 +188,12 @@ try {
         '.github/labeler.yml', '.github/ISSUE_TEMPLATE/bug.yml', '.github/scripts/rules.ps1' 'false'
     Confirm-Build 'linter settings build nothing' '.clang-format', '.codespellrc', '.editorconfig', '.markdown-lint.yml', '.prettierrc',
         '.powershell-psscriptanalyzer.psd1' 'false'
+    Confirm-Build 'the workflows that only read files build nothing' '.github/workflows/ci-rules.yml',
+        '.github/workflows/ci-lint.yml' 'false'
     Confirm-Build 'no change builds nothing' @() 'false'
     foreach ($path in 'engine/core/id.cpp', 'CMakeLists.txt', 'tools/dev.ps1', 'samples/minimal/project.json',
-            '.github/workflows/ci.yml', '.github/scripts/summary.ps1', 'a-new-folder/x.txt', 'engine/docs/x.cpp') {
+            '.github/workflows/ci.yml', '.github/workflows/ci-build.yml', '.github/scripts/summary.ps1', 'a-new-folder/x.txt',
+            'engine/docs/x.cpp') {
         Confirm-Build "$path builds" 'README.md', $path 'true'
     }
 

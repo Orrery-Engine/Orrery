@@ -1,0 +1,80 @@
+name: ci-rules
+
+# Everything that can be read from a pull request's files, and whether it needs a build.
+on:
+    workflow_call:
+        outputs:
+            build:
+                value: ${{ jobs.rules.outputs.build }}
+
+permissions:
+    contents: read
+
+jobs:
+    # Each check runs whatever the one before it found, so that one run shows everything that's wrong.
+    rules:
+        runs-on: ubuntu-24.04
+        timeout-minutes: 5
+        permissions:
+            contents: read
+            pull-requests: read
+        outputs:
+            build: ${{ steps.changes.outputs.build }}
+        steps:
+            # The whole history, for the list of commits. What's checked out is the pull request already merged into
+            # its base: HEAD^1 is the base and HEAD^2 the branch's tip.
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+                  fetch-depth: 0
+
+            # First, so that a change that weakens a rule is turned away by the rule's own test.
+            - name: the rules' own tests
+              shell: pwsh
+              run: ./tests/rules.ps1
+
+            # Renames stay off, or a source file moved into docs would show only under its new name.
+            - name: does this need a build
+              id: changes
+              if: ${{ !cancelled() }}
+              shell: pwsh
+              run: |
+                  $paths = git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD
+                  if ($LASTEXITCODE) { exit $LASTEXITCODE }
+                  $build = ./.github/scripts/builds.ps1 $paths
+                  "Build: $build"
+                  "build=$build" >> $env:GITHUB_OUTPUT
+
+            - name: engine rules
+              if: ${{ !cancelled() }}
+              shell: pwsh
+              run: ./.github/scripts/rules.ps1 .
+
+            # The rule lives in the hook, so a laptop with the hook on and this job can't disagree.
+            - name: commit messages
+              if: ${{ !cancelled() }}
+              run: |
+                  commits=$(git rev-list HEAD^1..HEAD^2)
+                  failed=0
+                  for commit in $commits; do
+                      git log -1 --format=%B "$commit" > "$RUNNER_TEMP/message"
+                      if ! said=$(sh .githooks/commit-msg "$RUNNER_TEMP/message"); then
+                          echo "::error::Commit $(git rev-parse --short "$commit") was refused. $said Make the branch again with that message fixed and open a new pull request, because an open one isn't rewritten."
+                          failed=1
+                      fi
+                  done
+                  exit $failed
+
+            # Fetched now rather than taken from the event, which keeps the description as it was. That way a re-run
+            # sees a fixed one. It goes into a variable and never into the script's text, where anybody could write
+            # shell.
+            - name: the pull request names its issue
+              if: ${{ !cancelled() }}
+              shell: pwsh
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  NUMBER: ${{ github.event.pull_request.number }}
+              run: |
+                  $description = gh api "repos/$env:GITHUB_REPOSITORY/pulls/$env:NUMBER" --jq '.body // ""'
+                  if ($LASTEXITCODE) { exit $LASTEXITCODE }
+                  ./.github/scripts/issue.ps1 ($description -join "`n")
