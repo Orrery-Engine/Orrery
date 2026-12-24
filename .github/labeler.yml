@@ -32,7 +32,7 @@ quality:
     - changed-files:
           - any-glob-to-any-file:
                 - tests/together/**
-                - tests/*.ps1
+                - tests/!(rules).ps1
                 - bench/**
                 - docs/budgets.md
 editor:
@@ -40,7 +40,7 @@ editor:
           - any-glob-to-any-file: prototypes/**
 ci:
     - changed-files:
-          - any-glob-to-any-file: [.github/**, .githooks/**]
+          - any-glob-to-any-file: [.github/**, .githooks/**, tests/rules.ps1]
 # Only when every file is a document. It's one pattern with braces because any-glob-to-all-files asks for a single
 # pattern that matches every file.
 docs:
