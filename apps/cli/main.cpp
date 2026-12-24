@@ -55,7 +55,7 @@ static Result<Typed> split(int argc, char** argv) {
             typed.maker = argv[++each];
             named = true;
         } else if (argument.starts_with("--")) {
-            return Error{"unknown", argument, "There's no flag by that name. The only one is --maker <name>.", "", ""};
+            return Error{"unknown", argument, "There's no flag by that name. There's --maker <name>, and --help on its own.", "", ""};
         } else if (typed.method.empty()) {
             typed.method = argument;
         } else if (equals == std::string::npos) {
@@ -186,6 +186,10 @@ int main(int argc, char** argv) {
     if (argc < 2) {
         std::fputs(usage, stderr);
         return 1;
+    }
+    if (argc == 2 && (std::string_view(argv[1]) == "help" || std::string_view(argv[1]) == "--help")) {
+        std::fputs(usage, stdout);
+        return 0;
     }
     auto read = split(argc, argv);
     if (!read.ok()) return refuse(read.error());

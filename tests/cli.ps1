@@ -56,7 +56,8 @@ function Wait-Address($hub, $workspace) {
 }
 
 function Confirm-Refused($hub, $words) {
-    Confirm-That ($hub.WaitForExit(20000)) "a hub that should have been refused was still running"
+    # A hub waits 10 s for the claim before it gives up, and it has to start first.
+    Confirm-That ($hub.WaitForExit(30000)) "a hub that should have been refused was still running"
     Confirm-That ($hub.ExitCode -eq 2) "it ended with code $($hub.ExitCode) and not 2: $(Read-Said $hub)"
     Confirm-That ((Read-Said $hub).Contains($words)) "it didn't say '$words' but: $(Read-Said $hub)"
 }
@@ -90,33 +91,37 @@ function Lock-Workspace($workspace) {
     [IO.File]::Open("$workspace\.orrery\lock", 'OpenOrCreate', 'ReadWrite', 'None')
 }
 
-# Ctrl+C (0) or Ctrl+Break (1), twice over, to everything on a hub's console. Another process has to send it, as it
-# leaves its own console to join that one.
-function Send-Key($hub, $kind) {
-    $send = @"
-Add-Type -TypeDefinition @'
+# Builds the program that sends Ctrl+C (0) or Ctrl+Break (1), twice over, to everything on a hub's console. Another
+# process has to send it, as it leaves its own console to join that one. It's a program and not a second PowerShell, which
+# on a busy machine could take over 20 s to start and compile before it sent anything. csc.exe comes with Windows.
+function Build-Sender {
+    Set-Content -LiteralPath "$scratch\keys.cs" @'
 using System.Runtime.InteropServices;
-public static class Keys {
+static class Keys {
     delegate bool Handler(uint kind);
     static Handler ignore = kind => true;
     [DllImport("kernel32.dll")] static extern bool FreeConsole();
     [DllImport("kernel32.dll")] static extern bool AttachConsole(uint process);
     [DllImport("kernel32.dll")] static extern bool SetConsoleCtrlHandler(Handler handler, bool add);
     [DllImport("kernel32.dll")] static extern bool GenerateConsoleCtrlEvent(uint kind, uint group);
-    public static void Send(uint process, uint kind) {
+    static void Main(string[] arguments) {
         FreeConsole();
-        if (!AttachConsole(process)) return;
+        if (!AttachConsole(uint.Parse(arguments[0]))) return;
         SetConsoleCtrlHandler(ignore, true);
+        uint kind = uint.Parse(arguments[1]);
         GenerateConsoleCtrlEvent(kind, 0);
         GenerateConsoleCtrlEvent(kind, 0);
         System.Threading.Thread.Sleep(200);
     }
 }
 '@
-[Keys]::Send($($hub.Id), $kind)
-"@
-    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($send))
-    $sender = Start-Process (Get-Process -Id $PID).Path -ArgumentList "-NoProfile -EncodedCommand $encoded" -PassThru -WindowStyle Hidden
+    $compiled = & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo "/out:$scratch\keys.exe" "$scratch\keys.cs"
+    Confirm-That ($LASTEXITCODE -eq 0) "the program that sends the key didn't compile: $compiled"
+    "$scratch\keys.exe"
+}
+
+function Send-Key($program, $hub, $kind) {
+    $sender = Start-Process $program -ArgumentList $hub.Id, $kind -PassThru -WindowStyle Hidden
     $started.Add($sender)
     Confirm-That ($sender.WaitForExit(20000)) "the process sending the key didn't end"
 }
@@ -259,11 +264,11 @@ try {
     # Names a process that has ended, so it's no hub.
     Set-Content -LiteralPath "$workspace\.orrery\hub.json" "{`"pid`": $($started[1].Id), `"port`": 1, `"token`": `"$('0' * 32)`"}"
     try {
-        $since = Get-Date
         $refused = Start-Hub $workspace
         Confirm-Refused $refused 'Something else has the project'
-        $waited = ($refused.ExitTime - $since).TotalSeconds
-        Confirm-That ($waited -gt 1.5) "it gave up after $waited s"
+        # From when the hub's process was made, so that a slow Start-Process can't pass for waiting.
+        $waited = ($refused.ExitTime - $refused.StartTime).TotalSeconds
+        Confirm-That ($waited -gt 9) "it gave up after $waited s"
         $patient = Start-Hub $workspace
         Start-Sleep -Milliseconds 500
         Confirm-That (-not $patient.HasExited) "it didn't wait: $(Read-Said $patient)"
@@ -326,12 +331,14 @@ try {
         '[DllImport("kernel32.dll")] public static extern bool SetConsoleCtrlHandler(System.IntPtr handler, bool add);'
     Confirm-That ($console::SetConsoleCtrlHandler([IntPtr]::Zero, $false)) "Ctrl+C couldn't be switched on"
 
+    $check = '5, a key stops the hub'
+    $keys = Build-Sender
     foreach ($kind in 0, 1) {
         $check = "5, $(('Ctrl+C', 'Ctrl+Break')[$kind]) stops the hub"
         $workspace = New-Workspace "key $kind"
         $hub = Start-Hub $workspace
         $null = Wait-Address $hub $workspace
-        Send-Key $hub $kind
+        Send-Key $keys $hub $kind
         Confirm-That ($hub.WaitForExit(20000)) "the hub went on running"
         Confirm-That ($hub.ExitCode -eq 0) "it ended with code $($hub.ExitCode) and not 0: $(Read-Said $hub)"
         Confirm-That (-not (Test-Path -LiteralPath "$workspace\.orrery\hub.json")) "hub.json is still there"
@@ -403,6 +410,15 @@ try {
     Confirm-That ($light.fields.lumens) "describe doesn't give light's fields"
     $null = Confirm-Error (Invoke-Orrery $scratch @('describe', 'method=object.fly')) 'unknown' 'method'
     $null = Confirm-Error (Invoke-Orrery $scratch @('describe', 'component=wings')) 'unknown' 'component'
+
+    $check = '10, help prints the usage'
+    foreach ($each in 'help', '--help') {
+        $ran = Invoke-Orrery $scratch @($each)
+        Confirm-That ($ran.code -eq 0 -and $ran.err -eq '') "orrery $each ended with $($ran.code): $($ran.err)"
+        Confirm-That ($ran.out.StartsWith('orrery <method>')) "orrery $each printed: $($ran.out)"
+    }
+    $ran = Invoke-Orrery $scratch @()
+    Confirm-That ($ran.code -eq 1 -and $ran.out -eq '') "bare orrery ended with $($ran.code): $($ran.out)"
 
     $check = '11, a new project can be filled'
     $null = Confirm-Ran (Invoke-Orrery $scratch @('new', "made $foreign", "name=Game $foreign"))
@@ -483,13 +499,6 @@ try {
         $hub = Start-Hub $workspace
         $writes += @(Start-Writes $workspace 3 7)
         foreach ($each in $writes) { $null = Confirm-Ran (Wait-Orrery $each) }
-        # orrery-hub waits 2 s for the claim, and on a busy machine the writes ahead of it can take longer.
-        Wait-Until { $hub.HasExited -or (Read-Address $workspace).pid -eq $hub.Id } "the hub neither started nor ended"
-        if ($hub.HasExited) {
-            Confirm-Refused $hub 'Something else has the project'
-            Write-Host 'cli: a hub gave up behind the writes and was started again'
-            $hub = Start-Hub $workspace
-        }
         $address = Wait-Address $hub $workspace
         # A file leaves defaults out, and none of the eight values is one.
         Confirm-Written (Read-Object $workspace $lamp | ConvertFrom-Json) 'the file'

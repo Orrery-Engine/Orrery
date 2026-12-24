@@ -19,9 +19,10 @@
 
 using namespace orrery;
 
-// In s, how long to wait on a lock with no hub behind it. The holder may be a hub that's still starting, or an orrery
-// command partway through a write.
-constexpr double patience = 2.0;
+// In s, how long to wait on a lock with no hub behind it. The holder may be a hub that's still starting, or orrery
+// commands writing one after another. A hub that gives up behind them leaves no hub at all, so it waits as long as
+// orrery does.
+constexpr double patience = 10.0;
 
 static std::atomic<bool> stopping = false;
 
