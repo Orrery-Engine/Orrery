@@ -58,7 +58,7 @@
         --quality: #f48a80;
 
         /* How much of its track's colour goes into a clip's face, and into the light on its edge. */
-        --tint: 23%;
+        --tint: 20%;
         --shine: 60%;
         --clipShadow: 0 1px 2px rgb(0 0 0 / 0.4);
         --liftShadow: 0 2px 4px rgb(0 0 0 / 0.35), 0 8px 18px rgb(0 0 0 / 0.45);
@@ -68,17 +68,23 @@
         --tick: rgb(255 255 255 / 0.2);
         --headShade: rgb(0 0 0 / 0.5);
 
-        /* A place held for a job that waits: a breath of the accent, and its outline. */
-        --held: color-mix(in srgb, var(--accentBright) 7%, var(--panel));
-        --heldEdge: rgb(from var(--accentBright) r g b / 0.6);
+        /* A place held for a job that waits: the accent, and its outline. */
+        --held: color-mix(in srgb, var(--accentBright) 18%, var(--panel));
+        --heldEdge: rgb(from var(--accentBright) r g b / 0.95);
 
         /* The Lamp's own colour from the prototype's inspector, and its light at the eye, on the
-           panel's edge, and near and far down the lanes. */
+           panel's edge, and down the lanes. */
         --lamp: #ffb866;
         --lampCore: rgb(255 184 102 / 0.2);
         --lampEdge: rgb(255 184 102 / 0.75);
-        --lampNear: rgb(255 184 102 / 0.2);
-        --lampFar: rgb(255 184 102 / 0.09);
+        --lampFall: rgb(255 184 102 / 0.2);
+
+        /* The line of the board's grid where the light has gone, which in dark is the last. */
+        --lampStop: 9;
+        --grain: url("data:image/png;base64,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");
+
+        /* How strongly the legend leaves the jobs that a pressed line isn't about. */
+        --eased: 0.65;
     }
     .day {
         color-scheme: light;
@@ -125,14 +131,20 @@
         --tick: rgb(20 20 40 / 0.26);
         --headShade: rgb(20 20 40 / 0.22);
 
-        --heldEdge: rgb(from var(--accentBright) r g b / 0.55);
+        --heldEdge: rgb(from var(--accentBright) r g b / 0.9);
 
         /* The amber look.css has for a pale panel, as the Lamp's own can't be seen on one. */
         --lamp: #b86c08;
         --lampCore: rgb(255 176 80 / 0.26);
         --lampEdge: rgb(240 160 60 / 0.8);
-        --lampNear: rgb(255 176 80 / 0.24);
-        --lampFar: rgb(255 176 80 / 0.13);
+        --lampFall: rgb(255 176 80 / 0.3);
+
+        /* On pale lanes it's a stain any further down than the Hub's. */
+        --lampStop: 4;
+        --grain: url("data:image/png;base64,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");
+
+        --eased: 0.66;
+        --held: color-mix(in srgb, var(--accentBright) 15%, var(--panel));
     }
 
     * { box-sizing: border-box; }
@@ -538,13 +550,37 @@
         margin-top: 10px;
     }
 
+    /* The legend stays at the top of the window for as long as the board is on the screen, so that
+       a pressed line can be seen, and pressed again, from any round. `.plan` is round the two of
+       them and ends with the board. */
     .legend {
         display: flex;
         flex-wrap: wrap;
         gap: 8px;
-        margin: 0 0 20px;
-        padding: 0;
+        margin: 0 0 4px;
+        padding: 0 0 16px;
         list-style: none;
+    }
+
+    .legend:has(button) {
+        position: sticky;
+        top: 12px;
+        z-index: 1;
+    }
+
+    /* What it lies on: the page's own backdrop, past the panels' shadows on both sides, and soft
+       along its lower edge. */
+    .legend:has(button)::before {
+        content: "";
+        position: absolute;
+        inset: -12px -24px 0;
+        z-index: -1;
+        background: linear-gradient(to top, transparent, var(--backdrop) 16px);
+    }
+
+    /* Whatever the keyboard goes to stops clear of the legend. */
+    .board button {
+        scroll-margin-top: 112px;
     }
 
     .legend .pill {
@@ -582,6 +618,19 @@
     .swatch .icon {
         width: 12px;
         height: 12px;
+    }
+
+    /* A clip of no track in particular, in three of the tracks' colours. */
+    .swatch.beside {
+        background:
+            linear-gradient(rgb(255 255 255 / 0.3), rgb(255 255 255 / 0.3)) 0 0 / 100% 1px no-repeat,
+            linear-gradient(
+                to right,
+                color-mix(in srgb, var(--foundation) 50%, var(--float)) 33%,
+                color-mix(in srgb, var(--graphics) 50%, var(--float)) 33% 67%,
+                color-mix(in srgb, var(--runtime) 50%, var(--float)) 67%
+            );
+        box-shadow: var(--clipShadow);
     }
 
     .swatch.waiting {
@@ -779,24 +828,29 @@
 
     /* The lamplight in a round the director is asked to look at. It falls from the eye on the ruler
        down over the lanes and lies under the clips, and it catches the panel's top edge. It names
-       the lines it ends at, as a `span` counts for nothing on something placed absolutely. */
+       the lines it ends at, as a `span` counts for nothing on something placed absolutely. Light
+       this weak has only a few steps on a screen, which show as bands, and the grain breaks them up. */
     .pool {
-        position: absolute;
-        inset: 0 -24px 8px;
         --middle: 50%;
         --end: 100%;
+        position: absolute;
+        inset: 0 -24px 8px;
         z-index: 1;
-        grid-row: calc(1 + var(--down)) / calc(9 + var(--down));
+        grid-row: calc(1 + var(--down)) / calc(var(--lampStop) + var(--down));
         grid-column: var(--column) / calc(1 + var(--column));
         opacity: 0.8;
         background:
+            var(--grain),
             linear-gradient(to right, transparent, var(--lampEdge) var(--middle), transparent var(--end))
                 0 0 / 100% 1px no-repeat,
             radial-gradient(circle at var(--middle) 22px, var(--lampCore), transparent 34px),
             radial-gradient(
                 ellipse farthest-side at var(--middle) 0,
-                var(--lampNear),
-                var(--lampFar) 50%,
+                rgb(from var(--lampFall) r g b / alpha),
+                rgb(from var(--lampFall) r g b / calc(alpha * 0.75)) 20%,
+                rgb(from var(--lampFall) r g b / calc(alpha * 0.45)) 45%,
+                rgb(from var(--lampFall) r g b / calc(alpha * 0.18)) 70%,
+                rgb(from var(--lampFall) r g b / calc(alpha * 0.05)) 88%,
                 transparent
             );
         pointer-events: none;
@@ -871,8 +925,30 @@
         box-shadow: inset 0 0 0 1px var(--heldEdge);
     }
 
-    /* The shadow under a clip that has been lifted, kept ready so that only its strength changes. */
-    .job::after {
+    /* A button over the whole of one. It lies over the words instead of holding them, as the marks
+       couldn't share a line with a button. */
+    .job button {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        padding: 0;
+        border: 0;
+        border-radius: inherit;
+        background: none;
+    }
+
+    .job button:focus-visible {
+        outline: none;
+    }
+
+    .job:has(button:focus-visible) {
+        outline: 2px solid var(--accentBright);
+        outline-offset: 2px;
+    }
+
+    /* The shadow under a clip that has been lifted, kept ready so that only its strength changes.
+       Only what can be pressed lifts. */
+    .job:has(button)::after {
         content: "";
         position: absolute;
         inset: 0;
@@ -884,11 +960,11 @@
     }
 
     @media (hover: hover) {
-        .job:hover {
+        .job:has(button):hover {
             transform: translateY(-2px);
         }
 
-        .job:hover::after {
+        .job:has(button):hover::after {
             opacity: 1;
         }
     }
@@ -924,7 +1000,7 @@
     [data-lit="beside"] .job.quiet,
     [data-lit="quiet"] .job:not(.quiet),
     [data-lit="waiting"] .job:not(.waiting) {
-        opacity: 0.25;
+        opacity: var(--eased);
     }
 
     /* The playhead, which the script adds for its one run. The line is the right edge of a box as
@@ -972,7 +1048,7 @@
         box-shadow: 0 1px 3px var(--headShade);
     }
 
-    /* What an eye opens: that round's words from the table further down. */
+    /* What an eye or a waiting job opens, with words from further down the page. */
     .moment {
         position: absolute;
         inset: auto;
@@ -1008,6 +1084,17 @@
         }
     }
 
+    .moment p {
+        padding: 12px 0;
+    }
+
+    .moment .title {
+        padding-bottom: 0;
+        color: var(--ink);
+        font-size: var(--text);
+        font-weight: var(--strong);
+    }
+
     .moment dl {
         display: grid;
         grid-template-columns: 104px minmax(0, 1fr);
@@ -1038,7 +1125,7 @@
         scroll-margin-top: 200px;
     }
 
-    .board + p {
+    .plan + p {
         margin-top: 32px;
     }
 
@@ -1189,7 +1276,10 @@
         /* The one thing that scrolls sideways. It runs to the edges of the screen, and the departments' names stay where they are. */
         .scroll { margin-inline: -16px; padding: 1px 16px 24px; overflow-x: auto; }
         .scroll + .scroll { margin-top: -12px; }
-        .rounds { width: 640px; }
+        /* Wide enough that a phone of any width cuts a job off, and the rest is looked for. */
+        .rounds {
+            width: 792px;
+        }
 
         .rounds :is(th, td):nth-child(5n + 1) {
             position: sticky;
@@ -1202,7 +1292,75 @@
             margin-top: 1px;
             border-top-left-radius: var(--wide);
         }
+
+        /* Only a pressed line stays at the top here, as four of them would take a third of the
+           window. The list gives up its own box, so each line can follow the whole board. */
+        .legend:has(button) {
+            display: contents;
+        }
+
+        .legend:has(button)::before {
+            content: none;
+        }
+
+        .legend:has(button) li {
+            position: relative;
+            z-index: 1;
+            margin-bottom: 8px;
+        }
+
+        .legend .pill {
+            width: fit-content;
+        }
+
+        .legend:has(button) li:last-child {
+            margin-bottom: 20px;
+        }
+
+        .legend li:has([aria-pressed="true"]) {
+            position: sticky;
+            top: 8px;
+            z-index: 2;
+        }
+
+        .legend li:has([aria-pressed="true"])::before {
+            content: "";
+            position: absolute;
+            inset: -8px -16px -16px;
+            z-index: -1;
+            background: linear-gradient(to top, transparent, var(--backdrop) 16px);
+        }
     }
+    /* On paper the board is the still one. The printer puts what's placed by the grid's lines on the
+       wrong page, so the eyes stand in the ruler's own row and the light stays behind. */
+    @media print {
+        .legend:has(button),
+        .legend li:has([aria-pressed="true"]) {
+            position: static;
+        }
+
+        .legend::before,
+        .legend li::before,
+        .pool {
+            display: none;
+        }
+
+        .rounds {
+            break-inside: avoid;
+        }
+
+        .eye {
+            position: static;
+            margin-left: 8px;
+            translate: none;
+        }
+
+        .job,
+        .eye {
+            will-change: auto;
+        }
+    }
+
     /* The script in the head puts this on the page when Windows asks for it, or the person does. */
     .calm, .calm *, .calm *::before, .calm *::after { transition: none !important; animation: none !important; }
 
@@ -1279,6 +1437,7 @@
     <symbol id="pause" viewBox="0 0 256 256"><path d="M216,48V208a16,16,0,0,1-16,16H160a16,16,0,0,1-16-16V48a16,16,0,0,1,16-16h40A16,16,0,0,1,216,48ZM96,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16H96a16,16,0,0,0,16-16V48A16,16,0,0,0,96,32Z"/></symbol>
     <symbol id="camera" viewBox="0 0 256 256"><path d="M251.77,73a8,8,0,0,0-8.21.39L208,97.05V72a16,16,0,0,0-16-16H32A16,16,0,0,0,16,72V184a16,16,0,0,0,16,16H192a16,16,0,0,0,16-16V159l35.56,23.71A8,8,0,0,0,248,184a8,8,0,0,0,8-8V80A8,8,0,0,0,251.77,73ZM192,184H32V72H192V184Zm48-22.95-32-21.33V116.28L240,95Z"/></symbol>
     <symbol id="lock" viewBox="0 0 256 256"><path d="M208,80H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80ZM96,56a32,32,0,0,1,64,0V80H96ZM208,208H48V96H208V208Zm-68-56a12,12,0,1,1-12-12A12,12,0,0,1,140,152Z"/></symbol>
+    <symbol id="lock-filled" viewBox="0 0 256 256"><path d="M208,80H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80Zm-80,84a12,12,0,1,1,12-12A12,12,0,0,1,128,164Zm32-84H96V56a32,32,0,0,1,64,0Z"/></symbol>
     <symbol id="eye" viewBox="0 0 256 256"><path d="M247.31,124.76c-.35-.79-8.82-19.58-27.65-38.41C194.57,61.26,162.88,48,128,48S61.43,61.26,36.34,86.35C17.51,105.18,9,124,8.69,124.76a8,8,0,0,0,0,6.5c.35.79,8.82,19.57,27.65,38.4C61.43,194.74,93.12,208,128,208s66.57-13.26,91.66-38.34c18.83-18.83,27.3-37.61,27.65-38.4A8,8,0,0,0,247.31,124.76ZM128,192c-30.78,0-57.67-11.19-79.93-33.25A133.47,133.47,0,0,1,25,128,133.33,133.33,0,0,1,48.07,97.25C70.33,75.19,97.22,64,128,64s57.67,11.19,79.93,33.25A133.46,133.46,0,0,1,231.05,128C223.84,141.46,192.43,192,128,192Zm0-112a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Z"/></symbol>
     <symbol id="arrow-right" viewBox="0 0 256 256"><path d="M221.66,133.66l-72,72a8,8,0,0,1-11.32-11.32L196.69,136H40a8,8,0,0,1,0-16H196.69L138.34,61.66a8,8,0,0,1,11.32-11.32l72,72A8,8,0,0,1,221.66,133.66Z"/></symbol>
     <symbol id="cube" viewBox="0 0 256 256"><path d="M223.68,66.15,135.68,18h0a15.88,15.88,0,0,0-15.36,0l-88,48.17a16,16,0,0,0-8.32,14v95.64a16,16,0,0,0,8.32,14l88,48.17a15.88,15.88,0,0,0,15.36,0l88-48.17a16,16,0,0,0,8.32-14V80.18A16,16,0,0,0,223.68,66.15ZM128,32h0l80.34,44L128,120,47.66,76ZM40,90l80,43.78v85.79L40,175.82Zm96,129.57V133.82L216,90v85.78Z"/></symbol>
@@ -1373,10 +1532,11 @@
     <h2>The 56 jobs, round by round</h2>
     <p class="under">A round is up to four jobs at once. Each row is a department, and time runs from left to right.</p>
 </header>
-<ul class="legend">
-    <li><span class="pill" data-lights="beside"><i class="swatch"></i><span>Can go ahead beside the others</span></span></li>
+<div class="plan">
+<ul class="legend" role="list">
+    <li><span class="pill" data-lights="beside"><i class="swatch beside"></i><span>Can go ahead beside the others</span></span></li>
     <li><span class="pill" data-lights="quiet"><i class="swatch"><svg class="icon" aria-hidden="true"><use href="#pause"/></svg></i><span>Needs the laptop quiet, 30 jobs in all</span></span></li>
-    <li><span class="pill" data-lights="waiting"><i class="swatch waiting"><svg class="icon" aria-hidden="true"><use href="#lock"/></svg></i><span>Waits on the toolkit decision, 14 of those 30</span></span></li>
+    <li><span class="pill" data-lights="waiting"><i class="swatch waiting"><svg class="icon" aria-hidden="true"><use href="#lock-filled"/></svg></i><span>Waits on the toolkit decision, 14 of those 30</span></span></li>
     <li><a class="pill" href="#looks"><i class="swatch look"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></i><span>When you'll be asked to look</span><svg class="icon down" aria-hidden="true"><use href="#arrow-right"/></svg></a></li>
 </ul>
 <div class="board">
@@ -1500,7 +1660,7 @@
         <div class="job" data-job="56"><span>Saying what a change did</span></div>
     </td>
     <td role="cell">
-        <div class="job quiet waiting" data-job="50" title="Toolkit, Quiet laptop"><span>The approved look, drawn for real</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="50" title="Toolkit, Quiet laptop"><span>The approved look, drawn for real</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock-filled"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
     </td>
     <td role="cell">
         <div class="job" data-job="33"><span>Working out a click or a drag</span></div>
@@ -1618,28 +1778,28 @@
 <tr role="row">
     <th scope="row" role="rowheader"><svg class="icon" aria-hidden="true"><use href="#cursor"/></svg>Editor</th>
     <td role="cell">
-        <div class="job quiet waiting" data-job="34" title="Toolkit, Quiet laptop"><span>The editor opens</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="34" title="Toolkit, Quiet laptop"><span>The editor opens</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock-filled"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
     </td>
     <td role="cell">
-        <div class="job quiet waiting" data-job="36" title="Toolkit, Quiet laptop"><span>Number fields and sliders</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="36" title="Toolkit, Quiet laptop"><span>Number fields and sliders</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock-filled"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
         <div class="job" data-job="30"><span>What the tree and inspector list</span></div>
     </td>
     <td role="cell">
-        <div class="job quiet waiting" data-job="38" title="Toolkit, Quiet laptop"><span>Dragging an object with the gizmo</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
-        <div class="job quiet waiting" data-job="37" title="Toolkit, Quiet laptop"><span>Lists and the colour picker</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="38" title="Toolkit, Quiet laptop"><span>Dragging an object with the gizmo</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock-filled"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="37" title="Toolkit, Quiet laptop"><span>Lists and the colour picker</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock-filled"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
     </td>
     <td role="cell">
-        <div class="job quiet waiting" data-job="39" title="Toolkit, Quiet laptop"><span>Seeing and following makers</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
-        <div class="job quiet waiting" data-job="43" title="Toolkit, Quiet laptop"><span>The command palette</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="39" title="Toolkit, Quiet laptop"><span>Seeing and following makers</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock-filled"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="43" title="Toolkit, Quiet laptop"><span>The command palette</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock-filled"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
     </td>
     <td class="again" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#cursor"/></svg>Editor</td>
     <td role="cell">
-        <div class="job quiet waiting" data-job="41" title="Toolkit, Quiet laptop"><span>The inspector</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
-        <div class="job quiet waiting" data-job="51" title="Toolkit, Quiet laptop"><span>Play and the console</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="41" title="Toolkit, Quiet laptop"><span>The inspector</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock-filled"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="51" title="Toolkit, Quiet laptop"><span>Play and the console</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock-filled"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
     </td>
     <td role="cell">
-        <div class="job quiet waiting" data-job="42" title="Toolkit, Quiet laptop"><span>The content browser</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
-        <div class="job quiet waiting" data-job="40" title="Toolkit, Quiet laptop"><span>The scene tree</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="42" title="Toolkit, Quiet laptop"><span>The content browser</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock-filled"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="40" title="Toolkit, Quiet laptop"><span>The scene tree</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock-filled"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
     </td>
     <td role="cell"></td>
     <td role="cell"></td>
@@ -1648,7 +1808,7 @@
     <th scope="row" role="rowheader"><svg class="icon" aria-hidden="true"><use href="#crosshair"/></svg>Quality</th>
     <td role="cell"></td>
     <td role="cell">
-        <div class="job quiet waiting" data-job="35" title="Toolkit, Quiet laptop"><span>Timing the editor</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="35" title="Toolkit, Quiet laptop"><span>Timing the editor</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock-filled"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
     </td>
     <td role="cell"></td>
     <td role="cell"></td>
@@ -1656,14 +1816,15 @@
     <td role="cell"></td>
     <td role="cell"></td>
     <td role="cell">
-        <div class="job quiet waiting" data-job="44" title="Toolkit, Quiet laptop"><span>The stage's final tests</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="44" title="Toolkit, Quiet laptop"><span>The stage's final tests</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock-filled"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
     </td>
     <td role="cell">
-        <div class="job quiet waiting" data-job="45" title="Toolkit, Quiet laptop"><span>Speed on both machines</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="45" title="Toolkit, Quiet laptop"><span>Speed on both machines</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock-filled"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
     </td>
 </tr>
 </tbody>
 </table>
+</div>
 </div>
 </div>
 <p>A job that needs the laptop quiet is measured or checked there with nothing else building. From round three on, every round has at least one, and I'd do them together at the end of the round.</p>
@@ -1716,7 +1877,7 @@
 <header>
     <h2>What's still open</h2>
 </header>
-<div class="note">
+<div class="note" id="open">
 <svg class="icon" aria-hidden="true"><use href="#lock"/></svg>
 <div>
 <p><b>Can Dear ImGui, the toolkit we're checking, draw the editor?</b> I need your answer by round seven. Fourteen jobs wait on it.</p>
@@ -2744,9 +2905,10 @@ void main() {
 
     // The board. A playhead runs over it once, when it comes into view, and the jobs land behind it.
     // After that it answers the pointer: a round's number brightens, the legend lights its own jobs,
-    // and an eye opens what the director will see in that round. It's a block, since the opening
-    // above has taken many plain names.
-    {
+    // an eye opens what the director will see in that round, and a job that waits on the toolkit
+    // opens the question it waits for. It's a function so that its names stay its own. In a plain block
+    // its functions would replace the opening's of the same name.
+    function layBoard() {
         // The playhead, in milliseconds: how long it takes over one round, which comes to two and a
         // half seconds for all sixteen, and how long it takes to fade once it's done.
         const pace = { round: 156, fade: 500 };
@@ -2762,13 +2924,13 @@ void main() {
         // more than it settles at, so the styles keep a pool at 0.8 to leave room for that.
         const lighting = { eye: 200, unlit: 0.25, length: 900, settled: 0.8 };
 
-        // How far up the window a stretch has to come before the playhead takes it, as a part of the
-        // window's height. The first waits until there's something to watch. The rest carry on as
-        // soon as they show, as they'd be seen empty.
-        const reach = { first: 0.25, next: 0.08 };
+        // How often a waiting board looks where it is, in milliseconds. Scrolling tells it as well,
+        // but a page that isn't being drawn, as in a hidden browser pane, hears of no scrolling.
+        const glance = 250;
 
-        // Pixels above the window that still count as reached, more than the page could ever have.
-        const passed = 1000000;
+        // How long a stretch may take before it's finished whatever has happened, in milliseconds. Its
+        // last light has settled by then. A page that isn't being drawn never gets there by itself.
+        const longest = 1700;
 
         // How strongly something still to come is drawn. Nobody can see it, and the browser gets ready
         // to draw it before it lands. At nothing at all it would get ready then, and stop the playhead.
@@ -2777,7 +2939,7 @@ void main() {
         // How many drawings describe a spring or a flame to the browser.
         const samples = 24;
 
-        // The panel an eye opens. How far it stands from the eye and from the window's sides, in
+        // The floating panel. How far it stands from what opened it and from the window's sides, in
         // pixels, and how long the pointer has to cross from one to the other, in milliseconds.
         const moment = { gap: 6, side: 16, crossing: 180 };
 
@@ -2840,14 +3002,12 @@ void main() {
             return [false, true].map((second) => ({
                 table,
                 second,
-                ruler: table.rows[0].cells[second ? cells + 1 : 1],
                 cells: [...table.querySelectorAll("th, td")].filter((cell) => {
                     const within = second ? cell.cellIndex > cells : cell.cellIndex < cells;
 
                     return within && cell.cellIndex % cells > 0;
                 }),
                 state: "ready",
-                reached: false,
                 animations: [],
             }));
         });
@@ -2904,6 +3064,8 @@ void main() {
                 animation.play();
             }
 
+            setTimeout(() => expire(stretch), longest);
+
             const way = playhead.animate(
                 { transform: ["translateX(-100%)", "none"] },
                 { duration: rounds * pace.round, fill: "forwards" },
@@ -2936,57 +3098,75 @@ void main() {
         }
 
 
+        // Ends a stretch whose time is up. If the playhead is still on its way then, nothing is being
+        // drawn, and whatever else is on the screen would wait for it in vain.
+        function expire(stretch) {
+            const stuck = stretch.state === "running";
+            finish(stretch);
+
+            if (stuck) {
+                stretches.filter((each) => standing(each) !== "below").forEach(finish);
+            }
+        }
+
+
+        // Where a stretch stands: "below" the window until its first track begins to show, then "in"
+        // it, and "above" it once its last has gone. The cells before the first track are the ruler's.
+        function standing(stretch) {
+            const [first] = stretch.cells.slice(rounds);
+
+            if (first.getBoundingClientRect().top >= innerHeight) {
+                return "below";
+            }
+
+            return stretch.cells.at(-1).getBoundingClientRect().bottom < 0 ? "above" : "in";
+        }
+
+
         // Starts the next stretch if it's in view and the one before has been played. One that has
         // gone off the top of the window is finished at once, so nobody waits for what they passed.
         function advance() {
-            for (const stretch of stretches) {
-                if (stretch.state === "finished") {
-                    continue;
-                }
+            if (calm.matches) {
+                return;
+            }
 
-                if (!stretch.reached || calm.matches) {
+            for (const stretch of stretches.filter((each) => each.state !== "finished")) {
+                const place = standing(stretch);
+
+                if (place === "below") {
                     return;
                 }
 
-                if (stretch.table.getBoundingClientRect().bottom < 0) {
-                    finish(stretch);
-                    continue;
+                if (place === "in") {
+                    if (stretch.state === "ready") {
+                        play(stretch);
+                    }
+
+                    return;
                 }
 
-                if (stretch.state === "ready") {
-                    play(stretch);
-                }
+                finish(stretch);
+            }
 
+            clearInterval(watching);
+        }
+
+
+        // Gets the board ready for its run, or ends the run where the answer about movement is no. What
+        // is on the screen already starts at once, since a job is only ever hidden out of sight.
+        let watching;
+
+        function prepare() {
+            clearInterval(watching);
+
+            if (calm.matches) {
+                stretches.filter((stretch) => stretch.animations.length > 0).forEach(finish);
                 return;
             }
-        }
 
-
-        // Gets the board ready for its run, or ends the run where the answer about movement is no.
-        function prepare() {
-            for (const stretch of stretches) {
-                if (calm.matches && stretch.animations.length > 0) {
-                    finish(stretch);
-                }
-
-                if (!calm.matches && stretch.state === "ready") {
-                    hold(stretch);
-                }
-            }
-
+            stretches.filter((stretch) => stretch.state === "ready").forEach(hold);
+            watching = setInterval(advance, glance);
             advance();
-        }
-
-
-        // Notes when a stretch has come that far up the window. Everything above the window counts as
-        // reached, or a jump past the board would leave it empty.
-        function watch(stretch, part) {
-            const watching = new IntersectionObserver(([entry]) => {
-                stretch.reached ||= entry.isIntersecting;
-                advance();
-            }, { rootMargin: `${passed}px 0px ${-100 * part}% 0px` });
-
-            watching.observe(stretch.ruler);
         }
 
 
@@ -3040,7 +3220,7 @@ void main() {
         }
 
 
-        // The panel an eye opens, which eye that is, and whether a press is keeping it open.
+        // The floating panel, the button it belongs to now, and the one whose press keeps it open.
         const panel = document.createElement("div");
         panel.id = "moment";
         panel.className = "moment";
@@ -3048,17 +3228,26 @@ void main() {
         board.append(panel);
 
         const looks = document.querySelector("#looks");
+        const question = document.querySelector("#open p");
         let shown;
-        let kept = false;
+        let kept;
         let leaving;
 
 
-        // A round's rows of the table, each as two pairs of heading and words.
-        function told(round) {
-            const [, seen, sought] = [...looks.tHead.rows[0].cells].map((cell) => cell.textContent);
-            const rows = [...looks.tBodies[0].rows].filter((row) => row.cells[0].textContent === round);
+        // What a round's eye has to tell: which round it is, then its rows of the table, each as two
+        // pairs of heading and words.
+        function told(number) {
+            const headings = [...looks.tHead.rows[0].cells].map((cell) => cell.textContent);
+            const [round, seen, sought] = headings;
+            const rows = [...looks.tBodies[0].rows].filter((row) => {
+                return row.cells[0].textContent === number;
+            });
 
-            return rows.map((row) => {
+            const title = document.createElement("p");
+            title.className = "title";
+            title.textContent = `${round} ${number}`;
+
+            const moments = rows.map((row) => {
                 const pairs = document.createElement("dl");
                 const add = (name, text, className = "") => {
                     const element = document.createElement(name);
@@ -3074,43 +3263,46 @@ void main() {
 
                 return pairs;
             });
+
+            return [title, ...moments];
         }
 
 
-        // Where a panel goes, in the window. It's centred under the eye and kept off the window's
-        // sides, and it goes above when there's no room below.
-        function beside(eye, size, frame) {
-            const middle = eye.left + eye.width / 2;
+        // Where a panel goes, in the window. It's centred under what opened it and kept off the
+        // window's sides, and it goes above when there's no room below.
+        function beside(opener, size, frame) {
+            const middle = opener.left + opener.width / 2;
             const furthest = frame.width - size.width - moment.side;
             const left = Math.max(moment.side, Math.min(middle - size.width / 2, furthest));
 
-            const below = eye.bottom + moment.gap;
-            const above = eye.top - moment.gap - size.height;
+            const below = opener.bottom + moment.gap;
+            const above = opener.top - moment.gap - size.height;
             const fits = below + size.height <= frame.height || above < 0;
 
             return { left, top: fits ? below : above, from: middle - left };
         }
 
 
-        // Opens the panel under an eye, with that round's words in it.
-        function show(eye) {
+        // Opens the panel under a button, with what that button has to tell in it.
+        function show(button, tell) {
             clearTimeout(leaving);
-            if (shown === eye) {
+            if (shown === button) {
                 return;
             }
 
             close();
-            shown = eye;
-            eye.setAttribute("aria-expanded", true);
-            eye.setAttribute("aria-describedby", panel.id);
+            shown = button;
+            button.setAttribute("aria-expanded", true);
+            button.setAttribute("aria-describedby", panel.id);
 
-            panel.replaceChildren(...told(eye.dataset.round));
+            panel.replaceChildren(...tell());
             panel.showPopover();
 
             // The panel's own size, which its opening movement doesn't change as its box would.
             const size = { width: panel.offsetWidth, height: panel.offsetHeight };
             const frame = { width: page.clientWidth, height: innerHeight };
-            const { left, top, from } = beside(eye.getBoundingClientRect(), size, frame);
+            const opener = button.closest(".job, .eye").getBoundingClientRect();
+            const { left, top, from } = beside(opener, size, frame);
 
             panel.style.left = `${left + scrollX}px`;
             panel.style.top = `${top + scrollY}px`;
@@ -3128,7 +3320,7 @@ void main() {
             shown.setAttribute("aria-expanded", false);
             shown.removeAttribute("aria-describedby");
             shown = undefined;
-            kept = false;
+            kept = undefined;
             panel.hidePopover();
         }
 
@@ -3143,16 +3335,47 @@ void main() {
         }
 
 
+        // Has a button open the panel when it's pressed, and close it when it's pressed again.
+        function opens(button, tell) {
+            button.setAttribute("aria-expanded", false);
+
+            // Somebody selecting the panel's words takes the focus from the button, and still wants
+            // them.
+            button.addEventListener("blur", () => {
+                if (shown === button && !panel.matches(":hover")) {
+                    close();
+                }
+            });
+
+            button.addEventListener("click", () => {
+                if (shown === button && kept === button) {
+                    close();
+                    return;
+                }
+
+                show(button, tell);
+                kept = button;
+            });
+        }
+
+
         for (const link of board.querySelectorAll(".eye")) {
             const eye = pressable(link);
-            eye.dataset.round = eye.closest("th").querySelector(".round").textContent;
-            eye.setAttribute("aria-label", link.getAttribute("aria-label"));
-            eye.setAttribute("aria-expanded", false);
+            const round = eye.closest("th").querySelector(".round").textContent;
+            const tell = () => told(round);
 
-            // A finger has no hover. It would open the panel here and close it again with the press.
+            eye.dataset.round = round;
+            eye.setAttribute("aria-label", link.getAttribute("aria-label"));
+            opens(eye, tell);
+
+            // An open panel goes with the pointer from eye to eye, as a menu bar's does, and one that a
+            // press was keeping is still kept. A finger has no hover. It would open the panel here and
+            // close it again with the press.
             eye.addEventListener("pointerenter", (event) => {
-                if (event.pointerType === "mouse" && !kept) {
-                    show(eye);
+                if (event.pointerType === "mouse") {
+                    const keeper = kept;
+                    show(eye, tell);
+                    kept = keeper;
                 }
             });
 
@@ -3160,26 +3383,21 @@ void main() {
 
             eye.addEventListener("focus", () => {
                 if (eye.matches(":focus-visible")) {
-                    show(eye);
+                    show(eye, tell);
                 }
             });
+        }
 
-            // Somebody selecting the panel's words takes the focus from the eye and still wants them.
-            eye.addEventListener("blur", () => {
-                if (shown === eye && !panel.matches(":hover")) {
-                    close();
-                }
-            });
+        // A job that waits on the toolkit answers with the question it waits for. The button says the
+        // job's words to a screen reader, so the words themselves are kept from being said twice.
+        for (const job of board.querySelectorAll(".job.waiting")) {
+            const words = job.querySelector("span");
+            const button = document.createElement("button");
+            button.setAttribute("aria-label", words.textContent);
+            words.setAttribute("aria-hidden", true);
+            job.append(button);
 
-            eye.addEventListener("click", () => {
-                if (shown === eye && kept) {
-                    close();
-                    return;
-                }
-
-                show(eye);
-                kept = true;
-            });
+            opens(button, () => [question.cloneNode(true)]);
         }
 
         panel.addEventListener("pointerenter", () => clearTimeout(leaving));
@@ -3191,7 +3409,7 @@ void main() {
         }
 
         document.addEventListener("pointerdown", (event) => {
-            if (!event.target.closest(".eye, .moment")) {
+            if (!event.target.closest(".eye, .job.waiting, .moment")) {
                 close();
             }
         });
@@ -3204,12 +3422,14 @@ void main() {
 
 
         // The eyes are buttons by now, and it's the buttons that light.
-        stretches.forEach((stretch, index) => watch(stretch, index === 0 ? reach.first : reach.next));
-
         prepare();
         document.addEventListener("movement", prepare);
+        addEventListener("scroll", advance, { passive: true });
         addEventListener("beforeprint", () => stretches.forEach(finish));
     }
+
+
+    layBoard();
 </script>
 </body>
 </html>
