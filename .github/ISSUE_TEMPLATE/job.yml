@@ -1,5 +1,5 @@
 name: Job
-description: A job from a stage's plan.
+description: A job big enough to stand alone. A job from a stage's plan is a line on that stage's issue and needs no form.
 labels: [job]
 body:
     - type: input
