@@ -110,6 +110,8 @@ try {
         @{ 'engine/world/world.cpp' = '#include "Hub\Hub.h"' } 'engine/world/world.cpp:1' "world can't include from hub"
     Confirm-Refused 'sim including from hub is turned away' `
         @{ 'engine/sim/step.cpp' = '#include "hub/hub.h"' } 'engine/sim/step.cpp:1' "sim can't include from hub"
+    Confirm-Refused 'sim including from project is turned away' `
+        @{ 'engine/sim/step.cpp' = '#include "project/files.h"' } 'engine/sim/step.cpp:1' "sim can't include from project"
     Confirm-Refused 'hub including from sim is turned away' `
         @{ 'engine/hub/hub.cpp' = '#include "sim/step.h"' } 'engine/hub/hub.cpp:1' "hub can't include from sim"
     Confirm-Refused 'a file straight in engine including from a folder is turned away' `

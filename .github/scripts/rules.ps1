@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 # here.
 $order = 'core', 'describe', 'world', 'project', 'command', 'hub', 'sim'
 # What a folder can't include although it comes earlier.
-$barred = @{ sim = 'hub' }
+$barred = @{ sim = 'project', 'hub' }
 
 $root = (Resolve-Path -LiteralPath $folder).ProviderPath
 $failed = $false
