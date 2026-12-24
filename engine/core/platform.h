@@ -2,6 +2,7 @@
 
 #include "core/error.h"
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -56,6 +57,9 @@ public:
     Watcher(const Watcher&) = delete;
     Watcher& operator=(const Watcher&) = delete;
 
+    // False once the folder can't be read any more, which is set before the last tell.
+    bool listening() const { return !ended; }
+
 private:
     Watcher(std::filesystem::path root, Tell tell) : root(std::move(root)), tell(std::move(tell)) {}
 
@@ -69,6 +73,7 @@ private:
     void* done = nullptr;
     void* stop = nullptr;
     std::thread thread;
+    std::atomic<bool> ended = false;
 };
 
 } // namespace orrery::platform

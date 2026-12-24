@@ -209,6 +209,7 @@ void Watcher::listen(std::promise<uint32_t> started) {
     }
 
     // The folder can't be read any more, for instance because it or its drive has gone. Say so once and stop.
+    ended = true;
     tell({}, true);
 }
 

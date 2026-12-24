@@ -355,8 +355,10 @@ TEST_CASE_FIXTURE(Folder, "a watched folder that's deleted is told as lost, once
     Heard heard;
     auto watcher = watch(root, heard.tell());
 
+    CHECK(watcher->listening());
     files::remove_all(root);
     REQUIRE(heard.lost());
+    CHECK_FALSE(watcher->listening());
     std::this_thread::sleep_for(pause);
     std::lock_guard lock(heard.guard);
     CHECK(heard.losses == 1);

@@ -58,7 +58,7 @@ struct Desk {
     Desk() {
         orrery::builtin(schema);
         files::remove_all(folder);
-        auto sample = files::path(__FILE__).parent_path().parent_path().parent_path() / "samples" / "minimal";
+        auto sample = files::path(__FILE__).lexically_normal().parent_path().parent_path().parent_path() / "samples" / "minimal";
         files::copy(sample, folder, files::copy_options::recursive);
     }
     ~Desk() {
@@ -120,4 +120,3 @@ inline std::string idOnly(const std::string& id) { return "{\"id\": \"" + id + "
 inline std::string setting(const std::string& id, const std::string& path, const std::string& value) {
     return "{\"id\": \"" + id + "\", \"path\": \"" + path + "\", \"value\": " + value + "}";
 }
-
