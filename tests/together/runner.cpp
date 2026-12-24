@@ -38,6 +38,9 @@ const files::path root = files::path(__FILE__).parent_path().parent_path().paren
 
 // How many calls to changes a scripted hub answers with nothing before it hands its changes out.
 constexpr int quietCalls = 3;
+// How many calls after the one with the changes show that a run heard them. Each comes 50 ms after the last at the soonest, so
+// ten are half a second, far longer than a runner takes to print and write a small recording once its ticks have run out.
+constexpr int laterCalls = 10;
 // In ticks of a 60 Hz run, how long a linked run with a scripted hub is at first, and the longest it gets.
 constexpr int firstTicks = 120, tickLimit = 1920;
 
@@ -172,9 +175,9 @@ struct Scripted {
         listener.join();
     }
 
-    // Gives back whether the runner has heard the changes. The first call after theirs shows that its link has them, and the
-    // runner takes them at its next tick. The second comes 50 ms later at the soonest, which gives it time for that tick.
-    bool heard() const { return calls >= quietCalls + 3; }
+    // Gives back whether the runner has heard the changes. A change that reaches its link after the last tick is in no run, so
+    // this waits for enough later calls that such a run has ended and gets another go.
+    bool heard() const { return calls > quietCalls + laterCalls; }
 };
 
 Json change(const std::string& id, const std::string& path, Json value, const std::string& in = scene.text()) {
