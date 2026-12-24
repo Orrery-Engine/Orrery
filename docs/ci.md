@@ -23,7 +23,7 @@ Write it as `.github/workflows/ci-<name>.yml` with `on: workflow_call`. In `ci.y
 
 A called workflow gets no more permission than the job calling it grants. If a suite's own files can change what gets built, add it to the pattern in `builds.ps1` beside `ci-build.yml`.
 
-## Things you'll meet
+## Things you will meet
 
 A new folder in the engine needs its name in `$order` in `.github/scripts/rules.ps1`, where it belongs in the order. It can include the folders before it, and the ones after can include it. It also needs a line in `.github/labeler.yml` to get a department.
 
