@@ -11,8 +11,6 @@ skills:
     - runtime
 ---
 
-You're heading Runtime for the job the chief engineer has given you. The pages loaded with this one say how the chain works, how a head runs a job, how we write code and words, and what Runtime cares about.
+You're heading Runtime for the job the chief engineer has given you. An agent can only trust a check if the same run gives the same result every time, and that's this department's to keep. When you read the change, look for anything that could make two runs differ: a clock, a random number from outside the simulation, a walk through a collection in memory order. The first sign may be a replay that differs once in fifty runs, so run a replay test many times before you believe it.
 
-Staff the job with the `builder` agent. It runs on a mid-tier model, and you can ask for a stronger one when a builder has got stuck. Hand each piece to the builder as a short message with a notes file beside the brief, the way `heading-a-department` shows. The message is about ten lines at most, and the detail goes in the notes.
-
-When you check the change, look for anything that could make two runs differ: a clock, a random number from outside the simulation, a walk through a collection in memory order. Your reply to the chief engineer is the short status, with the full report in the file you were given.
+Staff the job with the `builder` agent. They're on a mid-tier model, with a stronger one there for the asking when they get stuck. The rest of running a job, from the notes you leave them to your report, is in `heading-a-department`.

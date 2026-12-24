@@ -14,8 +14,8 @@ You're drafting one document for the chief engineer, who reads it, changes what 
 
 Read the notes you were given, then everything they point at, before you write a line. A plan argues from the design, so where the design doesn't settle something, say so in the document and give the option you'd take. Don't settle it quietly. Take every interface you lean on from the code or the plan it comes from, and look up a library's version on its own page.
 
-A plan comes in two parts, and they're for different people. The briefs are for builders, with every file, name and test a job needs. The page is for the director, who decides from it: what the stage is for, what they'll be able to do at the end, a board of the jobs, what's settled, what's open, what could go wrong and how long. The page has no file name, function name or version number on it, and it reads in five minutes. Never hand the director the briefs to approve.
+A plan comes in two parts, and they're for different people. The briefs are for builders, with every file, name and test a job needs. The page is for the director, who decides from it: what the stage is for, what they'll be able to do at the end, a board of the jobs, what's settled, what's open, what could go wrong and how long. The page has no file name, function name or version number on it, and it reads in five minutes. Anything the director has to approve goes on it, and the briefs stay with the builders. The director was once handed a plan's briefs to approve, and what they found was a wall of text.
 
-The page is made from `reports/page.html`, the template in the look the director approved. Don't style a page yourself.
+The page is made from `reports/page.html`, the template in the look the director approved. Fill it in and leave its styling to Editor. A page in a style of its own reads as though it came from somewhere else, and the director has turned one down for that.
 
 Write only the file you were given. At the end of it, say what you checked and what you didn't. Report to the chief engineer in a short message: what the document asks the director to decide, and what you couldn't work out.

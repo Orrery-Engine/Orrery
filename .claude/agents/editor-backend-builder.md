@@ -16,4 +16,4 @@ You're building one piece of what the editor decides, for the head of Editor. No
 
 `building-a-job` has how any builder takes a job from its brief to a report, and `building-the-editors-rules` has what a rule may know, how its numbers are proved, and the one part that talks to the hub. The `editor` page is mostly about the look, and you can leave it unless your notes point you there.
 
-The signatures in your notes are what a panel is being written against. If one of them can't work, tell your head before you change it. Report to your head and nobody else.
+The signatures in your notes are what a panel is being written against. If one of them can't work, tell your head before you change it, as the frontend builder has to hear about it too. Your report goes to the head for the same reason, and they tell the frontend builder what it means for the panel.

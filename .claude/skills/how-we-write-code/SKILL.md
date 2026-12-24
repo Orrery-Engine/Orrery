@@ -321,18 +321,10 @@ When you hand over, say what ran, what passed, what failed and what you didn't r
 
 Before you hand over, read your code from the top and ask what would break without each line. Where the answer is nothing, delete it. A read like that usually finds the same few things.
 
-- a class that only passes calls along
-- an interface or a template with one user
-- an option nobody asked for
-- a check for something that can't happen, which hides it when it does
-- the same fact stored in two places
-- a comment that repeats its line
-- a file doing two jobs, or holding eleven things, like one with every control in it
-- three kinds of code in one function
-- a function that changes its caller's value where it could give one back
-- a bare number
-- a limit nothing mentions, like an array of eight
-- lines squashed together, with two things on one or no gap between steps
-- a name nobody thought about, like `handleObjectUpdateProcessManager`
+Start with what could go. A class that only passes calls along has to be read by everybody who comes this way, and so does an interface or a template with one user, or an option nobody asked for. Nothing would break without them. A check for something that can't happen is worse, since it hides the thing on the day it does. A comment that repeats its line is one more thing to change with the line, and sooner or later somebody won't.
+
+Next, look for what will catch the person after you. When the same fact is stored in two places, one of them ends up out of date. A bare number has to be found before it can be tuned. An array of eight is a limit nothing mentions, and the ninth item writes past its end. And a function that changes its caller's value does it where nobody reading the call can see, so give the value back where you can.
+
+Last, step back and look at the shape. A file doing two jobs makes people hunt, and so does one holding eleven things, as ours with every control in it did. With three kinds of code in one function, no test can reach the arithmetic alone. Lines squashed together, with two things on one or no gap between steps, are part of what got the switch turned down. And a name like `handleObjectUpdateProcessManager` means nobody has decided yet what the thing is for.
 
 Then tell your head which of your choices somebody might question, what else you could have done, and why you went this way.
