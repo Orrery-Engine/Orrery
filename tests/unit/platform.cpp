@@ -27,7 +27,8 @@ static constexpr auto writable = files::perms::owner_write | files::perms::group
 
 // A fresh folder whose name no single code page can spell.
 struct Folder {
-    files::path root = files::temp_directory_path() / u8"orrery platform 灯 é مصباح";
+    // The process ID keeps two worktrees testing at once out of each other's folder.
+    files::path root = files::temp_directory_path() / (files::path(u8"orrery platform 灯 é مصباح ") += std::to_string(platform::pid()));
     files::path from = root / u8"Lámpara.json.tmp", to = root / u8"Lámpara.json";
 
     Folder() {
