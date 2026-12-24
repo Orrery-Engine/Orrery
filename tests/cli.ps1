@@ -104,14 +104,14 @@ static class Keys {
     [DllImport("kernel32.dll")] static extern bool AttachConsole(uint process);
     [DllImport("kernel32.dll")] static extern bool SetConsoleCtrlHandler(Handler handler, bool add);
     [DllImport("kernel32.dll")] static extern bool GenerateConsoleCtrlEvent(uint kind, uint group);
-    static void Main(string[] arguments) {
+    static int Main(string[] arguments) {
         FreeConsole();
-        if (!AttachConsole(uint.Parse(arguments[0]))) return;
+        if (!AttachConsole(uint.Parse(arguments[0]))) return 1;
         SetConsoleCtrlHandler(ignore, true);
         uint kind = uint.Parse(arguments[1]);
-        GenerateConsoleCtrlEvent(kind, 0);
-        GenerateConsoleCtrlEvent(kind, 0);
+        if (!GenerateConsoleCtrlEvent(kind, 0) || !GenerateConsoleCtrlEvent(kind, 0)) return 1;
         System.Threading.Thread.Sleep(200);
+        return 0;
     }
 }
 '@
@@ -122,8 +122,11 @@ static class Keys {
 
 function Send-Key($program, $hub, $kind) {
     $sender = Start-Process $program -ArgumentList $hub.Id, $kind -PassThru -WindowStyle Hidden
+    # As in Start-Hub, so that ExitCode can be read.
+    $null = $sender.Handle
     $started.Add($sender)
     Confirm-That ($sender.WaitForExit(20000)) "the process sending the key didn't end"
+    Confirm-That ($sender.ExitCode -eq 0) "the key wasn't sent: the program sending it ended with code $($sender.ExitCode)"
 }
 
 # ---- orrery, the command line ----
