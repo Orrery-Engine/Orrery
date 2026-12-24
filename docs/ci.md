@@ -18,7 +18,7 @@ A called workflow gets no more permission than the job calling it grants. If a s
 
 ## Things you'll meet
 
-A new folder in the engine needs its name in `$order` in `.github/scripts/rules.ps1`, where it belongs in the order. It can include the folders before it, and the ones after can include it. It also needs a line in `.github/labeler.yml` to get a department.
+A new folder in the engine needs a line in `$allowed` in `.github/scripts/rules.ps1`, naming the folders it may include. Any folder that's going to include it needs its name added to that folder's line. It also needs a line in `.github/labeler.yml` to get a department, and a case in `tests/rules.ps1` that sees an include refused.
 
 A change in a new folder at the top of the repo gets built, unless it's only Markdown. That stays so until somebody lists the folder in `.github/scripts/builds.ps1` among the things that can't change the build.
 
