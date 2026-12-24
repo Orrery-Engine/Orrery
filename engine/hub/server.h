@@ -6,7 +6,6 @@
 #include <atomic>
 #include <memory>
 #include <string>
-#include <string_view>
 #include <thread>
 
 namespace httplib {
@@ -32,8 +31,5 @@ private:
     std::thread listener;
     int port = 0; // the one bound, which tells our own origin from a web page's
 };
-
-// Sends one command to the hub listening on port, and gives what Hub::run gave there.
-Result<Json> ask(int port, std::string_view token, const Command& command);
 
 } // namespace orrery

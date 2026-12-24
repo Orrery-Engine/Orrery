@@ -28,6 +28,7 @@ $clean = @{
     'engine/project/files.h'    = '#include "world/world.h"'
     'engine/command/command.h'  = '#include "project/files.h"'
     'engine/hub/hub.h'          = '#include "command/command.h"'
+    'engine/link/ask.h'         = '#include "command/command.h"'
     'engine/sim/step.h'         = "#include `"world/world.h`"`n#include `"command/command.h`""
     'apps/hub/main.cpp'         = '#include "hub/hub.h"'
     'tests/unit/hub.cpp'        = "#include `"hub/hub.h`"`n#include <doctest/doctest.h>"
@@ -112,6 +113,12 @@ try {
         @{ 'engine/sim/step.cpp' = '#include "hub/hub.h"' } 'engine/sim/step.cpp:1' "sim can't include from hub"
     Confirm-Refused 'sim including from project is turned away' `
         @{ 'engine/sim/step.cpp' = '#include "project/files.h"' } 'engine/sim/step.cpp:1' "sim can't include from project"
+    Confirm-Refused 'sim including from link is turned away' `
+        @{ 'engine/sim/step.cpp' = '#include "link/ask.h"' } 'engine/sim/step.cpp:1' "sim can't include from link"
+    Confirm-Refused 'link including from hub is turned away' `
+        @{ 'engine/link/ask.cpp' = '#include "hub/hub.h"' } 'engine/link/ask.cpp:1' "link can't include from hub"
+    Confirm-Refused 'link including from world is turned away' `
+        @{ 'engine/link/ask.cpp' = '#include "world/world.h"' } 'engine/link/ask.cpp:1' "link can't include from world"
     Confirm-Refused 'hub including from sim is turned away' `
         @{ 'engine/hub/hub.cpp' = '#include "sim/step.h"' } 'engine/hub/hub.cpp:1' "hub can't include from sim"
     Confirm-Refused 'a file straight in engine including from a folder is turned away' `

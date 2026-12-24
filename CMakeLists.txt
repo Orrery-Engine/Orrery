@@ -28,11 +28,17 @@ add_executable(orrery apps/cli/main.cpp)
 target_link_libraries(orrery PRIVATE engine)
 target_sources(orrery PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 
+add_executable(orrery-run apps/runner/main.cpp)
+target_link_libraries(orrery-run PRIVATE engine)
+target_sources(orrery-run PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
+
 file(GLOB_RECURSE testFiles CONFIGURE_DEPENDS tests/*.cpp)
 add_executable(tests ${testFiles})
 target_link_libraries(tests PRIVATE engine doctest::doctest)
 # Every program that opens a project needs this one.
 target_sources(tests PRIVATE cmake/longPaths.manifest)
+# tests/together/runner.cpp starts it.
+add_dependencies(tests orrery-run)
 
 enable_testing()
 add_test(NAME unit COMMAND tests)

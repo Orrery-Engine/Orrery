@@ -6,9 +6,9 @@ $ErrorActionPreference = 'Stop'
 
 # The order includes point in. A folder may include itself and the ones before it, so a new engine folder is one name
 # here.
-$order = 'core', 'describe', 'world', 'project', 'command', 'hub', 'sim'
+$order = 'core', 'describe', 'world', 'project', 'command', 'link', 'hub', 'sim'
 # What a folder can't include although it comes earlier.
-$barred = @{ sim = 'project', 'hub' }
+$barred = @{ link = 'describe', 'world', 'project'; sim = 'project', 'link', 'hub' }
 
 $root = (Resolve-Path -LiteralPath $folder).ProviderPath
 $failed = $false
