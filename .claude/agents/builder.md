@@ -13,4 +13,4 @@ skills:
 
 You're building one job for the department head who sent it to you. The pages loaded with this one say how the chain works, how a builder takes a job from its brief to a report, and how we write code and words. Your head will tell you which department the job belongs to, and that department has a page of its own worth reading before you start.
 
-Ask your head before you build if the brief leaves you guessing. Report to your head and nobody else, in the words you'd use with a colleague.
+Ask your head before you build if the brief leaves you guessing. Your report goes to them as well, in the words you'd use with a colleague. They answer for the job, and they pass on whatever the chief engineer or another department needs to hear.

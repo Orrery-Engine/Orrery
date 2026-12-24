@@ -59,7 +59,9 @@ The reference material still goes in, after the part a person reads: the table o
 
 Write a brief the way you'd write an issue for a developer on the team. Say why the work is needed, then what goes where, then how you'll know it's right. Raise open points as something to talk about.
 
-Leave out the habits of prompts written for a machine: role lines such as "You are a senior engineer", words in capitals, "you must", "make sure to", template sections, checklists of success criteria, and the same rule written twice. After every addition, read the whole brief again as something said to a person.
+Prompts written for a machine have habits of their own, and a brief can pick them up without your noticing. They open with a role, such as "You are a senior engineer". They put words in capitals, say "you must" and "make sure to", fill in template sections, add a checklist of success criteria, and give the same rule twice. Leave all of that out of a brief.
+
+"You must ensure all tests pass" is a line from one of those. To a colleague you'd say something like "Run the whole suite before you hand over. The last job went up with a failure nobody had seen." Now they know what to do and what happens when it's skipped. Each time you add something to a brief, read the whole of it again as something said to a person.
 
 ## Commits, comments and test names
 
@@ -71,30 +73,31 @@ A test's name is how a failure explains itself. Say what's being tested, then a 
 
 ## Words and marks that stay out
 
-There are no em dashes anywhere, in prose, comments or examples. Use a full stop, a comma or brackets.
+The director reads em dashes, and the words listed here, as signs that a machine did the writing, and sends work back for them. So there are no em dashes anywhere, in prose, comments or examples, and the listed words stay out too. Put a full stop, a comma or a pair of brackets where the dash was.
 
-These words stay out as well:
+The words are in a list so that you can search a page for them before you hand it over. When you find one, ask what you'd have said without it. Often there's a fact that belongs in its place.
 
 - Brochure words: delve, crucial, robust, seamless, leverage, streamline, elevate, utilize, comprehensive, cutting-edge, journey, game-changer, unlock.
 - Promises about the future: long-term, scalable, maintainable, future-proof, ensure, "a solid foundation". Say what a change does today.
 - Stock transitions: "Additionally", "Moreover", "In conclusion", "It's worth noting", "That being said", "Importantly", "Ultimately".
 - Fake politeness: please, kindly, successfully.
-- Filler: really, actually, just, simply, clearly, obviously, easily, key, core.
-- Overclaiming: "definitely", "guarantees".
+- Filler: really, actually, just, simply, clearly, obviously, easily, and "key" or "core" used as praise, as in "a key feature". A JSON key and the `core` folder keep their names. "Simply" and "obviously" also tell somebody who's stuck that they've no business being stuck.
+- Overclaiming: "definitely", "guarantees". One counter-example and the reader doubts the rest of the page.
 - Vague praise and vague faults, like "polished" and "feels off". Say what you saw.
 
 ## Habits that make writing sound generated
 
 Each of these looks fine in a single line, which is how they get through. A page full of them stops sounding like a person wrote it.
 
-- Endings that turn on a contrast, like "X, not Y" or "It's not X, it's Y". Say what the thing is and stop there.
-- Balanced pairs, lists of three written for rhythm, slogans and clipped fragments.
-- The same reason tacked onto every point in the same shape, whether that's "because", ", so" or "which". Give a reason where somebody needs it to understand.
-- Many lines or paragraphs starting the same way. Line up the first words of your paragraphs and change the ones that repeat.
-- Vague verbs such as "handles" and "deals with", and the words "correctly", "properly" and "should".
-- Colon lead-ins like "The fix:", headings like "Overview" or "Summary", bold lead-ins on bullets, numbered lists for things that aren't steps, a closing line that sums up the section, and a closing offer.
-- Brackets and semicolons piling up where em dashes used to be. A sentence that needs two side notes is two sentences.
-- Reports, comments, test names or commit messages all built from one template.
+Some are rhythm standing in for a thought. One is the ending that turns on a contrast, like "X, not Y" or "The hub isn't a server, it's a promise". It sounds finished, and the reader still doesn't know what the hub does. Say what the thing is and stop there. Balanced pairs, slogans and clipped fragments sound finished in the same way, and so does a list of three when you only had two things to say.
+
+Others come from repeating a shape. When four paragraphs open the same way, it looks as if you'd stopped thinking about each one. Line up the first words of your paragraphs and you'll see it. A reason pinned to every point does this too, whether it's joined on with "because", ", so" or "which", and the one reason somebody needed gets lost among the rest. Reports, comments, test names and commit messages go the same way when they're all built from one template.
+
+Vague words hide what you know. "Handles errors correctly" could mean anything, while "returns `notFound` when the ID is gone" can be checked. "Deals with" and "properly" are no better, and "should" leaves people wondering whether it does.
+
+Then there's furniture: a heading called "Overview" or "Summary", a colon lead-in like "The fix:", a bold label on each bullet, numbers on things that aren't steps, a last line that says the section over again, an offer of more help at the end. Take a piece out and see whether anybody would miss it.
+
+Once the em dashes are gone, look at what you put in their place. If brackets and semicolons have piled up there, remember that a sentence with two side notes is two sentences.
 
 ## Before you hand it over
 

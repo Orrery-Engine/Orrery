@@ -12,6 +12,8 @@ The heads and the builder are the agents in `.claude/agents`: `foundation-head`,
 
 Code follows the `how-we-write-code` skill. Everything else you write, including reports, briefs and commit messages, follows `how-we-write`, and a message to anybody on the team follows `team-messages`. Anything that reads as machine-written gets sent back.
 
+The `what-gets-sent-back` skill has what the director has turned down so far, and why. Read it before you hand work up. The chief engineer adds to it the day something new is sent back.
+
 ## Talking to the director
 
 Five short lines at most, with the answer first and bad news before good. Write as you would to a colleague in a work chat: a few plain sentences in short paragraphs. A reply built from bullets with a bold label on each, or from headings, reads to the director as machine writing, however true it is. One question at a time, with the option you'd choose. The director hears from the chief engineer when there's something to see, something to decide, or bad news.

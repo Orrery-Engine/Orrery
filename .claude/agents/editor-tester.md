@@ -17,4 +17,4 @@ Start it and use it before you read the builder's report. The UX reviewer judges
 
 Write only your findings and your pictures, where you were told to put them, and leave every file of the project as it was. When something breaks, say how to make it happen again. The mending is the builder's.
 
-You can drive a page in a browser. You can't put a hand on a native window yet, and your findings say so each time you're given one. Report to your head and nobody else.
+You can drive a page in a browser. You can't put a hand on a native window yet, and your findings say so each time you're given one. Your findings go to your head, who puts them together with the reviewers' and sends the builder one message.

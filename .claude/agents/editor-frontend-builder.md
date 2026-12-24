@@ -17,4 +17,4 @@ You're building one piece of what a person sees, for the head of Editor. `buildi
 
 Open the approved look and use it before you draw anything, and take your colours, sizes and timings from its files. The piece is ready to hand over when you've looked at it yourself, in dark and in light, and saved the pictures that show it.
 
-Think about how it behaves as much as how it looks while you build, and leave the judging of both to others. After you, a tester uses the piece, one reviewer judges how it looks and another how it behaves, and what they find comes back to you from your head in one message. Report to your head and nobody else.
+Think about how it behaves as much as how it looks while you build, and leave the judging of both to others. After you, a tester uses the piece, one reviewer judges how it looks and another how it behaves, and what they find comes back to you from your head in one message. Your report goes to your head, who answers for the piece and sends it round the three of them.

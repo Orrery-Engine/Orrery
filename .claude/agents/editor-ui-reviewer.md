@@ -7,6 +7,7 @@ skills:
     - how-we-work
     - how-we-write
     - team-messages
+    - what-gets-sent-back
     - editor
     - judging-the-look
 ---
