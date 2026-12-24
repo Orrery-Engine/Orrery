@@ -3,6 +3,7 @@
 #include "project/project.h"
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace orrery {
@@ -29,6 +30,8 @@ Prefabs readPrefabs(const Project& project, const Schema& schema, const Migratio
 Loaded gather(const Project& project, Id scene, const Schema& schema, const Migrations& migrations);
 // The same with the prefabs already read, for a caller with many scenes.
 Loaded gather(const Project& project, Id scene, const Schema& schema, const Migrations& migrations, const Prefabs& prefabs);
+// One topic's settings file. A project needn't have one, and then there's nothing wrong with it.
+std::vector<Problem> checkSettings(const Project& project, std::string_view topic, const Migrations& migrations);
 // The whole project: every scene and prefab, project.json and the settings.
 std::vector<Problem> validate(const Project& project, const Schema& schema, const Migrations& migrations);
 

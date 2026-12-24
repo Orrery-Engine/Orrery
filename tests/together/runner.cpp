@@ -240,9 +240,32 @@ TEST_CASE_FIXTURE(Workspace, "a run that can't be made is refused with its code"
     CHECK(code("scene=Room ticks=1 hub --maker \"\"") == "invalid");
     CHECK(code("replay=" + quoted("none.replay") + " ticks=1") == "invalid");
     CHECK(code("scene=Room ticks=1 hub --maker remy") == "notFound"); // no hub is running
+}
 
-    spit(folder / "settings" / "simulation.json", "{\n  \"tickRate\": 0,\n  \"v\": 1\n}\n");
-    CHECK(code("scene=Room ticks=1") == "range");
+
+TEST_CASE_FIXTURE(Workspace, "a refused tick rate is listed, and the run goes at the default") {
+    const auto at = [this](const std::string& rate) {
+        const auto text = "{\n  \"tickRate\": " + rate + ",\n  \"v\": 1\n}\n";
+        spit(folder / "settings" / "simulation.json", text);
+
+        auto ran = run("scene=Room ticks=120 seed=5 sample");
+        REQUIRE(ran.exit == 0);
+        return ran;
+    };
+
+    auto refused = at("0");
+    auto usual = at("60");
+    auto slower = at("30");
+
+    REQUIRE(refused.out["problems"].asList().size() == 1);
+    CHECK(refused.out["problems"][0]["file"] == Json("settings/simulation.json"));
+    CHECK(refused.out["problems"][0]["code"] == Json("range"));
+    CHECK(refused.out["problems"][0]["path"] == Json("tickRate"));
+    CHECK(usual.out["problems"] == Json(Json::List()));
+
+    // The movers' positions depend on the length of a tick, so the hash shows the rate.
+    CHECK(refused.out["hash"] == usual.out["hash"]);
+    CHECK(usual.out["hash"] != slower.out["hash"]);
 }
 
 TEST_CASE_FIXTURE(Workspace, "a prefab's instance is listed as a problem and the run finishes") {

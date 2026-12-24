@@ -334,6 +334,25 @@ Loaded gather(const Project& project, Id scene, const Schema& schema, const Migr
     return found;
 }
 
+// The problems of one topic's settings file, as validate words them. None when there's no file.
+std::vector<Problem> checkSettings(
+    const Project& project,
+    std::string_view topic,
+    const Migrations& migrations
+) {
+    auto file = std::filesystem::path("settings") / (std::string(topic) + ".json");
+    std::vector<Problem> problems;
+
+    // inspect would call a missing file notFound, and a project needn't have one.
+    std::error_code failed;
+    if (std::filesystem::exists(project.root() / file, failed)) {
+        inspect(project, {file, "settings", {}}, migrations, problems);
+    }
+
+    return problems;
+}
+
+
 std::vector<Problem> validate(const Project& project, const Schema& schema, const Migrations& migrations) {
     auto contents = project.contents();
     const auto prefabs = readPrefabs(project, schema, migrations);

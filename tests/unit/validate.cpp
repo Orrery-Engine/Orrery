@@ -299,6 +299,20 @@ TEST_CASE_FIXTURE(House, "a tickRate of 0 is told the least it can be") {
     CHECK(found[0].detail == "That's outside what this field allows. Expected at least 1. Got 0.");
 }
 
+TEST_CASE_FIXTURE(House, "a refused value is a problem of its topic's settings") {
+    spill(folder / "settings/simulation.json", "{\n  \"tickRate\": 0,\n  \"v\": 1\n}\n");
+
+    auto found = orrery::checkSettings(project(), "simulation", migrations);
+
+    CHECK(brief(found) == Lines{"settings/simulation.json range tickRate"});
+}
+
+TEST_CASE_FIXTURE(House, "a topic with no settings file has no problems") {
+    files::remove(folder / "settings/simulation.json");
+
+    CHECK(brief(orrery::checkSettings(project(), "simulation", migrations)) == Lines{});
+}
+
 TEST_CASE_FIXTURE(House, "a scene folder with no scene.json is reported, and its objects are still checked") {
     put(record(spare, "Spare", lamp), attic);
     CHECK(brief(problems()) == Lines{at(spare, attic) + " notFound parent", "scenes/" + attic.text() + "/scene.json notFound "});
