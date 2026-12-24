@@ -1,5 +1,6 @@
 # Writes what the build job should show without opening its log: the compiler, how many test cases ran, and which were
-# skipped. A skip nobody sees is how a test stops running for good.
+# skipped. A skip nobody sees is how a test stops running for good. It exits 1 when it can't show that a case ran,
+# since tests.exe exits 0 when it runs none.
 param([string]$build = 'build/dev')
 
 $ErrorActionPreference = 'Stop'
@@ -13,8 +14,8 @@ $compiler = if ($found) { "MSVC $($found.Matches[0].Groups[1].Value)" } else { '
 $log = "$build/Testing/Temporary/LastTest.log"
 if (-not (Test-Path $log)) {
     ''
-    'There is no test log, so the build failed before the tests ran.'
-    exit 0
+    'There is no test log, so no test ran. The log of the step above says why.'
+    exit 1
 }
 
 # doctest names a case above the first thing it prints for it. A case that prints "skipped:" and returns is counted by
@@ -31,8 +32,8 @@ foreach ($line in Get-Content $log -Encoding utf8) {
 }
 if (-not $count) {
     ''
-    'The tests stopped before doctest printed its count. The log of the step above says where.'
-    exit 0
+    'There is no count from doctest, so no test was registered or the run stopped early. The step above has its log.'
+    exit 1
 }
 $ran = [int]$count[1] - $skipped.Count
 
@@ -42,3 +43,5 @@ $marked = [int]$count[2]
 "Test cases run: $ran. Skipped: $($skipped.Count + $marked)."
 foreach ($each in $skipped) { "- $each" }
 if ($marked) { "- $marked marked skip() in the code" }
+if (-not $ran) { 'No test case ran, so nothing was tested.' }
+exit [int](-not $ran)

@@ -201,7 +201,16 @@ try {
     $null = New-Item -ItemType Directory -Force -Path "$build/CMakeFiles/4.0", "$build/Testing/Temporary"
     Set-Content "$build/CMakeFiles/4.0/CMakeCXXCompiler.cmake" 'set(CMAKE_CXX_COMPILER_VERSION "19.99.1")'
     $said = @(& $summary $build)
-    Confirm-That ("$said" -match '19\.99\.1.*no test log') 'a build with no test log says so and passes' $said
+    Confirm-That ($LASTEXITCODE -eq 1 -and "$said" -match '19\.99\.1.*no test log') 'a build with no test log fails and says so' $said
+    Set-Content "$build/Testing/Temporary/LastTest.log" 'Start testing'
+    $said = @(& $summary $build)
+    Confirm-That ($LASTEXITCODE -eq 1 -and "$said".Contains('no count from doctest')) 'a test log with no count fails' $said
+    Set-Content "$build/Testing/Temporary/LastTest.log" '[doctest] test cases:   0 |   0 passed | 0 failed | 12 skipped'
+    $said = @(& $summary $build)
+    Confirm-That ($LASTEXITCODE -eq 1 -and $said -contains 'No test case ran, so nothing was tested.') 'a count of 0 fails' $said
+    Set-Content "$build/Testing/Temporary/LastTest.log" "TEST CASE:  a lamp lights`nlamp.cpp(3): MESSAGE: skipped: no lamp`n[doctest] test cases:  1 |  1 passed | 0 failed | 0 skipped"
+    $said = @(& $summary $build)
+    Confirm-That ($LASTEXITCODE -eq 1 -and $said -contains 'Test cases run: 0. Skipped: 1.') 'a run whose only case says it skipped fails' $said
     Set-Content "$build/Testing/Temporary/LastTest.log" @'
 TEST CASE:  a lamp lights
 
@@ -215,7 +224,7 @@ server.cpp(181): MESSAGE: skipped: this machine has no address but the loopback 
 '@
     $said = @(& $summary $build)
     $expected = '- the server answers only on the loopback address (this machine has no address but the loopback one)'
-    Confirm-That ($said -contains 'Test cases run: 11. Skipped: 1.' -and $said -contains $expected) 'a case that says it skipped is counted and named' $said
+    Confirm-That ($LASTEXITCODE -eq 0 -and $said -contains 'Test cases run: 11. Skipped: 1.' -and $said -contains $expected) 'a case that says it skipped is counted and named' $said
     Set-Content "$build/Testing/Temporary/LastTest.log" '[doctest] test cases:  12 |  12 passed | 0 failed | 2 skipped'
     $said = @(& $summary $build)
     Confirm-That ($said -contains 'Test cases run: 12. Skipped: 2.' -and $said -contains '- 2 marked skip() in the code') 'cases doctest skipped are counted' $said

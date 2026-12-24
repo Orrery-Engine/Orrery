@@ -33,7 +33,7 @@ jobs:
             - name: summary
               if: ${{ !cancelled() }}
               shell: pwsh
-              run: ./.github/scripts/summary.ps1 >> $env:GITHUB_STEP_SUMMARY
+              run: ./.github/scripts/summary.ps1 | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
 
             # The tests start real hubs and stop them. One still running means a test let it go.
             - name: nothing is left running
