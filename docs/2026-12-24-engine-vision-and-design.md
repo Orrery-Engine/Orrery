@@ -314,7 +314,7 @@ The list it has to pass comes from the differences between the two engines in th
 - Scene and game views side by side.
 - A command palette listing the commands agents use.
 
-Look: modern, with the kind of taste Apple's pro apps have. Rounded corners, layered surfaces with soft depth, one type family, one consistent icon set, one accent colour, and movement on every change of state. Dark first, with a light mode. The owner turned down a flatter first prototype on 24 December 2026. A prototype of the editor is agreed before any of its UI is built.
+Look: modern, with the kind of taste Apple's pro apps have. Rounded corners, layered surfaces with soft depth, one type family, one consistent icon set (Phosphor), one accent colour, and movement on every change of state. Dark first, with a light mode. The owner turned down a flatter first prototype on 24 December 2026. A prototype of the editor is agreed before any of its UI is built.
 
 This look asks more of the UI toolkit than the first plan did. Rounded panels are easy in Dear ImGui. Soft shadows, blur behind floating panels and animation all have to be drawn by hand there. Stage 1 starts with a check of whether Dear ImGui can carry the agreed look, and the editor is drawn another way if it can't [call].
 
