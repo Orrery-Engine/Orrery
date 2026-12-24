@@ -1,6 +1,6 @@
 # Reads a pull request's description for the rules job. A pull request names the issue it's for, or says why it has
-# none, so whatever reaches main can be traced to where it was asked for. ci-rules.yml fetches the description and this only
-# reads it, so tests/rules.ps1 can try descriptions on it.
+# none, so whatever reaches main can be traced to where it was asked for. ci-rules.yml fetches the description and this
+# only reads it, so tests/rules.ps1 can try descriptions on it.
 param([string]$description)
 
 # The template's own comments mention all three lines, so comments come out before anything is read.
