@@ -36,6 +36,9 @@
 
         /* The chosen one of the things: the grey of the editor's chosen tab. */
         --chosen: var(--thumb);
+
+        /* The rim of the six at rest, brighter than a small button's so that each is seen as one. */
+        --thingEdge: inset 0 0 0 1px rgb(255 255 255 / 0.2);
         --frameHover: rgb(255 255 255 / 0.3);
 
         --strong: 600;
@@ -86,6 +89,7 @@
 
         /* The editor's chosen tab is white here, and so are the others of the six. */
         --chosen: var(--fillHover);
+        --thingEdge: var(--pillShadow);
         --frameHover: rgb(0 0 0 / 0.42);
 
         --strong: 700;
@@ -164,7 +168,11 @@
         padding-inline: 24px;
     }
 
+    /* `--side` is what the things take from the editor's width when they stand beside it, with the
+       gap between. `--dot` is one of the editor's own pixels, and it's drawn in 1920 by 1080. */
     .top {
+        --side: 0px;
+        --dot: calc((100cqw - var(--side)) / 1920);
         container-type: inline-size;
     }
 
@@ -189,6 +197,7 @@
         max-width: none;
         margin-top: 8px;
         color: var(--dim);
+        text-wrap: balance;
     }
 
     .lead {
@@ -202,6 +211,7 @@
         color: inherit;
         line-height: 1.5;
         text-decoration: none;
+        text-wrap: pretty;
         transition: box-shadow 150ms;
     }
 
@@ -218,12 +228,8 @@
         scroll-margin-top: 96px;
     }
 
-    /* The editor and the things it will do. `--side` is what the things take from its width when
-       they stand beside it, with the gap between. `--dot` is one of the editor's own pixels, and it's
-       drawn in 1920 by 1080. */
+    /* The editor and the things it will do. */
     .desk {
-        --side: 0px;
-        --dot: calc((100cqw - var(--side)) / 1920);
         display: grid;
         gap: 24px;
     }
@@ -345,7 +351,7 @@
     /* With its button, each one stands up from the page as the page's other buttons do. */
     .thing:has(input) {
         background: var(--pill);
-        box-shadow: var(--pillShadow);
+        box-shadow: var(--thingEdge);
         transition: background 150ms, box-shadow 150ms, transform 150ms var(--ease);
     }
 
@@ -1005,9 +1011,12 @@
     /* The things stand beside the editor where the window is wide, or is a phone's on its side. The
        picture holds its place while they go by. */
     @media (width >= 1000px), (width >= 700px) and (aspect-ratio > 6/5) {
-        .desk {
+        .top {
             --things: clamp(280px, 19.5cqw, 368px);
             --side: calc(var(--things) + 24px);
+        }
+
+        .desk {
             grid-template-columns: minmax(0, 1fr) var(--things);
         }
 
@@ -1084,24 +1093,55 @@
         }
     }
 
-    /* And here what the plan is about goes beside the title, which lets the editor up. */
-    @media (width >= 1800px) {
+    @media (width >= 1300px) {
         .about {
-            grid-template-columns: minmax(0, 1fr) 440px;
+            grid-template-columns: minmax(0, 1fr) 380px;
+        }
+    }
+
+    /* Here what the plan is about goes beside the title, and the question heads the column of things,
+       which lets the editor up. Two columns of floats, as neither one's rows wait for the other's. */
+    @media (width >= 1800px) {
+        .bar {
+            height: 88px;
+            margin-bottom: -88px;
+        }
+
+        .about,
+        .desk {
+            display: contents;
+        }
+
+        .about > div,
+        .editor {
+            float: left;
+            clear: left;
+            width: calc(100% - var(--side));
         }
 
         .about > div {
             display: grid;
             grid-template-columns: max-content minmax(0, 1fr);
             column-gap: 32px;
+            padding: 20px 8px 16px 40px;
         }
 
         .lead {
             grid-area: 1 / 2 / span 2;
         }
 
+        a.note,
+        .things {
+            float: right;
+            clear: right;
+            width: var(--things);
+        }
+
+        /* Under the light switch, and as wide as the things. */
         a.note {
-            padding-block: 14px;
+            width: calc(var(--things) - 8px);
+            margin: 68px 8px 20px 0;
+            padding: 14px 16px;
         }
     }
 
@@ -1303,12 +1343,12 @@
 <div class="about">
     <div>
         <h1>Stage 1, see and edit</h1>
-        <p class="when">Orrery, 24 December 2026. The plan for you to approve, from the chief engineer. None of it is built yet.</p>
+        <p class="when">Orrery, 24 December 2026. The plan you approved on 25 December, from the chief engineer. The first jobs have started.</p>
         <p class="lead">Stage 1 answers one question. Can a person and an agent see the same change? At the end of it there's an editor you can open, a level everybody works in together, and a running game that shows each change as it's made.</p>
     </div>
     <a class="note" href="#open">
         <svg class="icon" aria-hidden="true"><use href="#lock"/></svg>
-        <span><b>Can Dear ImGui, the toolkit we're checking, draw the editor?</b> I need your answer by round seven. Fourteen jobs wait on it.</span>
+        <span><b>One answer is still yours: can Dear ImGui, the toolkit we're checking, draw the editor?</b> Five minutes with the check by hand will tell you. I need it by round seven, and fourteen jobs wait on it.</span>
     </a>
 </div>
 
@@ -1333,7 +1373,7 @@
 <div class="things">
     <header>
         <h2 id="able">What you'll be able to do</h2>
-        <p class="under">You can try each of these yourself when the stage is finished.</p>
+        <p class="under">Press one to see it in the picture. You can try each of these yourself when the stage is finished.</p>
     </header>
     <ul role="list">
         <li class="thing" data-shows="open">
@@ -1751,9 +1791,9 @@
 <div class="note" id="open">
 <svg class="icon" aria-hidden="true"><use href="#lock"/></svg>
 <div>
-<p><b>Can Dear ImGui, the toolkit we're checking, draw the editor?</b> I need your answer by round seven. Fourteen jobs wait on it.</p>
-<p>So far the check is going well. It carries the approved look, and typing and dragging behave when a script drives them. Its speed hasn't been measured, and nobody has used it by hand.</p>
-<p>I'd wait for both, and say yes if neither turns up a fault. If the answer is no, I'd bring you another way to draw the editor before those jobs start. The work outside the editor wouldn't change.</p>
+<p><b>One answer is still yours: can Dear ImGui, the toolkit we're checking, draw the editor?</b> Five minutes with the check by hand will tell you. I need it by round seven, and fourteen jobs wait on it.</p>
+<p>The check is a window with the Lamp's panel in it, drawn with the toolkit. Tell me when you have five minutes and I'll open it for you. Drag the numbers, click one and type over it, then press Ctrl and K for the command box. Look for anything that lags behind your hand or does something you didn't expect.</p>
+<p>It carries the approved look, and typing and dragging behave when a script drives them. That one panel draws in under a thousandth of a second on this laptop's faster graphics card. Nobody has used it by hand. If the answer is no, I'd bring you another way to draw the editor before those jobs start. The work outside the editor wouldn't change.</p>
 </div>
 </div>
 </section>
