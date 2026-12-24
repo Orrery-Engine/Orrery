@@ -4,7 +4,7 @@ Orrery is a C++ game engine. This page is how a job gets from an issue to a merg
 
 ## Start with an issue
 
-Every job gets an issue before any code. Something as small as a typo can go without one, as long as its pull request says why. There are forms for a job from a stage's plan, a bug, and a change to the [design](docs/2026-12-24-engine-vision-and-design.md). The director decides design changes, so nothing gets built for one until there's an answer on its issue.
+A job from a stage's plan is a line on that stage's issue, and the line is there before any code. A new issue needs a reason: work of more than a day that no open issue covers, a bug, or a change to the [design](docs/2026-12-24-engine-vision-and-design.md). Look for an issue that already covers the work first, and add a line to it. Something as small as a typo goes without one, as long as its pull request says why. There are forms for a bug, a change to the design, and a job big enough to stand alone. The director decides design changes, so nothing gets built for one until there's an answer on its issue.
 
 `gh issue create` doesn't show the forms. If you open one that way, write the same headings and add the labels yourself.
 
