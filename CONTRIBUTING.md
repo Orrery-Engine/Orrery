@@ -34,12 +34,20 @@ Every worktree of a clone shares that setting.
 
 ## Pull request
 
-When the job is done and `tools/dev.ps1 test` passes, the department head pushes the branch and opens the pull request.
+The department head pushes the branch and opens the pull request as a draft.
 
 ```powershell
 git push -u origin HEAD
-gh pr create --base main --title "Pick up edits made outside the hub" --body-file <file>
+gh pr create --draft --base main --title "Pick up edits made outside the hub" --body-file <file>
 ```
+
+A draft gets `rules` and `lint`. When the job is done and `tools/dev.ps1 test` passes on your own machine, mark it ready, which starts the build.
+
+```powershell
+gh pr ready
+```
+
+The build waits because Windows minutes are paid for, and they count double while the repo is private. Every push to a ready pull request builds again.
 
 Write the body in the file under the headings from the [template](.github/PULL_REQUEST_TEMPLATE.md). It needs one of these at the start of a line: `Closes #12`, `Part of #12`, or `No issue:` and the reason.
 
@@ -47,17 +55,15 @@ Your branch has to be up to date with `main` before it merges, because merging r
 
 ## What has to pass
 
-A merge needs the check called `gate`. It passes when `rules` and `lint` have passed, and `build` has either passed or had nothing to do.
+A merge needs the check called `gate`. It passes when `rules` and `lint` have passed, and `build` has either passed or had nothing to do. On a draft that needs a build, `gate` fails and says the build hasn't run.
 
 `rules` runs on Linux. It checks that only `engine/core/windows.cpp` includes `<windows.h>`, that includes between the engine's folders point one way, that every library in `cmake/deps.cmake` is pinned to a commit with its tag beside it, that the commit messages follow the rule above, and that the pull request has its issue line. If the issue line is all that's missing, fix the description and re-run the failed job. If CI refuses a commit on an open pull request, make the branch again with that message fixed and open a new one.
 
 `lint` runs Super-Linter on the files the pull request changes.
 
-`build` runs `tools/dev.ps1 test` on Windows from a clean build. It starts after `rules` passes, and it's skipped when a pull request only changes documents, pages or prototypes.
+`build` runs `tools/dev.ps1 test` on Windows from a clean build. It starts after `rules` passes, and it's skipped on a draft and when a pull request only changes documents, pages or prototypes.
 
-`tools/dev.ps1 test rules` tests the checks themselves, for when you change `.github/scripts/rules.ps1`.
-
-Windows minutes count double while the repo is private, so test on your own machine first and push once.
+`tools/dev.ps1 test rules` tests the checks themselves, for when you change `.github/scripts/rules.ps1`. [docs/ci.md](docs/ci.md) says how the workflows are laid out and how to add to them.
 
 ## Merge
 
