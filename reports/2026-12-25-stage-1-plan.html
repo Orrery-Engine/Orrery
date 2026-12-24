@@ -19,6 +19,7 @@
 
         --wide: 14px;
         --round: 8px;
+        --tight: 6px;
         --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 
         --backdrop: #151516;
@@ -44,6 +45,40 @@
 
         --resting: 0 0 0 1px rgb(0 0 0 / 0.35), 0 2px 3px rgb(0 0 0 / 0.45), 0 6px 14px rgb(0 0 0 / 0.4);
         --floating: inset 0 0 0 1px rgb(255 255 255 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.1), 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 28px rgb(0 0 0 / 0.4);
+        --lifted: var(--floating), 0 24px 48px -12px rgb(0 0 0 / 0.7);
+
+        /* The board's tracks. Three are the makers' colours in look.css, Otis's pink, Halden's violet
+           and Wren's green, and the other three were picked to sit between them. All six keep clear of
+           blue, which waits for a decision, and amber, which asks for a look. */
+        --foundation: #f47fb4;
+        --hub: #abcf5e;
+        --runtime: #a892f7;
+        --graphics: #45d19d;
+        --editor: #d98ae4;
+        --quality: #f48a80;
+
+        /* How much of its track's colour goes into a clip's face, and into the light on its edge. */
+        --tint: 23%;
+        --shine: 60%;
+        --clipShadow: 0 1px 2px rgb(0 0 0 / 0.4);
+        --liftShadow: 0 2px 4px rgb(0 0 0 / 0.35), 0 8px 18px rgb(0 0 0 / 0.45);
+
+        --lane: rgb(0 0 0 / 0.2);
+        --laneShade: rgb(0 0 0 / 0.28);
+        --tick: rgb(255 255 255 / 0.2);
+        --headShade: rgb(0 0 0 / 0.5);
+
+        /* A place held for a job that waits: a breath of the accent, and its outline. */
+        --held: color-mix(in srgb, var(--accentBright) 7%, var(--panel));
+        --heldEdge: rgb(from var(--accentBright) r g b / 0.6);
+
+        /* The Lamp's own colour from the prototype's inspector, and its light at the eye, on the
+           panel's edge, and near and far down the lanes. */
+        --lamp: #ffb866;
+        --lampCore: rgb(255 184 102 / 0.2);
+        --lampEdge: rgb(255 184 102 / 0.75);
+        --lampNear: rgb(255 184 102 / 0.2);
+        --lampFar: rgb(255 184 102 / 0.09);
     }
     .day {
         color-scheme: light;
@@ -71,6 +106,33 @@
 
         --resting: 0 0 0 0.5px rgb(20 20 40 / 0.13), 0 1px 1.5px rgb(20 20 40 / 0.1), 0 4px 8px -2px rgb(20 20 40 / 0.1), 0 14px 24px -10px rgb(20 20 40 / 0.16);
         --floating: inset 0 0 0 1px rgb(255 255 255 / 0.9), 0 0 0 0.5px rgb(20 20 40 / 0.18), 0 1px 3px rgb(20 20 40 / 0.12), 0 10px 26px rgb(20 20 40 / 0.16);
+        --lifted: var(--floating), 0 28px 56px -12px rgb(20 20 40 / 0.3);
+
+        --foundation: #d43c84;
+        --hub: #5f8011;
+        --runtime: #7352dd;
+        --graphics: #14875d;
+        --editor: #a93db8;
+        --quality: #c4473a;
+
+        --tint: 17%;
+        --shine: 0%;
+        --clipShadow: 0 0 0 0.5px rgb(20 20 40 / 0.16), 0 1px 2px rgb(20 20 40 / 0.14);
+        --liftShadow: 0 2px 4px rgb(20 20 40 / 0.1), 0 8px 18px rgb(20 20 40 / 0.18);
+
+        --lane: rgb(20 20 40 / 0.05);
+        --laneShade: rgb(20 20 40 / 0.07);
+        --tick: rgb(20 20 40 / 0.26);
+        --headShade: rgb(20 20 40 / 0.22);
+
+        --heldEdge: rgb(from var(--accentBright) r g b / 0.55);
+
+        /* The amber look.css has for a pale panel, as the Lamp's own can't be seen on one. */
+        --lamp: #b86c08;
+        --lampCore: rgb(255 176 80 / 0.26);
+        --lampEdge: rgb(240 160 60 / 0.8);
+        --lampNear: rgb(255 176 80 / 0.24);
+        --lampFar: rgb(255 176 80 / 0.13);
     }
 
     * { box-sizing: border-box; }
@@ -415,53 +477,529 @@
     .rows.even { table-layout: fixed; }
     .rows .number { width: 88px; }
 
-    /* The three lines of the legend. Pressing one keeps its jobs lit. Without scripts they are only a list. */
-    .legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 20px; padding: 0; list-style: none; }
-    .legend .pill { padding-left: 8px; }
-    .legend .pill[aria-pressed="true"] { background: var(--ink); color: var(--backdrop); }
-    .swatch { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; background: var(--thumb); box-shadow: var(--thumbShadow); color: var(--dim); }
-    .swatch .icon { width: 12px; height: 12px; }
-    .swatch.waiting { background: linear-gradient(var(--accentWash), var(--accentWash)), var(--panel); box-shadow: none; color: var(--accentBright); }
+    /* The board, drawn as the editor's timeline: a ruler, a track for each department, and the jobs
+       as clips along it.
 
-    /* The board is two tables of eight rounds, and each is drawn as two panels of four. The rows and cells are laid straight onto the
-       table's own grid, so both panels share their rows and stay level. Side by side they read as one row of eight. In a narrower window
-       the second panel goes under the first, and `.again` says the departments' names once more. */
-    .rounds { position: relative; display: grid; grid-template: repeat(7, auto) 12px repeat(7, auto) / 8px 100px repeat(4, minmax(0, 1fr)) 8px; font-size: var(--small); line-height: 18px; }
-    .scroll + .scroll { margin-top: 12px; }
-    .rounds :is(thead, tbody, tr) { display: contents; }
-    .rounds::before, .rounds::after { content: ""; border: 1px solid var(--edge); border-radius: var(--wide); background: var(--panel); box-shadow: var(--resting); }
-    .rounds::before { grid-area: 1 / 1 / 8 / -1; }
-    .rounds::after { grid-area: 9 / 1 / 16 / -1; }
+       It's two tables of eight rounds, and each is drawn as two stretches of four, a panel each. The
+       rows and cells are laid straight onto the table's own grid, so both stretches share their rows
+       and stay level. Side by side they read as one line of eight. In a narrower window the second
+       goes under the first, and `.again` says the departments' names once more.
 
-    .rounds tr { --row: 1; }
-    .rounds tbody tr:nth-child(1) { --row: 2; }
-    .rounds tbody tr:nth-child(2) { --row: 3; }
-    .rounds tbody tr:nth-child(3) { --row: 4; }
-    .rounds tbody tr:nth-child(4) { --row: 5; }
-    .rounds tbody tr:nth-child(5) { --row: 6; }
-    .rounds tbody tr:nth-child(6) { --row: 7; }
-    .rounds :is(th, td) { z-index: 1; grid-row: calc(var(--row) + var(--down, 0)); padding: 8px 4px; text-align: left; font-weight: 400; }
-    .rounds :is(th, td):nth-child(n + 6) { --down: 8; }
-    .rounds :is(th, td):nth-child(5n + 1) { grid-column: 2; padding: 16px 8px; }
-    .rounds :is(th, td):nth-child(5n + 2) { grid-column: 3; }
-    .rounds :is(th, td):nth-child(5n + 3) { grid-column: 4; }
-    .rounds :is(th, td):nth-child(5n + 4) { grid-column: 5; }
-    .rounds :is(th, td):nth-child(5n + 5) { grid-column: 6; }
-    .rounds thead :is(th, td) { padding: 12px 12px 8px; color: var(--dim); }
-    .rounds thead :is(th, td):nth-child(5n + 1) { padding: 12px 8px 8px; }
-    .rounds tbody :is(th, td) { border-top: 1px solid var(--line); }
-    .rounds tbody :is(th, .again) { font-weight: var(--strong); }
+       From the back: the panel, the lanes, the lamplight, the clips, the playhead, and the names,
+       which stay put when a phone scrolls the rest sideways. */
+    .whole h2 {
+        font-size: clamp(32px, 8cqw, 44px);
+        line-height: 1.1;
+        letter-spacing: -0.035em;
+    }
 
-    .job { display: flow-root; padding: 8px 10px; border-radius: var(--round); background: var(--float); box-shadow: var(--thumbShadow); transition: opacity 200ms var(--ease); }
-    .job + .job { margin-top: 8px; }
-    .job.waiting { background: var(--accentWash); box-shadow: none; }
-    /* The marks take the end of the last line when there's room for them there, and a line of their own when there isn't. */
-    .marks { float: right; display: flex; gap: 4px; margin: 2px -2px 0 6px; color: var(--dim); }
-    .marks .icon { width: 14px; height: 14px; }
-    .marks .lock { color: var(--accentBright); }
-    .marks em { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-    [data-lit="beside"] .job.quiet, [data-lit="quiet"] .job:not(.quiet), [data-lit="waiting"] .job:not(.waiting) { opacity: 0.25; }
-    .board + p { margin-top: 32px; }
+    .whole .under {
+        margin-top: 10px;
+    }
+
+    .legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin: 0 0 20px;
+        padding: 0;
+        list-style: none;
+    }
+
+    .legend .pill {
+        padding-left: 8px;
+        text-decoration: none;
+    }
+
+    .legend a.pill:hover {
+        background: var(--pillHover);
+        color: var(--ink);
+    }
+
+    .legend .pill[aria-pressed="true"] {
+        background: var(--ink);
+        color: var(--backdrop);
+    }
+
+    .legend .down {
+        width: 12px;
+        height: 12px;
+        rotate: 90deg;
+    }
+
+    .swatch {
+        display: grid;
+        place-items: center;
+        width: 18px;
+        height: 18px;
+        border-radius: 5px;
+        background: var(--thumb);
+        box-shadow: var(--thumbShadow);
+        color: var(--dim);
+    }
+
+    .swatch .icon {
+        width: 12px;
+        height: 12px;
+    }
+
+    .swatch.waiting {
+        background: var(--held);
+        box-shadow: inset 0 0 0 1px var(--accentBright);
+        color: var(--accentBright);
+    }
+
+    .swatch.look {
+        background: none;
+        box-shadow: none;
+        color: var(--lamp);
+    }
+
+    .swatch.look .icon {
+        width: 16px;
+        height: 16px;
+    }
+
+    .rounds {
+        --names: 116px;
+        --lines: auto repeat(6, auto) 8px;
+        position: relative;
+        isolation: isolate;
+        display: grid;
+        grid-template: var(--lines) 12px var(--lines) / 8px var(--names) repeat(4, minmax(0, 1fr)) 8px;
+        font-size: var(--small);
+        line-height: 18px;
+    }
+
+    .scroll + .scroll {
+        margin-top: 12px;
+    }
+
+    .rounds :is(thead, tbody, tr) {
+        display: contents;
+    }
+
+    .rounds::before,
+    .rounds::after {
+        content: "";
+        z-index: -1;
+        grid-area: 1 / 1 / span 8 / -1;
+        border: 1px solid var(--edge);
+        border-radius: var(--wide);
+        background: var(--panel);
+        box-shadow: var(--resting);
+    }
+
+    .rounds::after {
+        grid-row-start: 10;
+    }
+
+    /* Where each cell goes. `--down` is how far below the first stretch the second one starts. */
+    .rounds tr {
+        --row: 1;
+    }
+
+    .rounds tbody tr:nth-child(1) {
+        --row: 2;
+        --hue: var(--foundation);
+    }
+
+    .rounds tbody tr:nth-child(2) {
+        --row: 3;
+        --hue: var(--hub);
+    }
+
+    .rounds tbody tr:nth-child(3) {
+        --row: 4;
+        --hue: var(--runtime);
+    }
+
+    .rounds tbody tr:nth-child(4) {
+        --row: 5;
+        --hue: var(--graphics);
+    }
+
+    .rounds tbody tr:nth-child(5) {
+        --row: 6;
+        --hue: var(--editor);
+    }
+
+    .rounds tbody tr:nth-child(6) {
+        --row: 7;
+        --hue: var(--quality);
+    }
+
+    .rounds :is(th, td) {
+        --down: 0;
+        grid-row: calc(var(--row) + var(--down));
+        grid-column: var(--column);
+        padding: 0;
+        text-align: left;
+        font-weight: 400;
+    }
+
+    .rounds :is(th, td):nth-child(n + 6) {
+        --down: 9;
+    }
+
+    .rounds :is(th, td):nth-child(5n + 1) {
+        --column: 2;
+    }
+
+    .rounds :is(th, td):nth-child(5n + 2) {
+        --column: 3;
+    }
+
+    .rounds :is(th, td):nth-child(5n + 3) {
+        --column: 4;
+    }
+
+    .rounds :is(th, td):nth-child(5n + 4) {
+        --column: 5;
+    }
+
+    .rounds :is(th, td):nth-child(5n + 5) {
+        --column: 6;
+    }
+
+    /* The ruler. A round is up to four jobs, so each has a long tick where it starts and three short
+       ones after it. */
+    .rounds thead :is(th, td) {
+        display: flex;
+        align-items: center;
+        height: 48px;
+        padding-bottom: 4px;
+        color: var(--dim);
+    }
+
+    .rounds thead th:not(:first-child) {
+        padding-left: 8px;
+        background:
+            linear-gradient(var(--tick), var(--tick)) 0 100% / 1px 12px no-repeat,
+            repeating-linear-gradient(to right, var(--tick) 0 1px, transparent 1px 25%)
+                0 100% / 100% 5px no-repeat;
+    }
+
+    .round {
+        position: relative;
+        z-index: 2;
+        font-size: var(--lead);
+        letter-spacing: -0.01em;
+        transition: color 150ms;
+    }
+
+    .round.under-pointer {
+        color: var(--ink);
+    }
+
+    /* The names, each at the head of its track. They cover what scrolls beneath them on a phone. */
+    .rounds :is(th, td):nth-child(5n + 1) {
+        z-index: 4;
+        padding-left: 8px;
+    }
+
+    .rounds tbody :is(th, td):nth-child(5n + 1) {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        padding-top: 15px;
+        font-weight: var(--strong);
+    }
+
+    .rounds tbody :is(th, td) > .icon {
+        margin-top: 1px;
+        color: var(--hue);
+    }
+
+    /* A lane, let into the panel. Its cells touch, so an empty stretch is still a track. The shade
+       along its top is a gradient, as a real inner shadow would show where one cell meets the next. */
+    .rounds tbody td:not(.again) {
+        min-height: 40px;
+        margin: 2px 0;
+        padding: 4px 2px;
+        background:
+            linear-gradient(var(--line), var(--line)) 0 0 / 1px 100% no-repeat,
+            linear-gradient(var(--laneShade), transparent 5px),
+            var(--lane);
+    }
+
+    .rounds tbody td:nth-child(5n + 2) {
+        padding-left: 4px;
+        border-radius: var(--round) 0 0 var(--round);
+        background:
+            linear-gradient(var(--laneShade), transparent 5px),
+            var(--lane);
+    }
+
+    .rounds tbody td:nth-child(5n + 5) {
+        padding-right: 4px;
+        border-radius: 0 var(--round) var(--round) 0;
+    }
+
+    /* The lamplight in a round the director is asked to look at. It falls from the eye on the ruler
+       down over the lanes and lies under the clips, and it catches the panel's top edge. It names
+       the lines it ends at, as a `span` counts for nothing on something placed absolutely. */
+    .pool {
+        position: absolute;
+        inset: 0 -24px 8px;
+        --middle: 50%;
+        --end: 100%;
+        z-index: 1;
+        grid-row: calc(1 + var(--down)) / calc(9 + var(--down));
+        grid-column: var(--column) / calc(1 + var(--column));
+        opacity: 0.8;
+        background:
+            linear-gradient(to right, transparent, var(--lampEdge) var(--middle), transparent var(--end))
+                0 0 / 100% 1px no-repeat,
+            radial-gradient(circle at var(--middle) 22px, var(--lampCore), transparent 34px),
+            radial-gradient(
+                ellipse farthest-side at var(--middle) 0,
+                var(--lampNear),
+                var(--lampFar) 50%,
+                transparent
+            );
+        pointer-events: none;
+    }
+
+    /* The last round of a stretch has the panel's side, 8 pixels off, for its light to stop at, and
+       the light on the top edge ends where the corner starts. A rounded or clipped box would do it
+       too, and held the playhead up for half a second while the browser got ready to draw one. */
+    .rounds th:nth-child(5n + 5) .pool {
+        right: -8px;
+        --middle: calc(50% + 8px);
+        --end: calc(100% - var(--wide));
+    }
+
+    /* Drawn once and kept by the graphics card. Without this each clip is drawn again as it lands,
+       and the playhead stops for it. */
+    .job,
+    .eye,
+    .pool {
+        will-change: transform, opacity;
+    }
+
+    .eye {
+        position: absolute;
+        z-index: 3;
+        grid-row: calc(1 + var(--down)) / calc(2 + var(--down));
+        grid-column: var(--column) / calc(1 + var(--column));
+        top: 6px;
+        left: 50%;
+        display: flex;
+        gap: 2px;
+        padding: 7px 5px;
+        border: 0;
+        border-radius: var(--round);
+        background: none;
+        color: var(--lamp);
+        translate: -50% 0;
+        transition: background 150ms;
+    }
+
+    .eye .icon {
+        width: 18px;
+        height: 18px;
+    }
+
+    .eye:is(:hover, [aria-expanded="true"]) {
+        background: var(--fillHover);
+    }
+
+    /* A job, as a clip in its track's colour. The words stay in ink. */
+    .job {
+        position: relative;
+        z-index: 2;
+        display: flow-root;
+        min-height: 52px;
+        padding: 8px 10px;
+        border-radius: var(--tight);
+        background: color-mix(in srgb, var(--hue) var(--tint), var(--float));
+        box-shadow:
+            inset 0 1px 0 color-mix(in srgb, var(--hue) var(--shine), transparent),
+            var(--clipShadow);
+        transition: opacity 200ms var(--ease), transform 150ms var(--ease);
+    }
+
+    .job + .job {
+        margin-top: 4px;
+    }
+
+    /* One that waits on the toolkit isn't solid yet. Its place is held. */
+    .job.waiting {
+        background: var(--held);
+        box-shadow: inset 0 0 0 1px var(--heldEdge);
+    }
+
+    /* The shadow under a clip that has been lifted, kept ready so that only its strength changes. */
+    .job::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        box-shadow: var(--liftShadow);
+        opacity: 0;
+        transition: opacity 150ms var(--ease);
+        pointer-events: none;
+    }
+
+    @media (hover: hover) {
+        .job:hover {
+            transform: translateY(-2px);
+        }
+
+        .job:hover::after {
+            opacity: 1;
+        }
+    }
+
+    /* The marks take the end of the last line when there's room for them there, and a line of their
+       own when there isn't. */
+    .marks {
+        float: right;
+        display: flex;
+        gap: 4px;
+        margin: 2px -2px 0 6px;
+        color: var(--dim);
+    }
+
+    .marks .icon {
+        width: 14px;
+        height: 14px;
+    }
+
+    .marks .lock {
+        color: var(--accentBright);
+    }
+
+    .marks em {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    [data-lit="beside"] .job.quiet,
+    [data-lit="quiet"] .job:not(.quiet),
+    [data-lit="waiting"] .job:not(.waiting) {
+        opacity: 0.25;
+    }
+
+    /* The playhead, which the script adds for its one run. The line is the right edge of a box as
+       wide as the stretch, and the box comes in from the left, since anything sent off to the right
+       would give the page a sideways scroll. */
+    .run {
+        position: absolute;
+        inset: 0 0 8px;
+        z-index: 3;
+        grid-area: 1 / 3 / 9 / 7;
+        overflow: clip;
+        overflow-clip-margin: 8px;
+        pointer-events: none;
+    }
+
+    .run.second {
+        grid-area: 10 / 3 / 18 / 7;
+    }
+
+    .playhead {
+        position: absolute;
+        inset: 0;
+    }
+
+    .playhead::before {
+        content: "";
+        position: absolute;
+        top: 34px;
+        right: -0.75px;
+        bottom: 0;
+        width: 1.5px;
+        background: var(--accentBright);
+        box-shadow: 0 0 3px var(--headShade);
+    }
+
+    .playhead::after {
+        content: "";
+        position: absolute;
+        top: 26px;
+        right: -6.5px;
+        width: 13px;
+        height: 16px;
+        border-radius: 4px 4px 7px 7px;
+        background: var(--accentBright);
+        box-shadow: 0 1px 3px var(--headShade);
+    }
+
+    /* What an eye opens: that round's words from the table further down. */
+    .moment {
+        position: absolute;
+        inset: auto;
+        width: min(400px, 100vw - 32px);
+        margin: 0;
+        padding: 4px 16px;
+        border: 0;
+        border-radius: var(--wide);
+        background: var(--float);
+        color: var(--ink);
+        box-shadow: var(--lifted);
+        font-size: var(--small);
+        line-height: 20px;
+        opacity: 0;
+        transform: scale(0.96);
+        transform-origin: var(--from) 0;
+        transition:
+            opacity 150ms,
+            transform 150ms var(--ease),
+            display 150ms allow-discrete,
+            overlay 150ms allow-discrete;
+    }
+
+    .moment:popover-open {
+        opacity: 1;
+        transform: none;
+    }
+
+    @starting-style {
+        .moment:popover-open {
+            opacity: 0;
+            transform: scale(0.96);
+        }
+    }
+
+    .moment dl {
+        display: grid;
+        grid-template-columns: 104px minmax(0, 1fr);
+        gap: 6px 12px;
+        margin: 0;
+        padding: 12px 0;
+    }
+
+    .moment dl + dl {
+        border-top: 1px solid var(--line);
+    }
+
+    .moment dt {
+        color: var(--dim);
+    }
+
+    .moment dd {
+        margin: 0;
+        text-wrap: pretty;
+    }
+
+    .moment .seen {
+        font-weight: var(--strong);
+    }
+
+    /* A link to the table lands with its heading in sight, where that stands above it. */
+    #looks {
+        scroll-margin-top: 200px;
+    }
+
+    .board + p {
+        margin-top: 32px;
+    }
 
     /* One plain line after another, parted by hairlines. */
     .list { max-width: 58ch; margin: 0; padding: 0; list-style: none; text-wrap: pretty; }
@@ -485,15 +1023,53 @@
         /* The heading's column and the gap beside it, so it starts where the text above does. */
         .source { margin-left: 328px; }
 
-        .rounds { grid-template: repeat(7, auto) / 8px 88px repeat(4, minmax(0, 1fr)) 8px 12px 8px repeat(4, minmax(0, 1fr)) 8px; }
-        .rounds::before { grid-area: 1 / 1 / 8 / 8; }
-        .rounds::after { grid-area: 1 / 9 / 8 / -1; }
-        .rounds .again { display: none; }
-        .rounds :is(th, td):nth-child(n + 6) { --down: 0; }
-        .rounds :is(th, td):nth-child(7) { grid-column: 10; }
-        .rounds :is(th, td):nth-child(8) { grid-column: 11; }
-        .rounds :is(th, td):nth-child(9) { grid-column: 12; }
-        .rounds :is(th, td):nth-child(10) { grid-column: 13; }
+
+        .rounds {
+            grid-template: var(--lines) /
+                8px var(--names) repeat(4, minmax(0, 1fr)) 8px
+                12px
+                8px repeat(4, minmax(0, 1fr)) 8px;
+        }
+
+        .rounds::before {
+            grid-area: 1 / 1 / -1 / 8;
+        }
+
+        .rounds::after {
+            grid-area: 1 / 9 / -1 / -1;
+        }
+
+        .rounds .again {
+            display: none;
+        }
+
+        .rounds :is(th, td):nth-child(n + 6) {
+            --down: 0;
+        }
+
+        .rounds :is(th, td):nth-child(7) {
+            --column: 10;
+        }
+
+        .rounds :is(th, td):nth-child(8) {
+            --column: 11;
+        }
+
+        .rounds :is(th, td):nth-child(9) {
+            --column: 12;
+        }
+
+        .rounds :is(th, td):nth-child(10) {
+            --column: 13;
+        }
+
+        .run.second {
+            grid-area: 1 / 10 / 9 / 14;
+        }
+
+        #looks {
+            scroll-margin-top: 48px;
+        }
     }
     /* The camera needs room to draw back in. Below this the page keeps still, and the words stand
        over the room instead of beside the candles. The script asks the same question, as `wide`. */
@@ -547,7 +1123,18 @@
         .scroll { margin-inline: -16px; padding: 1px 16px 24px; overflow-x: auto; }
         .scroll + .scroll { margin-top: -12px; }
         .rounds { width: 640px; }
-        .rounds :is(th, td):nth-child(5n + 1) { position: sticky; left: -16px; z-index: 2; background: var(--panel); }
+
+        .rounds :is(th, td):nth-child(5n + 1) {
+            position: sticky;
+            left: -16px;
+            background: var(--panel);
+        }
+
+        /* The panel's own top edge and corner stay in sight above the first of them. */
+        .rounds thead :is(th, td):nth-child(5n + 1) {
+            margin-top: 1px;
+            border-top-left-radius: var(--wide);
+        }
     }
     /* The script in the head puts this on the page when Windows asks for it, or the person does. */
     .calm, .calm *, .calm *::before, .calm *::after { transition: none !important; animation: none !important; }
@@ -622,6 +1209,14 @@
     <symbol id="moon" viewBox="0 0 256 256"><path d="M233.54,142.23a8,8,0,0,0-8-2,88.08,88.08,0,0,1-109.8-109.8,8,8,0,0,0-10-10,104.84,104.84,0,0,0-52.91,37A104,104,0,0,0,136,224a103.09,103.09,0,0,0,62.52-20.88,104.84,104.84,0,0,0,37-52.91A8,8,0,0,0,233.54,142.23ZM188.9,190.34A88,88,0,0,1,65.66,67.11a89,89,0,0,1,31.4-26A106,106,0,0,0,96,56,104.11,104.11,0,0,0,200,160a106,106,0,0,0,14.92-1.06A89,89,0,0,1,188.9,190.34Z"/></symbol>
     <symbol id="pause" viewBox="0 0 256 256"><path d="M216,48V208a16,16,0,0,1-16,16H160a16,16,0,0,1-16-16V48a16,16,0,0,1,16-16h40A16,16,0,0,1,216,48ZM96,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16H96a16,16,0,0,0,16-16V48A16,16,0,0,0,96,32Z"/></symbol>
     <symbol id="lock" viewBox="0 0 256 256"><path d="M208,80H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80ZM96,56a32,32,0,0,1,64,0V80H96ZM208,208H48V96H208V208Zm-68-56a12,12,0,1,1-12-12A12,12,0,0,1,140,152Z"/></symbol>
+    <symbol id="eye" viewBox="0 0 256 256"><path d="M247.31,124.76c-.35-.79-8.82-19.58-27.65-38.41C194.57,61.26,162.88,48,128,48S61.43,61.26,36.34,86.35C17.51,105.18,9,124,8.69,124.76a8,8,0,0,0,0,6.5c.35.79,8.82,19.57,27.65,38.4C61.43,194.74,93.12,208,128,208s66.57-13.26,91.66-38.34c18.83-18.83,27.3-37.61,27.65-38.4A8,8,0,0,0,247.31,124.76ZM128,192c-30.78,0-57.67-11.19-79.93-33.25A133.47,133.47,0,0,1,25,128,133.33,133.33,0,0,1,48.07,97.25C70.33,75.19,97.22,64,128,64s57.67,11.19,79.93,33.25A133.46,133.46,0,0,1,231.05,128C223.84,141.46,192.43,192,128,192Zm0-112a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Z"/></symbol>
+    <symbol id="arrow-right" viewBox="0 0 256 256"><path d="M221.66,133.66l-72,72a8,8,0,0,1-11.32-11.32L196.69,136H40a8,8,0,0,1,0-16H196.69L138.34,61.66a8,8,0,0,1,11.32-11.32l72,72A8,8,0,0,1,221.66,133.66Z"/></symbol>
+    <symbol id="cube" viewBox="0 0 256 256"><path d="M223.68,66.15,135.68,18h0a15.88,15.88,0,0,0-15.36,0l-88,48.17a16,16,0,0,0-8.32,14v95.64a16,16,0,0,0,8.32,14l88,48.17a15.88,15.88,0,0,0,15.36,0l88-48.17a16,16,0,0,0,8.32-14V80.18A16,16,0,0,0,223.68,66.15ZM128,32h0l80.34,44L128,120,47.66,76ZM40,90l80,43.78v85.79L40,175.82Zm96,129.57V133.82L216,90v85.78Z"/></symbol>
+    <symbol id="link-simple-horizontal" viewBox="0 0 256 256"><path d="M80,120h96a8,8,0,0,1,0,16H80a8,8,0,0,1,0-16Zm24,48H64a40,40,0,0,1,0-80h40a8,8,0,0,0,0-16H64a56,56,0,0,0,0,112h40a8,8,0,0,0,0-16Zm88-96H152a8,8,0,0,0,0,16h40a40,40,0,0,1,0,80H152a8,8,0,0,0,0,16h40a56,56,0,0,0,0-112Z"/></symbol>
+    <symbol id="play" viewBox="0 0 256 256"><path d="M232.4,114.49,88.32,26.35a16,16,0,0,0-16.2-.3A15.86,15.86,0,0,0,64,39.87V216.13A15.94,15.94,0,0,0,80,232a16.07,16.07,0,0,0,8.36-2.35L232.4,141.51a15.81,15.81,0,0,0,0-27ZM80,215.94V40l143.83,88Z"/></symbol>
+    <symbol id="lightbulb" viewBox="0 0 256 256"><path d="M176,232a8,8,0,0,1-8,8H88a8,8,0,0,1,0-16h80A8,8,0,0,1,176,232Zm40-128a87.55,87.55,0,0,1-33.64,69.21A16.24,16.24,0,0,0,176,186v6a16,16,0,0,1-16,16H96a16,16,0,0,1-16-16v-6a16,16,0,0,0-6.23-12.66A87.59,87.59,0,0,1,40,104.49C39.74,56.83,78.26,17.14,125.88,16A88,88,0,0,1,216,104Zm-16,0a72,72,0,0,0-73.74-72c-39,.92-70.47,33.39-70.26,72.39a71.65,71.65,0,0,0,27.64,56.3A32,32,0,0,1,96,186v6h64v-6a32.15,32.15,0,0,1,12.47-25.35A71.65,71.65,0,0,0,200,104Zm-16.11-9.34a57.6,57.6,0,0,0-46.56-46.55,8,8,0,0,0-2.66,15.78c16.57,2.79,30.63,16.85,33.44,33.45A8,8,0,0,0,176,104a9,9,0,0,0,1.35-.11A8,8,0,0,0,183.89,94.66Z"/></symbol>
+    <symbol id="cursor" viewBox="0 0 256 256"><path d="M169.64,134.33l44.77-19.46A16,16,0,0,0,213,85.07L52.92,32.8A15.95,15.95,0,0,0,32.8,52.92L85.07,213a15.82,15.82,0,0,0,14.41,11l.78,0a15.84,15.84,0,0,0,14.61-9.59h0l19.46-44.77L184,219.31a16,16,0,0,0,22.63,0l12.68-12.68a16,16,0,0,0,0-22.63Zm-69.48,73.76.06-.05Zm95.15-.09-49.67-49.67a16,16,0,0,0-26,4.93l-19.41,44.66L48,48l159.87,52.2-44.65,19.42a16,16,0,0,0-4.93,26L208,195.31Z"/></symbol>
+    <symbol id="crosshair" viewBox="0 0 256 256"><path d="M232,120h-8.34A96.14,96.14,0,0,0,136,32.34V24a8,8,0,0,0-16,0v8.34A96.14,96.14,0,0,0,32.34,120H24a8,8,0,0,0,0,16h8.34A96.14,96.14,0,0,0,120,223.66V232a8,8,0,0,0,16,0v-8.34A96.14,96.14,0,0,0,223.66,136H232a8,8,0,0,0,0-16Zm-96,87.6V200a8,8,0,0,0-16,0v7.6A80.15,80.15,0,0,1,48.4,136H56a8,8,0,0,0,0-16H48.4A80.15,80.15,0,0,1,120,48.4V56a8,8,0,0,0,16,0V48.4A80.15,80.15,0,0,1,207.6,120H200a8,8,0,0,0,0,16h7.6A80.15,80.15,0,0,1,136,207.6ZM128,88a40,40,0,1,0,40,40A40,40,0,0,0,128,88Zm0,64a24,24,0,1,1,24-24A24,24,0,0,1,128,152Z"/></symbol>
 </svg>
 
 
@@ -701,6 +1296,7 @@
     <li><span class="pill" data-lights="beside"><i class="swatch"></i><span>Can go ahead beside the others</span></span></li>
     <li><span class="pill" data-lights="quiet"><i class="swatch"><svg class="icon" aria-hidden="true"><use href="#pause"/></svg></i><span>Needs the laptop quiet, 30 jobs in all</span></span></li>
     <li><span class="pill" data-lights="waiting"><i class="swatch waiting"><svg class="icon" aria-hidden="true"><use href="#lock"/></svg></i><span>Waits on the toolkit decision, 14 of those 30</span></span></li>
+    <li><a class="pill" href="#looks"><i class="swatch look"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></i><span>When you'll be asked to look</span><svg class="icon down" aria-hidden="true"><use href="#arrow-right"/></svg></a></li>
 </ul>
 <div class="board">
 <div class="scroll" tabindex="0" role="region" aria-label="Rounds 1 to 8">
@@ -708,20 +1304,20 @@
 <thead role="rowgroup">
 <tr role="row">
     <th scope="col" role="columnheader">Round</th>
-    <th scope="col" role="columnheader">1</th>
-    <th scope="col" role="columnheader">2</th>
-    <th scope="col" role="columnheader">3</th>
-    <th scope="col" role="columnheader">4</th>
+    <th scope="col" role="columnheader"><span class="round">1</span></th>
+    <th scope="col" role="columnheader"><span class="round">2</span></th>
+    <th scope="col" role="columnheader"><span class="round">3</span></th>
+    <th scope="col" role="columnheader"><span class="round">4</span></th>
     <td class="again" aria-hidden="true">Round</td>
-    <th scope="col" role="columnheader">5</th>
-    <th scope="col" role="columnheader">6</th>
-    <th scope="col" role="columnheader">7</th>
-    <th scope="col" role="columnheader">8</th>
+    <th scope="col" role="columnheader"><span class="round">5</span></th>
+    <th scope="col" role="columnheader"><span class="round">6</span></th>
+    <th scope="col" role="columnheader" abbr="7"><span class="round">7</span><a class="eye" href="#looks" aria-label="When you'll be asked to look, round 7"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></a><i class="pool"></i></th>
+    <th scope="col" role="columnheader" abbr="8"><span class="round">8</span><a class="eye" href="#looks" aria-label="When you'll be asked to look, round 8"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></a><i class="pool"></i></th>
 </tr>
 </thead>
 <tbody role="rowgroup">
 <tr role="row">
-    <th scope="row" role="rowheader">Foundation</th>
+    <th scope="row" role="rowheader"><svg class="icon" aria-hidden="true"><use href="#cube"/></svg>Foundation</th>
     <td role="cell">
         <div class="job" data-job="4"><span>Comparing two pictures</span></div>
         <div class="job" data-job="2"><span>Where each object stands</span></div>
@@ -739,14 +1335,14 @@
         <div class="job" data-job="52"><span>A small room to test in</span></div>
         <div class="job" data-job="12"><span>Bringing in a model</span></div>
     </td>
-    <td class="again" aria-hidden="true">Foundation</td>
+    <td class="again" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#cube"/></svg>Foundation</td>
     <td role="cell"></td>
     <td role="cell"></td>
     <td role="cell"></td>
     <td role="cell"></td>
 </tr>
 <tr role="row">
-    <th scope="row" role="rowheader">Hub</th>
+    <th scope="row" role="rowheader"><svg class="icon" aria-hidden="true"><use href="#link-simple-horizontal"/></svg>Hub</th>
     <td role="cell">
         <div class="job" data-job="6"><span>The whole level at one moment</span></div>
     </td>
@@ -755,7 +1351,7 @@
     </td>
     <td role="cell"></td>
     <td role="cell"></td>
-    <td class="again" aria-hidden="true">Hub</td>
+    <td class="again" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#link-simple-horizontal"/></svg>Hub</td>
     <td role="cell">
         <div class="job" data-job="8"><span>One undo for a whole drag</span></div>
     </td>
@@ -768,14 +1364,14 @@
     </td>
 </tr>
 <tr role="row">
-    <th scope="row" role="rowheader">Runtime</th>
+    <th scope="row" role="rowheader"><svg class="icon" aria-hidden="true"><use href="#play"/></svg>Runtime</th>
     <td role="cell"></td>
     <td role="cell"></td>
     <td role="cell">
         <div class="job" data-job="16"><span>An empty window</span></div>
     </td>
     <td role="cell"></td>
-    <td class="again" aria-hidden="true">Runtime</td>
+    <td class="again" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#play"/></svg>Runtime</td>
     <td role="cell">
         <div class="job" data-job="14"><span>A game that joins a live level</span></div>
     </td>
@@ -786,7 +1382,7 @@
     <td role="cell"></td>
 </tr>
 <tr role="row">
-    <th scope="row" role="rowheader">Graphics</th>
+    <th scope="row" role="rowheader"><svg class="icon" aria-hidden="true"><use href="#lightbulb"/></svg>Graphics</th>
     <td role="cell"></td>
     <td role="cell"></td>
     <td role="cell">
@@ -795,7 +1391,7 @@
     <td role="cell">
         <div class="job quiet" data-job="18" title="Quiet laptop"><span>Effects that reload while you watch</span><span class="marks"><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
     </td>
-    <td class="again" aria-hidden="true">Graphics</td>
+    <td class="again" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#lightbulb"/></svg>Graphics</td>
     <td role="cell">
         <div class="job quiet" data-job="21" title="Quiet laptop"><span>The first picture</span><span class="marks"><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
     </td>
@@ -810,12 +1406,12 @@
     </td>
 </tr>
 <tr role="row">
-    <th scope="row" role="rowheader">Editor</th>
+    <th scope="row" role="rowheader"><svg class="icon" aria-hidden="true"><use href="#cursor"/></svg>Editor</th>
     <td role="cell"></td>
     <td role="cell"></td>
     <td role="cell"></td>
     <td role="cell"></td>
-    <td class="again" aria-hidden="true">Editor</td>
+    <td class="again" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#cursor"/></svg>Editor</td>
     <td role="cell">
         <div class="job" data-job="32"><span>Orbiting and following</span></div>
     </td>
@@ -831,7 +1427,7 @@
     </td>
 </tr>
 <tr role="row">
-    <th scope="row" role="rowheader">Quality</th>
+    <th scope="row" role="rowheader"><svg class="icon" aria-hidden="true"><use href="#crosshair"/></svg>Quality</th>
     <td role="cell">
         <div class="job" data-job="5"><span>GitHub's checks learn the new parts</span></div>
     </td>
@@ -840,7 +1436,7 @@
     <td role="cell">
         <div class="job" data-job="46"><span>Can GitHub's machines draw?</span></div>
     </td>
-    <td class="again" aria-hidden="true">Quality</td>
+    <td class="again" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#crosshair"/></svg>Quality</td>
     <td role="cell"></td>
     <td role="cell">
         <div class="job quiet" data-job="15" title="Quiet laptop"><span>Timing a live change</span><span class="marks"><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
@@ -858,34 +1454,34 @@
 <thead role="rowgroup">
 <tr role="row">
     <th scope="col" role="columnheader">Round</th>
-    <th scope="col" role="columnheader">9</th>
-    <th scope="col" role="columnheader">10</th>
-    <th scope="col" role="columnheader">11</th>
-    <th scope="col" role="columnheader">12</th>
+    <th scope="col" role="columnheader" abbr="9"><span class="round">9</span><a class="eye" href="#looks" aria-label="When you'll be asked to look, round 9"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></a><i class="pool"></i></th>
+    <th scope="col" role="columnheader" abbr="10"><span class="round">10</span><a class="eye" href="#looks" aria-label="When you'll be asked to look, round 10"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></a><i class="pool"></i></th>
+    <th scope="col" role="columnheader" abbr="11"><span class="round">11</span><a class="eye" href="#looks" aria-label="When you'll be asked to look, round 11"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></a><i class="pool"></i></th>
+    <th scope="col" role="columnheader" abbr="12"><span class="round">12</span><a class="eye" href="#looks" aria-label="When you'll be asked to look, round 12"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></a><i class="pool"></i></th>
     <td class="again" aria-hidden="true">Round</td>
-    <th scope="col" role="columnheader">13</th>
-    <th scope="col" role="columnheader">14</th>
-    <th scope="col" role="columnheader">15</th>
-    <th scope="col" role="columnheader">16</th>
+    <th scope="col" role="columnheader"><span class="round">13</span></th>
+    <th scope="col" role="columnheader"><span class="round">14</span></th>
+    <th scope="col" role="columnheader" abbr="15"><span class="round">15</span><a class="eye" href="#looks" aria-label="When you'll be asked to look, round 15"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></a><i class="pool"></i></th>
+    <th scope="col" role="columnheader" abbr="16"><span class="round">16</span><a class="eye" href="#looks" aria-label="When you'll be asked to look, round 16"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></a><i class="pool"></i></th>
 </tr>
 </thead>
 <tbody role="rowgroup">
 <tr role="row">
-    <th scope="row" role="rowheader">Foundation</th>
+    <th scope="row" role="rowheader"><svg class="icon" aria-hidden="true"><use href="#cube"/></svg>Foundation</th>
     <td role="cell">
         <div class="job" data-job="13"><span>Pictures on a model's surface</span></div>
     </td>
     <td role="cell"></td>
     <td role="cell"></td>
     <td role="cell"></td>
-    <td class="again" aria-hidden="true">Foundation</td>
+    <td class="again" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#cube"/></svg>Foundation</td>
     <td role="cell"></td>
     <td role="cell"></td>
     <td role="cell"></td>
     <td role="cell"></td>
 </tr>
 <tr role="row">
-    <th scope="row" role="rowheader">Hub</th>
+    <th scope="row" role="rowheader"><svg class="icon" aria-hidden="true"><use href="#link-simple-horizontal"/></svg>Hub</th>
     <td role="cell"></td>
     <td role="cell"></td>
     <td role="cell">
@@ -894,7 +1490,7 @@
     <td role="cell">
         <div class="job" data-job="48"><span>Trying out Git history</span></div>
     </td>
-    <td class="again" aria-hidden="true">Hub</td>
+    <td class="again" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#link-simple-horizontal"/></svg>Hub</td>
     <td role="cell">
         <div class="job" data-job="53"><span>Moving an object under another</span></div>
     </td>
@@ -903,21 +1499,21 @@
     <td role="cell"></td>
 </tr>
 <tr role="row">
-    <th scope="row" role="rowheader">Runtime</th>
+    <th scope="row" role="rowheader"><svg class="icon" aria-hidden="true"><use href="#play"/></svg>Runtime</th>
     <td role="cell">
         <div class="job quiet" data-job="28" title="Quiet laptop"><span>The game in a window</span><span class="marks"><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
     </td>
     <td role="cell"></td>
     <td role="cell"></td>
     <td role="cell"></td>
-    <td class="again" aria-hidden="true">Runtime</td>
+    <td class="again" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#play"/></svg>Runtime</td>
     <td role="cell"></td>
     <td role="cell"></td>
     <td role="cell"></td>
     <td role="cell"></td>
 </tr>
 <tr role="row">
-    <th scope="row" role="rowheader">Graphics</th>
+    <th scope="row" role="rowheader"><svg class="icon" aria-hidden="true"><use href="#lightbulb"/></svg>Graphics</th>
     <td role="cell">
         <div class="job quiet" data-job="27" title="Quiet laptop"><span>Outlines and guide lines</span><span class="marks"><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
     </td>
@@ -930,7 +1526,7 @@
     <td role="cell">
         <div class="job quiet" data-job="25" title="Quiet laptop"><span>Smooth edges</span><span class="marks"><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
     </td>
-    <td class="again" aria-hidden="true">Graphics</td>
+    <td class="again" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#lightbulb"/></svg>Graphics</td>
     <td role="cell">
         <div class="job quiet" data-job="54" title="Quiet laptop"><span>A small picture of each model</span><span class="marks"><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
     </td>
@@ -939,7 +1535,7 @@
     <td role="cell"></td>
 </tr>
 <tr role="row">
-    <th scope="row" role="rowheader">Editor</th>
+    <th scope="row" role="rowheader"><svg class="icon" aria-hidden="true"><use href="#cursor"/></svg>Editor</th>
     <td role="cell">
         <div class="job quiet waiting" data-job="34" title="Toolkit, Quiet laptop"><span>The editor opens</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
     </td>
@@ -955,7 +1551,7 @@
         <div class="job quiet waiting" data-job="39" title="Toolkit, Quiet laptop"><span>Seeing and following makers</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
         <div class="job quiet waiting" data-job="43" title="Toolkit, Quiet laptop"><span>The command palette</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
     </td>
-    <td class="again" aria-hidden="true">Editor</td>
+    <td class="again" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#cursor"/></svg>Editor</td>
     <td role="cell">
         <div class="job quiet waiting" data-job="41" title="Toolkit, Quiet laptop"><span>The inspector</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
         <div class="job quiet waiting" data-job="51" title="Toolkit, Quiet laptop"><span>Play and the console</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
@@ -968,14 +1564,14 @@
     <td role="cell"></td>
 </tr>
 <tr role="row">
-    <th scope="row" role="rowheader">Quality</th>
+    <th scope="row" role="rowheader"><svg class="icon" aria-hidden="true"><use href="#crosshair"/></svg>Quality</th>
     <td role="cell"></td>
     <td role="cell">
         <div class="job quiet waiting" data-job="35" title="Toolkit, Quiet laptop"><span>Timing the editor</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
     </td>
     <td role="cell"></td>
     <td role="cell"></td>
-    <td class="again" aria-hidden="true">Quality</td>
+    <td class="again" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#crosshair"/></svg>Quality</td>
     <td role="cell"></td>
     <td role="cell"></td>
     <td role="cell">
@@ -998,7 +1594,7 @@
     <h2>When you'll be asked to look</h2>
     <p class="under">The first picture of each new kind comes to you before more is built on it. The plain ones before round seven come to me, and a missed speed budget comes to you whenever it happens.</p>
 </header>
-<div class="panel"><table class="rows even">
+<div class="panel"><table class="rows even" id="looks">
 <thead><tr><th class="number">Round</th><th>What you'll see</th><th>What to look for</th></tr></thead>
 <tbody>
 <tr><td>7</td><td>The first ray-traced shadow, from a low sun</td><td>Whether it looks like a shadow you'd believe</td></tr>
@@ -1942,19 +2538,473 @@ void main() {
     });
 
 
-    const board = document.querySelector(".board");
-    for (const line of document.querySelectorAll(".legend .pill")) {
-        const button = document.createElement("button");
-        button.className = "pill";
-        button.dataset.lights = line.dataset.lights;
-        button.setAttribute("aria-pressed", false);
-        button.append(...line.childNodes);
-        line.replaceWith(button);
-        button.addEventListener("click", () => {
-            if (board.dataset.lit === button.dataset.lights) delete board.dataset.lit;
-            else board.dataset.lit = button.dataset.lights;
-            for (const each of document.querySelectorAll(".legend button")) each.setAttribute("aria-pressed", each.dataset.lights === board.dataset.lit);
+    // The board. A playhead runs over it once, when it comes into view, and the jobs land behind it.
+    // After that it answers the pointer: a round's number brightens, the legend lights its own jobs,
+    // and an eye opens what the director will see in that round. It's a block, since the opening
+    // above has taken many plain names.
+    {
+        // The playhead, in milliseconds: how long it takes over one round, which comes to two and a
+        // half seconds for all sixteen, and how long it takes to fade once it's done.
+        const pace = { round: 156, fade: 500 };
+
+        // A clip landing. `after` is how long the playhead has been in its round, and `next` how much
+        // later each clip under the first one comes, in milliseconds. It falls `drop` pixels and
+        // grows from `small` of its size. `pull` is how hard its spring draws it into place, on the
+        // scale of the springs in prototypes/editor/stage.js, and `length` when that has settled.
+        const landing = { after: 70, next: 60, drop: 14, small: 0.94, pull: 13, length: 520 };
+
+        // An eye lighting, in milliseconds, and how dim it is until then. The light under it catches
+        // as a candle in the opening does, and has settled by `length`. A candle leaps to a quarter
+        // more than it settles at, so the styles keep a pool at 0.8 to leave room for that.
+        const lighting = { eye: 200, unlit: 0.25, length: 900, settled: 0.8 };
+
+        // How far up the window a stretch has to come before the playhead takes it, as a part of the
+        // window's height. The first waits until there's something to watch. The rest carry on as
+        // soon as they show, as they'd be seen empty.
+        const reach = { first: 0.25, next: 0.08 };
+
+        // Pixels above the window that still count as reached, more than the page could ever have.
+        const passed = 1000000;
+
+        // How strongly something still to come is drawn. Nobody can see it, and the browser gets ready
+        // to draw it before it lands. At nothing at all it would get ready then, and stop the playhead.
+        const unseen = 0.005;
+
+        // How many drawings describe a spring or a flame to the browser.
+        const samples = 24;
+
+        // The panel an eye opens. How far it stands from the eye and from the window's sides, in
+        // pixels, and how long the pointer has to cross from one to the other, in milliseconds.
+        const moment = { gap: 6, side: 16, crossing: 180 };
+
+        // Rounds in a stretch, and the cells a table's row has for each stretch: its name and those.
+        const rounds = 4;
+        const cells = rounds + 1;
+
+
+        // When a clip lands, in milliseconds after the playhead enters its stretch. Both count from 0.
+        function lands(column, place) {
+            return column * pace.round + landing.after + place * landing.next;
+        }
+
+
+        // When an eye lights, on the same clock. It stands in the middle of its round.
+        function lights(column) {
+            return (column + 0.5) * pace.round;
+        }
+
+
+        // How far a spring has come, from 0 to 1, that many milliseconds after it's let go. It's the
+        // frame's own spring, which settles without swinging past.
+        function sprung(since) {
+            const drawn = landing.pull * since / 1000;
+
+            return 1 - (1 + drawn) * Math.exp(-drawn);
+        }
+
+
+        // The same spring as an easing the browser can run by itself.
+        function springing() {
+            const end = sprung(landing.length);
+            const points = Array.from({ length: samples + 1 }, (_, index) => {
+                return sprung(landing.length * index / samples) / end;
+            });
+
+            return `linear(${points.join(", ")})`;
+        }
+
+
+        // How strong a pool is as it catches, from nothing to where the styles have it.
+        function catches() {
+            const drawings = Array.from({ length: samples }, (_, index) => {
+                const strength = kindled(lighting.length * index / samples);
+
+                return { opacity: Math.max(unseen, Math.min(1, strength * lighting.settled)) };
+            });
+
+            return [...drawings, { opacity: lighting.settled }];
+        }
+
+
+        const board = document.querySelector(".board");
+        const spring = springing();
+        const flame = catches();
+
+
+        // The four stretches in the order the playhead takes them, each with the cells it goes over.
+        const stretches = [...board.querySelectorAll(".rounds")].flatMap((table) => {
+            return [false, true].map((second) => ({
+                table,
+                second,
+                ruler: table.rows[0].cells[second ? cells + 1 : 1],
+                cells: [...table.querySelectorAll("th, td")].filter((cell) => {
+                    const within = second ? cell.cellIndex > cells : cell.cellIndex < cells;
+
+                    return within && cell.cellIndex % cells > 0;
+                }),
+                state: "ready",
+                reached: false,
+                animations: [],
+            }));
         });
+
+
+        // Takes a stretch's clips and lights away, and has each ready to come back at its own time.
+        // Only a waiting animation hides them. Without one, everything on the board is there and lit.
+        function hold(stretch) {
+            const start = (element, drawings, delay, duration, easing = "linear") => {
+                const when = { delay, duration, easing, fill: "backwards" };
+                const animation = element.animate(drawings, when);
+
+                animation.pause();
+                stretch.animations.push(animation);
+            };
+
+            const { drop, small } = landing;
+            const above = { opacity: unseen, transform: `translateY(${-drop}px) scale(${small})` };
+            const landed = { opacity: 1, transform: "none" };
+
+            for (const cell of stretch.cells) {
+                const column = cell.cellIndex % cells - 1;
+
+                cell.querySelectorAll(".job").forEach((job, place) => {
+                    start(job, [above, landed], lands(column, place), landing.length, spring);
+                });
+
+                for (const eye of cell.querySelectorAll(".eye")) {
+                    start(eye, { opacity: [lighting.unlit, 1] }, lights(column), lighting.eye);
+                }
+
+                for (const pool of cell.querySelectorAll(".pool")) {
+                    start(pool, flame, lights(column), lighting.length);
+                }
+            }
+        }
+
+
+        // Sends the playhead along a stretch. The next stretch may start when it reaches the end.
+        function play(stretch) {
+            stretch.state = "running";
+
+            const run = document.createElement("div");
+            run.className = stretch.second ? "run second" : "run";
+            run.setAttribute("aria-hidden", true);
+
+            const playhead = document.createElement("div");
+            playhead.className = "playhead";
+            run.append(playhead);
+            stretch.table.append(run);
+            stretch.run = run;
+
+            for (const animation of stretch.animations) {
+                animation.play();
+            }
+
+            const way = playhead.animate(
+                { transform: ["translateX(-100%)", "none"] },
+                { duration: rounds * pace.round, fill: "forwards" },
+            );
+
+            way.onfinish = () => {
+                stretch.state = "finished";
+                advance();
+
+                // Where the next stretch has taken the playhead on, a fading one would be a second.
+                if (stretches.some((each) => each.state === "running")) {
+                    run.remove();
+                    return;
+                }
+
+                const fade = run.animate({ opacity: [1, 0] }, pace.fade);
+                fade.onfinish = () => run.remove();
+            };
+        }
+
+
+        // Leaves a stretch as it is without scripts: every clip there and every eye lit.
+        function finish(stretch) {
+            stretch.state = "finished";
+            stretch.run?.remove();
+
+            for (const animation of stretch.animations) {
+                animation.cancel();
+            }
+        }
+
+
+        // Starts the next stretch if it's in view and the one before has been played. One that has
+        // gone off the top of the window is finished at once, so nobody waits for what they passed.
+        function advance() {
+            for (const stretch of stretches) {
+                if (stretch.state === "finished") {
+                    continue;
+                }
+
+                if (!stretch.reached || calm.matches) {
+                    return;
+                }
+
+                if (stretch.table.getBoundingClientRect().bottom < 0) {
+                    finish(stretch);
+                    continue;
+                }
+
+                if (stretch.state === "ready") {
+                    play(stretch);
+                }
+
+                return;
+            }
+        }
+
+
+        // Gets the board ready for its run, or ends the run where the answer about movement is no.
+        function prepare() {
+            for (const stretch of stretches) {
+                if (calm.matches && stretch.animations.length > 0) {
+                    finish(stretch);
+                }
+
+                if (!calm.matches && stretch.state === "ready") {
+                    hold(stretch);
+                }
+            }
+
+            advance();
+        }
+
+
+        // Notes when a stretch has come that far up the window. Everything above the window counts as
+        // reached, or a jump past the board would leave it empty.
+        function watch(stretch, part) {
+            const watching = new IntersectionObserver(([entry]) => {
+                stretch.reached ||= entry.isIntersecting;
+                advance();
+            }, { rootMargin: `${passed}px 0px ${-100 * part}% 0px` });
+
+            watching.observe(stretch.ruler);
+        }
+
+
+        // The number on the ruler over whatever the pointer is on.
+        let number;
+
+        board.addEventListener("pointerover", (event) => {
+            const cell = event.target.closest("th, td");
+            const over = cell?.closest("table").rows[0].cells[cell.cellIndex].querySelector(".round");
+
+            number?.classList.remove("under-pointer");
+            over?.classList.add("under-pointer");
+            number = over;
+        });
+
+        board.addEventListener("pointerleave", () => number?.classList.remove("under-pointer"));
+
+
+        // A button with everything a link or a plain line of the page had in it.
+        function pressable(element) {
+            const button = document.createElement("button");
+            button.className = element.className;
+            button.append(...element.childNodes);
+            element.replaceWith(button);
+
+            return button;
+        }
+
+
+        // The legend. Pressing one of its first three lines keeps that line's jobs lit.
+        const lines = [...document.querySelectorAll(".legend [data-lights]")].map((line) => {
+            const button = pressable(line);
+            button.dataset.lights = line.dataset.lights;
+            button.setAttribute("aria-pressed", false);
+
+            return button;
+        });
+
+        for (const line of lines) {
+            line.addEventListener("click", () => {
+                if (board.dataset.lit === line.dataset.lights) {
+                    delete board.dataset.lit;
+                } else {
+                    board.dataset.lit = line.dataset.lights;
+                }
+
+                for (const each of lines) {
+                    each.setAttribute("aria-pressed", each.dataset.lights === board.dataset.lit);
+                }
+            });
+        }
+
+
+        // The panel an eye opens, which eye that is, and whether a press is keeping it open.
+        const panel = document.createElement("div");
+        panel.id = "moment";
+        panel.className = "moment";
+        panel.popover = "manual";
+        board.append(panel);
+
+        const looks = document.querySelector("#looks");
+        let shown;
+        let kept = false;
+        let leaving;
+
+
+        // A round's rows of the table, each as two pairs of heading and words.
+        function told(round) {
+            const [, seen, sought] = [...looks.tHead.rows[0].cells].map((cell) => cell.textContent);
+            const rows = [...looks.tBodies[0].rows].filter((row) => row.cells[0].textContent === round);
+
+            return rows.map((row) => {
+                const pairs = document.createElement("dl");
+                const add = (name, text, className = "") => {
+                    const element = document.createElement(name);
+                    element.textContent = text;
+                    element.className = className;
+                    pairs.append(element);
+                };
+
+                add("dt", seen);
+                add("dd", row.cells[1].textContent, "seen");
+                add("dt", sought);
+                add("dd", row.cells[2].textContent);
+
+                return pairs;
+            });
+        }
+
+
+        // Where a panel goes, in the window. It's centred under the eye and kept off the window's
+        // sides, and it goes above when there's no room below.
+        function beside(eye, size, frame) {
+            const middle = eye.left + eye.width / 2;
+            const furthest = frame.width - size.width - moment.side;
+            const left = Math.max(moment.side, Math.min(middle - size.width / 2, furthest));
+
+            const below = eye.bottom + moment.gap;
+            const above = eye.top - moment.gap - size.height;
+            const fits = below + size.height <= frame.height || above < 0;
+
+            return { left, top: fits ? below : above, from: middle - left };
+        }
+
+
+        // Opens the panel under an eye, with that round's words in it.
+        function show(eye) {
+            clearTimeout(leaving);
+            if (shown === eye) {
+                return;
+            }
+
+            close();
+            shown = eye;
+            eye.setAttribute("aria-expanded", true);
+            eye.setAttribute("aria-describedby", panel.id);
+
+            panel.replaceChildren(...told(eye.dataset.round));
+            panel.showPopover();
+
+            // The panel's own size, which its opening movement doesn't change as its box would.
+            const size = { width: panel.offsetWidth, height: panel.offsetHeight };
+            const frame = { width: page.clientWidth, height: innerHeight };
+            const { left, top, from } = beside(eye.getBoundingClientRect(), size, frame);
+
+            panel.style.left = `${left + scrollX}px`;
+            panel.style.top = `${top + scrollY}px`;
+            panel.style.setProperty("--from", `${from}px`);
+        }
+
+
+        // Closes the panel, if it's open.
+        function close() {
+            clearTimeout(leaving);
+            if (!shown) {
+                return;
+            }
+
+            shown.setAttribute("aria-expanded", false);
+            shown.removeAttribute("aria-describedby");
+            shown = undefined;
+            kept = false;
+            panel.hidePopover();
+        }
+
+
+        // Closes it soon, unless a press is keeping it or the pointer gets to it first.
+        function leave() {
+            clearTimeout(leaving);
+
+            if (!kept) {
+                leaving = setTimeout(close, moment.crossing);
+            }
+        }
+
+
+        for (const link of board.querySelectorAll(".eye")) {
+            const eye = pressable(link);
+            eye.dataset.round = eye.closest("th").querySelector(".round").textContent;
+            eye.setAttribute("aria-label", link.getAttribute("aria-label"));
+            eye.setAttribute("aria-expanded", false);
+
+            // A finger has no hover. It would open the panel here and close it again with the press.
+            eye.addEventListener("pointerenter", (event) => {
+                if (event.pointerType === "mouse" && !kept) {
+                    show(eye);
+                }
+            });
+
+            eye.addEventListener("pointerleave", leave);
+
+            eye.addEventListener("focus", () => {
+                if (eye.matches(":focus-visible")) {
+                    show(eye);
+                }
+            });
+
+            // Somebody selecting the panel's words takes the focus from the eye and still wants them.
+            eye.addEventListener("blur", () => {
+                if (shown === eye && !panel.matches(":hover")) {
+                    close();
+                }
+            });
+
+            eye.addEventListener("click", () => {
+                if (shown === eye && kept) {
+                    close();
+                    return;
+                }
+
+                show(eye);
+                kept = true;
+            });
+        }
+
+        panel.addEventListener("pointerenter", () => clearTimeout(leaving));
+        panel.addEventListener("pointerleave", leave);
+        addEventListener("resize", close);
+
+        for (const scroller of board.querySelectorAll(".scroll")) {
+            scroller.addEventListener("scroll", close, { passive: true });
+        }
+
+        document.addEventListener("pointerdown", (event) => {
+            if (!event.target.closest(".eye, .moment")) {
+                close();
+            }
+        });
+
+        document.addEventListener("keydown", (event) => {
+            if (event.key === "Escape") {
+                close();
+            }
+        });
+
+
+        // The eyes are buttons by now, and it's the buttons that light.
+        stretches.forEach((stretch, index) => watch(stretch, index === 0 ? reach.first : reach.next));
+
+        prepare();
+        document.addEventListener("movement", prepare);
+        addEventListener("beforeprint", () => stretches.forEach(finish));
     }
 </script>
 </body>
