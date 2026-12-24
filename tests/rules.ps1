@@ -184,6 +184,11 @@ try {
     Confirm-Description 'Closes and a number names the issue' "## Problem`n`nCloses #12" $true
     Confirm-Description 'Part of in other capitals names the issue' "PART OF #3`r`n" $true
     Confirm-Description 'No issue with a reason is enough' 'No issue: a typo' $true
+    Confirm-Description 'Fixes and a number names the issue' 'Fixes #12' $true
+    Confirm-Description 'Closes as a list item names the issue' "## Problem`n`n- Closes #12" $true
+    Confirm-Description 'Part of as a list item names the issue' '* Part of #3' $true
+    Confirm-Description 'Fixes as an indented list item names the issue' '  + Fixes #12' $true
+    Confirm-Description 'No issue as a list item is enough' '- No issue: a typo' $true
     Confirm-Description 'an empty description is turned away' '' $false
     Confirm-Description 'Closes with no number is turned away' 'Closes #' $false
     Confirm-Description 'No issue with no reason is turned away' "No issue:`n`n## Change" $false
