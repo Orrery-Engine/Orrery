@@ -40,7 +40,7 @@ jobs:
               if: ${{ !cancelled() }}
               shell: pwsh
               run: |
-                  $left = @(Get-Process orrery-hub, orrery -ErrorAction SilentlyContinue)
+                  $left = @(Get-Process orrery* -ErrorAction SilentlyContinue)
                   foreach ($each in $left) {
                       "::error::$($each.ProcessName) (process $($each.Id)) was still running after the tests. Find the test that started it and stop it there."
                       Stop-Process -Id $each.Id -Force
