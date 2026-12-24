@@ -35,7 +35,7 @@ function label() {
     magnet.setAttribute("aria-pressed", tools.snapping);
     magnet.querySelector("span").textContent = steps[tools.chosen] ?? steps.move;
     const space = document.getElementById("space");
-    space.innerHTML = `${icon(tools.local ? "box" : "globe")}<span>${tools.local ? "Local" : "World"}</span>`;
+    space.innerHTML = `${icon(tools.local ? "cube" : "globe-simple")}<span>${tools.local ? "Local" : "World"}</span>`;
     space.title = tools.local ? "The handles follow the object's own axes" : "The handles follow the world's axes";
 }
 

@@ -162,7 +162,7 @@ const sized = new ResizeObserver(() => {
 // The game view says whose eyes it is looking through, and leads to them.
 const eyes = objects.find((object) => object.kind === "camera");
 const through = document.getElementById("through");
-through.innerHTML = `${icon("video")}${eyes.name}<span></span>`;
+through.innerHTML = `${icon("video-camera")}${eyes.name}<span></span>`;
 through.addEventListener("click", () => select(eyes));
 
 // Brings the selected object forward in whichever view is showing. The game's own camera isn't the editor's to move, so there the

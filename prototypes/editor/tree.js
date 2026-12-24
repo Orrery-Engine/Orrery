@@ -40,10 +40,10 @@ function tree() {
         const tab = object === stop ? 0 : -1;
         const passed = typed && !object.name.toLowerCase().includes(typed);
         return `<li class="row ${look} ${apart ? "apart" : ""} ${hidden(object) ? "away" : ""} ${passed ? "passed" : ""}" role="treeitem" tabindex="${tab}" data-id="${object.id}" aria-level="${object.depth + 1}" ${holds ? `aria-expanded="${open}"` : ""} aria-selected="${object === chosen}" style="--depth: ${object.depth}">
-            <span class="twist" ${holds ? `title="${open ? "Fold" : "Unfold"}"` : ""}>${holds ? icon("chevron-down", 12) : ""}</span>
-            ${object.kind === "light" ? `<span class="bulb" ${shining(object)}>${icon(glyph(object))}</span>` : icon(glyph(object), look === "plain" ? 14 : 16)}
+            <span class="twist" ${holds ? `title="${open ? "Fold" : "Unfold"}"` : ""}>${holds ? icon("caret-down", 12) : ""}</span>
+            ${object.kind === "light" ? `<span class="bulb ${glyph(object)}" ${shining(object)}>${icon(glyph(object))}</span>` : icon(glyph(object), look === "plain" ? 14 : 16)}
             <span class="name">${object.name}</span>
-            <span class="care"><button data-keep="hidden" tabindex="${tab}" aria-pressed="${away}" title="${away ? "Show" : "Hide"}" aria-label="${away ? "Show" : "Hide"} ${object.name}">${icon(away ? "eye-off" : "eye", 14)}</button><button data-keep="locked" tabindex="${tab}" aria-pressed="${fixed}" title="${fixed ? "Unlock" : "Lock"}" aria-label="${fixed ? "Unlock" : "Lock"} ${object.name}">${icon(fixed ? "lock" : "lock-open", 14)}</button></span>
+            <span class="care"><button data-keep="hidden" tabindex="${tab}" aria-pressed="${away}" title="${away ? "Show" : "Hide"}" aria-label="${away ? "Show" : "Hide"} ${object.name}">${icon(away ? "eye-slash" : "eye", 14)}</button><button data-keep="locked" tabindex="${tab}" aria-pressed="${fixed}" title="${fixed ? "Unlock" : "Lock"}" aria-label="${fixed ? "Unlock" : "Lock"} ${object.name}">${icon(fixed ? "lock" : "lock-open", 14)}</button></span>
             ${here.map((maker) => dot(maker.name, `${maker.name} is working on this`)).join("")}
         </li>`;
     }).join("") || `<li class="none">No object called “${safe(seeker.value.trim())}”.</li>`;

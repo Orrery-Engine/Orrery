@@ -11,7 +11,7 @@ const words = (name) => name.replace(/[A-Z]/g, (letter) => " " + letter.toLowerC
 const paint = (colour) => `rgb(${colour.map((part) => Math.round(part * 255)).join(" ")})`;
 const hex = (colour) => colour.map((part) => Math.round(part * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
 
-const kinds = { group: "boxes", mesh: "box", camera: "video", light: "lightbulb" };
+const kinds = { group: "folder-simple", mesh: "cube", camera: "video-camera", light: "lightbulb" };
 const glyph = (object) => (object.values["light.kind"] === "sun" ? "sun" : kinds[object.kind]);
 
 // A maker's name is also the class that carries their colour.

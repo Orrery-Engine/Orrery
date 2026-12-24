@@ -193,7 +193,21 @@ input::placeholder { color: var(--faint); }
 
 :focus-visible { outline: 2px solid var(--accentBright); outline-offset: 1px; }
 
-.icon { flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.icon { flex: none; fill: currentColor; }
+.icon.turned { rotate: -90deg; }
+.icon.mirrored { scale: -1 1; }
+
+/* The fill weight means selected or active. An icon that can be either carries both drawings, and shows the solid one in the places
+   listed here. Play and the timeline's own buttons are always solid. */
+.icon .solid { display: none; }
+:is(
+    .toggles [aria-pressed="true"], .dock :is([aria-checked="true"], [aria-pressed="true"]), .options [aria-pressed="true"],
+    .through[aria-pressed="true"], .care [aria-pressed="true"], .value .link[aria-pressed="true"], #seek[aria-expanded="true"],
+    .row[aria-selected="true"], .row[aria-selected="true"] > .bulb, .track[aria-current="true"], .label, .play span, .transport .tool
+) > .icon, .icon.on {
+    .solid { display: inline; }
+    .solid ~ .regular { display: none; }
+}
 
 .panel {
     display: flex;

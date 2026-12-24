@@ -66,8 +66,8 @@ function spoken(message) {
     const [, code, rest] = message.text.match(/^(?:([a-zA-Z]+): )?(.*)$/);
     // Paths, files and commands are set as they are in the feed.
     const text = `${code ? `<code class="code">${code}</code> ` : ""}${safe(rest).replace(/\b[a-z]\w*\.[a-z]\w*\b/g, (name) => `<code>${name}</code>`)}`;
-    const inside = `<span class="level">${level ? icon(level, 14) : ""}</span><time>${clock(message.time)}</time><span class="from">${message.from}</span><span class="text">${text}</span>`;
-    const lead = on ? `<button title="Show ${on} ${message.path ?? ""}">${inside}${icon("chevron-right", 12)}</button>` : `<div>${inside}</div>`;
+    const inside = `<span class="level">${level ? icon(level === "error" ? "warning-circle" : level, 14) : ""}</span><time>${clock(message.time)}</time><span class="from">${message.from}</span><span class="text">${text}</span>`;
+    const lead = on ? `<button title="Show ${on} ${message.path ?? ""}">${inside}${icon("caret-right", 12)}</button>` : `<div>${inside}</div>`;
     return `<li class="${level ?? ""}" data-index="${messages.indexOf(message)}">${lead}</li>`;
 }
 

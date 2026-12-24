@@ -40,7 +40,6 @@
 
 /* The timeline's own controls: play, stop, and the time as the largest thing in the row. */
 .transport .tool { color: var(--ink); }
-.transport .tool .icon { fill: currentColor; }
 .transport .tool:disabled { color: var(--faint); opacity: 0.45; }
 .transport #roll { margin-left: 4px; background: var(--fill); }
 .transport #roll:hover { background: var(--fillHover); }
