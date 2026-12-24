@@ -67,4 +67,4 @@ A merge needs the check called `gate`. It passes when `rules` and `lint` have pa
 
 ## Merge
 
-The chief engineer reads and runs the work, and merges it with a merge commit once `gate` is green and the director has said so. Nobody else merges.
+The chief engineer merges it with a merge commit once `gate` is green and they've read and run the work. Anything that touches the design, security or a budget goes to the director before it merges. Nobody else merges.
