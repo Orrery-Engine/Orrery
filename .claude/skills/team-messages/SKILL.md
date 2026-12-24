@@ -136,6 +136,8 @@ The everyday words that our documents leave out, like "really" and "just", are f
 
 ## Handing a job down
 
+This goes for every hand-over, a head's to a builder as much as the chief engineer's to a head.
+
 Whoever gets the job has your message, the brief and the repository, and nothing else. They need to know why the work matters, where the brief is, what earlier jobs left that the brief couldn't know, which files are theirs, the branch they're on, and where the report goes.
 
 That's a lot, and most of it is reference. So it goes in a notes file beside the brief, and the message stays a message: what the job is, why it matters, the links, and the one thing you'd watch. If you find yourself putting a list of facts in the middle of a message, those facts belong in the notes.

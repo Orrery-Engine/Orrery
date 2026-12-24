@@ -25,7 +25,25 @@ Note the commit you're starting from. You'll want it later to see everything the
 
 One builder is the usual answer. A second one helps only when the job splits into parts that touch different files. Two builders in one file write over each other, and you spend the saving on untangling them.
 
-Write to the builder the way you'd write an issue for a developer on your team, as `how-we-write` describes. Say why the work is needed, give the path of the brief, tell them which files are theirs and which they leave alone, and say where their report goes. Pass on anything the chief engineer told you that the brief doesn't say. A builder who understands the job makes better choices in the places the brief didn't cover.
+Hand the piece over the way `team-messages` says under "Handing a job down". That page's rule goes for a head and a builder as much as for the chief engineer and a head. The builder gets two things from you.
+
+One is a notes file beside the brief, named for the piece, such as `notes-still.md`. It holds everything they'll look up while they work: what to build, the sizes and file names, what you expect to go wrong and how you'd go at it, which files are theirs and which they leave alone, the limits and whose they are, and where the report goes. Anything the chief engineer told you that the brief doesn't say goes in here too. A builder who understands the job makes better choices in the places the brief didn't cover.
+
+The other is the message, and it's short. It opens "Hey @Builder,", says what the piece is and why it's needed, links the brief and the notes by file name, names the one thing you'd watch, and closes with your sign-off. If it runs past about ten lines, the rest of it is notes. A pixel size, a font name or a commit hash in a message is reference, and the builder will be scrolling back through the chat for it an hour later. The director reads these messages in the builder's session, so a wall of text there is the first thing they see of your work.
+
+This one is the right size:
+
+> Hey @Builder,
+>
+> The director approved the editor's look, and we're finding out whether Dear ImGui can carry it. Your piece is the first: one still frame, dark, with the text right.
+>
+> - [notes.md](.superpowers/jobs/imgui-check/notes.md) is the whole job.
+> - [notes-still.md](.superpowers/jobs/imgui-check/notes-still.md) is your piece, with the sizes and the fonts.
+>
+> Text is what I most expect to go wrong, so start there. Dear ImGui is the only thing that may be downloaded.
+>
+> Best regards,
+> Head of Editor
 
 Give a builder a piece small enough that being wrong about it is cheap. Once a builder has started, nobody can reach them until they hand back, so a change of direction waits for the whole piece to finish. On Orrery's first design job a builder spent a quarter of an hour finishing a look that had already been turned down, because the news had nowhere to land.
 
