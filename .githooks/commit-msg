@@ -8,7 +8,7 @@ export LC_ALL=C.UTF-8
 # tool's address. A name is refused only when it stands alone, so that somebody called Claude Martin can be a co-author.
 address='(@(anthropic\.com|openai\.com|cursor\.com|aider\.chat)|copilot@users\.noreply\.github\.com|(devin-ai-integration|copilot-swe-agent|gemini-code-assist)\[bot\])'
 name='(claude( code| (opus|sonnet|haiku|fable|mythos) [0-9.]+)?|cursor|copilot|codex|chatgpt|gemini)'
-if grep -i -E -q "^co-authored-by:(.*$address| *$name[[:space:]]*(<|$))" "$1"; then
+if grep -i -E -q "^co-authored-by:(.*$address| *${name}[[:space:]]*(<|$))" "$1"; then
     echo "A commit names no AI tool as co-author. Take that Co-authored-by line out of the message."
     exit 1
 fi
@@ -16,7 +16,7 @@ fi
 # An editor on Windows can leave a carriage return, which would count as a character and hide a full stop.
 subject=$(head -n 1 "$1" | tr -d '\r')
 case "$subject" in
-    Merge\ *|Revert\ *) exit 0 ;;
+    Merge\ * | Revert\ *) exit 0 ;;
 esac
 
 length=$(printf '%s' "$subject" | wc -m | tr -d ' ')
