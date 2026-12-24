@@ -154,6 +154,11 @@ TEST_CASE_FIXTURE(Scene, "a turn of any size reads back from its matrix") {
         CHECK(apart(local(read), wanted) < tripSlack);
         CHECK(read.rotation[3] >= 0);
     }
+
+    // A half turn about a tilted axis leaves w as nothing but rounding, so it can't be divided by.
+    Quat half = about({1, 2, 3}, 180);
+    Mat4 wanted = local({{0, 0, 0}, {half.x, half.y, half.z, half.w}, {1, 1, 1}});
+    CHECK(apart(local(under(world, Id{}, wanted)), wanted) < tripSlack);
 }
 
 
