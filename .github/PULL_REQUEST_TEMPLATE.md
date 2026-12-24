@@ -20,20 +20,8 @@ line, outside comments like this one. -->
 <!-- Which parts of the engine it touches, and anything you noticed but left alone. If it touches the design,
 security or a performance budget, say so here, because the director decides that merge. -->
 
-## Screenshots
-
-<!-- For the Editor's work: before and after at the same window size. Drag the pictures in here. Anybody else
-deletes this heading. -->
-
-**Before**:
-
->
-
-**After**:
-
->
-
 ## Verification
 
 <!-- What you ran and what you saw. Say how many tests passed, name any that were skipped, and say what you didn't
-run. If it compiles and you haven't seen it running, say that. -->
+run. If it compiles and you haven't seen it running, say that. If it changes what the editor looks like, put in a
+picture from before and one from after, at the same window size. -->

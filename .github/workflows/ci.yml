@@ -15,8 +15,7 @@ permissions:
     contents: read
 
 jobs:
-    # Everything that can be read from the files, on Linux, where a minute costs half what it does on Windows. A broken
-    # rule stops here, before anything is built.
+    # A broken rule stops here, before anything is built.
     rules:
         uses: ./.github/workflows/ci-rules.yml
         # A called workflow gets no more than its caller grants, and the issue line is read from the pull request.
