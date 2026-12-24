@@ -6,3 +6,5 @@ PointerAlignment: Left
 AllowShortIfStatementsOnASingleLine: WithoutElse
 AllowShortLoopsOnASingleLine: true
 AccessModifierOffset: -4
+# The code page puts two blank lines between the top-level pieces of a file, so the bigger break looks bigger.
+MaxEmptyLinesToKeep: 2
