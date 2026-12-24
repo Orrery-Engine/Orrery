@@ -25,7 +25,6 @@
         --panel: #212123;
         --float: #2b2b2e;
         --edge: #343437;
-        --fill: rgb(255 255 255 / 0.06);
         --thumb: rgb(255 255 255 / 0.13);
         --thumbShadow: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.35);
         --pill: rgb(255 255 255 / 0.06);
@@ -42,6 +41,7 @@
 
         --accentBright: #6db0ff;
         --accentWash: rgb(64 142 255 / 0.17);
+        --error: #ff5f57;
 
         --resting: 0 0 0 1px rgb(0 0 0 / 0.35), 0 2px 3px rgb(0 0 0 / 0.45), 0 6px 14px rgb(0 0 0 / 0.4);
     }
@@ -52,7 +52,6 @@
         --panel: #f8f8f9;
         --float: #fdfdfe;
         --edge: #fff;
-        --fill: rgb(20 20 40 / 0.055);
         --thumb: #fff;
         --thumbShadow: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.12), 0 2px 5px rgb(0 0 0 / 0.07);
         --pill: #f6f6f8;
@@ -67,6 +66,7 @@
 
         --accentBright: #0b5cce;
         --accentWash: rgb(31 111 229 / 0.14);
+        --error: #d42c22;
 
         --resting: 0 0 0 0.5px rgb(20 20 40 / 0.13), 0 1px 1.5px rgb(20 20 40 / 0.1), 0 4px 8px -2px rgb(20 20 40 / 0.1), 0 14px 24px -10px rgb(20 20 40 / 0.16);
     }
@@ -86,6 +86,7 @@
     h1 { font-size: var(--title); font-weight: var(--strong); line-height: 1.2; letter-spacing: -0.02em; }
     h2 { font-size: var(--lead); font-weight: var(--strong); line-height: 1.4; letter-spacing: -0.01em; }
     h3 { font-size: var(--text); font-weight: var(--strong); line-height: 1.5; }
+    b { font-weight: var(--strong); }
     /* `ch` is the width of a nought, which is wider than most letters. This comes to about 68 characters. */
     p { max-width: 58ch; text-wrap: pretty; }
     p + p { margin-top: 16px; }
@@ -111,9 +112,9 @@
     .panel { overflow: hidden; border: 1px solid var(--edge); border-radius: var(--wide); background: var(--panel); box-shadow: var(--resting); }
 
     /* Each cell draws the line above it and the one to its left. The first of each fall outside the panel and are cut off. */
-    .try { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    .try article { margin: -1px 0 0 -1px; padding: 20px 24px 24px; border: solid var(--line); border-width: 1px 0 0 1px; }
-    .try p { margin-top: 4px; }
+    .cells { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .cells article { margin: -1px 0 0 -1px; padding: 20px 24px 24px; border: solid var(--line); border-width: 1px 0 0 1px; }
+    .cells p { margin-top: 4px; }
 
     figure { margin: 40px 0 0; }
     .picture { position: relative; border-radius: var(--wide); box-shadow: var(--resting); }
@@ -121,13 +122,17 @@
     .picture img { display: block; width: 100%; border-radius: inherit; }
     figcaption { max-width: 58ch; margin-top: 12px; color: var(--dim); font-size: var(--small); }
 
-    .parts { width: 100%; border-collapse: collapse; }
-    .parts :is(th, td) { padding: 11px 24px 11px 0; text-align: left; vertical-align: top; }
-    .parts :is(th, td):first-child { padding-left: 24px; }
-    .parts :is(th, td):last-child { text-align: right; }
-    .parts th { padding-block: 10px; color: var(--dim); font-size: var(--small); font-weight: 400; }
-    .parts td { border-top: 1px solid var(--line); text-wrap: pretty; }
-    .parts .part { width: 248px; font-weight: var(--strong); }
+    /* A table in a panel. `.name` is what a row is about and `.count` a number to compare down the page. In an `.even` table the
+       `.number` column is narrow and the other two halve what's left. */
+    .rows { width: 100%; border-collapse: collapse; }
+    .rows :is(th, td) { padding: 11px 24px 11px 0; text-align: left; vertical-align: top; }
+    .rows :is(th, td):first-child { padding-left: 24px; }
+    .rows th { padding-block: 10px; color: var(--dim); font-size: var(--small); font-weight: 400; }
+    .rows td { border-top: 1px solid var(--line); text-wrap: pretty; }
+    .rows td.name { width: 248px; font-weight: var(--strong); }
+    .rows .count { text-align: right; }
+    .rows.even { table-layout: fixed; }
+    .rows .number { width: 88px; }
 
     /* The three lines of the legend. Pressing one keeps its jobs lit. Without scripts they are only a list. */
     .legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 20px; padding: 0; list-style: none; }
@@ -135,7 +140,7 @@
     .legend .pill[aria-pressed="true"] { background: var(--ink); color: var(--backdrop); }
     .swatch { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; background: var(--thumb); box-shadow: var(--thumbShadow); color: var(--dim); }
     .swatch .icon { width: 12px; height: 12px; }
-    .swatch.toolkit { background: linear-gradient(var(--accentWash), var(--accentWash)), var(--panel); box-shadow: none; color: var(--accentBright); }
+    .swatch.waiting { background: linear-gradient(var(--accentWash), var(--accentWash)), var(--panel); box-shadow: none; color: var(--accentBright); }
 
     /* The board is two tables of eight rounds, and each is drawn as two panels of four. The rows and cells are laid straight onto the
        table's own grid, so both panels share their rows and stay level. Side by side they read as one row of eight. In a narrower window
@@ -168,14 +173,28 @@
 
     .job { display: flow-root; padding: 8px 10px; border-radius: var(--round); background: var(--float); box-shadow: var(--thumbShadow); transition: opacity 200ms var(--ease); }
     .job + .job { margin-top: 8px; }
-    .job.toolkit { background: var(--accentWash); box-shadow: none; }
+    .job.waiting { background: var(--accentWash); box-shadow: none; }
     /* The marks take the end of the last line when there's room for them there, and a line of their own when there isn't. */
     .marks { float: right; display: flex; gap: 4px; margin: 2px -2px 0 6px; color: var(--dim); }
     .marks .icon { width: 14px; height: 14px; }
     .marks .lock { color: var(--accentBright); }
     .marks em { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-    [data-lit="beside"] .job.quiet, [data-lit="quiet"] .job:not(.quiet), [data-lit="toolkit"] .job:not(.toolkit) { opacity: 0.25; }
+    [data-lit="beside"] .job.quiet, [data-lit="quiet"] .job:not(.quiet), [data-lit="waiting"] .job:not(.waiting) { opacity: 0.25; }
     .board + p { margin-top: 32px; }
+
+    /* One plain line after another, parted by hairlines. */
+    .list { max-width: 58ch; margin: 0; padding: 0; list-style: none; text-wrap: pretty; }
+    .list li { padding: 12px 0; border-top: 1px solid var(--line); }
+    .list li:first-child { padding-top: 0; border-top: 0; }
+
+    /* A decision to make, or with `.bad`, bad news. The wash and the icon carry the colour, and the words stay in ink. */
+    .note { display: flex; gap: 12px; width: fit-content; max-width: 100%; padding: 20px 24px; border-radius: var(--wide); background: linear-gradient(var(--accentWash), var(--accentWash)), var(--panel); }
+    .note .icon { margin-top: 5px; color: var(--accentBright); }
+    .note.bad { background: color-mix(in srgb, var(--error) 10%, var(--panel)); }
+    .note.bad .icon { color: var(--error); }
+
+    /* Where the page's facts come from. */
+    .source { margin-top: 88px; color: var(--dim); font-size: var(--small); }
 
     @media (min-width: 1100px) {
         section { display: grid; grid-template-columns: 280px minmax(0, 1fr); column-gap: 48px; }
@@ -183,6 +202,8 @@
         section > figure { grid-column: 1 / -1; }
         section.whole { display: block; }
         .whole > header { margin-bottom: 24px; }
+        /* The heading's column and the gap beside it, so it starts where the text above does. */
+        .source { margin-left: 328px; }
 
         .rounds { grid-template: repeat(7, auto) / 8px 88px repeat(4, minmax(0, 1fr)) 8px 12px 8px repeat(4, minmax(0, 1fr)) 8px; }
         .rounds::before { grid-area: 1 / 1 / 8 / 8; }
@@ -195,14 +216,15 @@
         .rounds :is(th, td):nth-child(10) { grid-column: 13; }
     }
     @media (max-width: 820px) {
-        .try { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .cells { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     @media (max-width: 640px) {
         .bar, main { padding-inline: 16px; }
-        .try { grid-template-columns: minmax(0, 1fr); }
-        .parts :is(th, td) { padding-right: 16px; }
-        .parts :is(th, td):first-child { padding-left: 16px; }
-        .parts .part { width: 112px; }
+        .cells { grid-template-columns: minmax(0, 1fr); }
+        .rows :is(th, td) { padding-right: 16px; }
+        .rows :is(th, td):first-child { padding-left: 16px; }
+        .rows td.name { width: 112px; }
+        .rows .number { width: 72px; }
 
         /* The one thing that scrolls sideways. It runs to the edges of the screen, and the departments' names stay where they are. */
         .scroll { margin-inline: -16px; padding: 1px 16px 24px; overflow-x: auto; }
@@ -220,22 +242,6 @@
     .turning::view-transition-old(root), .turning::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
     .turning.day::view-transition-new(root), .turning:not(.day)::view-transition-old(root) { z-index: 1; mask-image: radial-gradient(circle at var(--source), #000 calc(var(--lightAt) - 420px), rgb(0 0 0 / 0.85) calc(var(--lightAt) - 330px), rgb(0 0 0 / 0.5) calc(var(--lightAt) - 210px), rgb(0 0 0 / 0.15) calc(var(--lightAt) - 90px), transparent var(--lightAt)); }
     .turning * { transition: none !important; }
-
-    /* From here down is the old page's, for the sections under the board that haven't been redone. The colours are the new ones, or
-       nobody could read them on the dark. */
-    main > h2 { margin-top: 88px; }
-    main > .under { margin-bottom: 22px; }
-    main > table { border-collapse: collapse; font-size: 14px; width: 100%; }
-    main > table :is(th, td) { text-align: left; vertical-align: top; padding: 8px 14px 8px 0; border-bottom: 1px solid var(--line); }
-    main > table th { font-weight: 600; color: var(--dim); }
-    .number { white-space: nowrap; width: 72px; }
-    .settled { columns: 2; column-gap: 40px; margin: 14px 0 0; padding-left: 20px; font-size: 15px; }
-    .settled li { break-inside: avoid; margin-bottom: 9px; }
-    .open { background: var(--fill); border-radius: 14px; padding: 20px 24px; margin-top: 14px; }
-    .checked { color: var(--dim); font-size: 14px; margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line); }
-    @media (max-width: 820px) {
-        .settled { columns: 1; }
-    }
 </style>
 <script>
     // Read before anything is drawn, so the page never opens in the wrong one. It follows the machine until somebody presses the button.
@@ -305,7 +311,7 @@
     <h2>What you'll be able to do</h2>
     <p class="under">You can try each of these yourself when the stage is finished.</p>
 </header>
-<div class="panel try">
+<div class="panel cells">
     <article><h3>Open the editor on a lit room</h3><p>It's a small room with a table, a crate and a lamp. You can look round it, and every shadow is ray traced.</p></article>
     <article><h3>Move something</h3><p>Click the crate and drag it. Everybody else in the level sees it move while you drag, and one undo puts it back.</p></article>
     <article><h3>Watch an agent's change land</h3><p>An agent turns the lamp blue. You see it in the editor and in the running game, with the agent's name beside the change.</p></article>
@@ -324,16 +330,16 @@
     <h2>The seven parts</h2>
     <p class="under">They're listed in the order they start. Several run side by side, as the board below shows.</p>
 </header>
-<div class="panel"><table class="parts">
-<thead><tr><th>Part</th><th>What it gives</th><th>Jobs</th></tr></thead>
+<div class="panel"><table class="rows">
+<thead><tr><th>Part</th><th>What it gives</th><th class="count">Jobs</th></tr></thead>
 <tbody>
-<tr><td class="part">The groundwork</td><td>The graphics libraries, the sums for where things stand, and a way to compare two pictures.</td><td>6</td></tr>
-<tr><td class="part">The hub's new abilities</td><td>It knows where every maker is and who last changed what, and it takes back a whole drag in one undo. This part also tries out Git history for stage 2.</td><td>7</td></tr>
-<tr><td class="part">Models</td><td>Models come in with their pictures and load quickly after the first time. The test room is made here.</td><td>5</td></tr>
-<tr><td class="part">The link and the window</td><td>A running game can join a level while others are changing it and miss nothing.</td><td>3</td></tr>
-<tr><td class="part">Graphics</td><td>The room gets drawn, then lit, then given real surfaces and smooth edges. Agents can take captures, and the game gets its window.</td><td>16</td></tr>
-<tr><td class="part">The editor</td><td>The approved look opens on the live level, and its panels are filled one at a time.</td><td>17</td></tr>
-<tr><td class="part">The pass marks</td><td>Tests that a person and an agent do see the same change, and the speed measured on two machines.</td><td>2</td></tr>
+<tr><td class="name">The groundwork</td><td>The graphics libraries, the sums for where things stand, and a way to compare two pictures.</td><td class="count">6</td></tr>
+<tr><td class="name">The hub's new abilities</td><td>It knows where every maker is and who last changed what, and it takes back a whole drag in one undo. This part also tries out Git history for stage 2.</td><td class="count">7</td></tr>
+<tr><td class="name">Models</td><td>Models come in with their pictures and load quickly after the first time. The test room is made here.</td><td class="count">5</td></tr>
+<tr><td class="name">The link and the window</td><td>A running game can join a level while others are changing it and miss nothing.</td><td class="count">3</td></tr>
+<tr><td class="name">Graphics</td><td>The room gets drawn, then lit, then given real surfaces and smooth edges. Agents can take captures, and the game gets its window.</td><td class="count">16</td></tr>
+<tr><td class="name">The editor</td><td>The approved look opens on the live level, and its panels are filled one at a time.</td><td class="count">17</td></tr>
+<tr><td class="name">The pass marks</td><td>Tests that a person and an agent do see the same change, and the speed measured on two machines.</td><td class="count">2</td></tr>
 </tbody>
 </table></div>
 </section>
@@ -346,7 +352,7 @@
 <ul class="legend">
     <li><span class="pill" data-lights="beside"><i class="swatch"></i><span>Can go ahead beside the others</span></span></li>
     <li><span class="pill" data-lights="quiet"><i class="swatch"><svg class="icon" aria-hidden="true"><use href="#pause"/></svg></i><span>Needs the laptop quiet, 30 jobs in all</span></span></li>
-    <li><span class="pill" data-lights="toolkit"><i class="swatch toolkit"><svg class="icon" aria-hidden="true"><use href="#lock"/></svg></i><span>Waits on the toolkit decision, 14 of those 30</span></span></li>
+    <li><span class="pill" data-lights="waiting"><i class="swatch waiting"><svg class="icon" aria-hidden="true"><use href="#lock"/></svg></i><span>Waits on the toolkit decision, 14 of those 30</span></span></li>
 </ul>
 <div class="board">
 <div class="scroll" tabindex="0" role="region" aria-label="Rounds 1 to 8">
@@ -469,7 +475,7 @@
         <div class="job" data-job="56"><span>Saying what a change did</span></div>
     </td>
     <td role="cell">
-        <div class="job quiet toolkit" data-job="50" title="Toolkit, Quiet laptop"><span>The approved look, drawn for real</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="50" title="Toolkit, Quiet laptop"><span>The approved look, drawn for real</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
     </td>
     <td role="cell">
         <div class="job" data-job="33"><span>Working out a click or a drag</span></div>
@@ -587,28 +593,28 @@
 <tr role="row">
     <th scope="row" role="rowheader">Editor</th>
     <td role="cell">
-        <div class="job quiet toolkit" data-job="34" title="Toolkit, Quiet laptop"><span>The editor opens</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="34" title="Toolkit, Quiet laptop"><span>The editor opens</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
     </td>
     <td role="cell">
-        <div class="job quiet toolkit" data-job="36" title="Toolkit, Quiet laptop"><span>Number fields and sliders</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="36" title="Toolkit, Quiet laptop"><span>Number fields and sliders</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
         <div class="job" data-job="30"><span>What the tree and inspector list</span></div>
     </td>
     <td role="cell">
-        <div class="job quiet toolkit" data-job="38" title="Toolkit, Quiet laptop"><span>Dragging an object with the gizmo</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
-        <div class="job quiet toolkit" data-job="37" title="Toolkit, Quiet laptop"><span>Lists and the colour picker</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="38" title="Toolkit, Quiet laptop"><span>Dragging an object with the gizmo</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="37" title="Toolkit, Quiet laptop"><span>Lists and the colour picker</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
     </td>
     <td role="cell">
-        <div class="job quiet toolkit" data-job="39" title="Toolkit, Quiet laptop"><span>Seeing and following makers</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
-        <div class="job quiet toolkit" data-job="43" title="Toolkit, Quiet laptop"><span>The command palette</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="39" title="Toolkit, Quiet laptop"><span>Seeing and following makers</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="43" title="Toolkit, Quiet laptop"><span>The command palette</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
     </td>
     <td class="again" aria-hidden="true">Editor</td>
     <td role="cell">
-        <div class="job quiet toolkit" data-job="41" title="Toolkit, Quiet laptop"><span>The inspector</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
-        <div class="job quiet toolkit" data-job="51" title="Toolkit, Quiet laptop"><span>Play and the console</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="41" title="Toolkit, Quiet laptop"><span>The inspector</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="51" title="Toolkit, Quiet laptop"><span>Play and the console</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
     </td>
     <td role="cell">
-        <div class="job quiet toolkit" data-job="42" title="Toolkit, Quiet laptop"><span>The content browser</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
-        <div class="job quiet toolkit" data-job="40" title="Toolkit, Quiet laptop"><span>The scene tree</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="42" title="Toolkit, Quiet laptop"><span>The content browser</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="40" title="Toolkit, Quiet laptop"><span>The scene tree</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
     </td>
     <td role="cell"></td>
     <td role="cell"></td>
@@ -617,7 +623,7 @@
     <th scope="row" role="rowheader">Quality</th>
     <td role="cell"></td>
     <td role="cell">
-        <div class="job quiet toolkit" data-job="35" title="Toolkit, Quiet laptop"><span>Timing the editor</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="35" title="Toolkit, Quiet laptop"><span>Timing the editor</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
     </td>
     <td role="cell"></td>
     <td role="cell"></td>
@@ -625,10 +631,10 @@
     <td role="cell"></td>
     <td role="cell"></td>
     <td role="cell">
-        <div class="job quiet toolkit" data-job="44" title="Toolkit, Quiet laptop"><span>The stage's final tests</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="44" title="Toolkit, Quiet laptop"><span>The stage's final tests</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
     </td>
     <td role="cell">
-        <div class="job quiet toolkit" data-job="45" title="Toolkit, Quiet laptop"><span>Speed on both machines</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
+        <div class="job quiet waiting" data-job="45" title="Toolkit, Quiet laptop"><span>Speed on both machines</span><span class="marks"><svg class="icon lock" aria-hidden="true"><use href="#lock"/></svg><em>Toolkit</em><svg class="icon" aria-hidden="true"><use href="#pause"/></svg><em>Quiet laptop</em></span></div>
     </td>
 </tr>
 </tbody>
@@ -639,28 +645,35 @@
 <p>The Git history tests sit in round twelve because that's where there's room. They need nothing from stage 0 or stage 1, and I'd start them sooner if somebody is free.</p>
 </section>
 
-<h2>When you'll be asked to look</h2>
-<p class="under">The first picture of each new kind comes to you before more is built on it. The plain ones before round seven come to me, and a missed speed budget comes to you whenever it happens.</p>
-<table>
-<thead><tr><th>Round</th><th>What you'll see</th><th>What to look for</th></tr></thead>
+<section>
+<header>
+    <h2>When you'll be asked to look</h2>
+    <p class="under">The first picture of each new kind comes to you before more is built on it. The plain ones before round seven come to me, and a missed speed budget comes to you whenever it happens.</p>
+</header>
+<div class="panel"><table class="rows even">
+<thead><tr><th class="number">Round</th><th>What you'll see</th><th>What to look for</th></tr></thead>
 <tbody>
-<tr><td class="number">7</td><td>The first ray-traced shadow, from a low sun</td><td>Whether it looks like a shadow you'd believe</td></tr>
-<tr><td class="number">7</td><td>The editor's letters, icons, shadows and glass on one sheet, dark and light</td><td>Any flaw, since it would be in every panel after</td></tr>
-<tr><td class="number">8</td><td>The room lit by its lamp</td><td>Whether it's too dark. Light doesn't bounce until stage 5, and anything the lamp can't reach is black. A flat fill light until then would change the design.</td></tr>
-<tr><td class="number">9</td><td>The editor open on the room with its panels empty, beside the prototype</td><td>The whole frame, before any panel is filled</td></tr>
-<tr><td class="number">10</td><td>The room with its surfaces in, close to the crate</td><td>Whether the surfaces look like what they're made of</td></tr>
-<tr><td class="number">11</td><td>The same room with bright and dark balanced, before and after</td><td>The mood. This job sets the look more than any other.</td></tr>
-<tr><td class="number">11</td><td>The crate selected in the editor, with its outline and gizmo</td><td>Whether it matches the prototype's view</td></tr>
-<tr><td class="number">12</td><td>Smooth edges, before and after</td><td>Edges that still look jagged or blurred</td></tr>
-<tr><td class="number">12</td><td>Two people and an agent in the room, with one being followed</td><td>Whether you can tell who's who and where they are</td></tr>
-<tr><td class="number">15</td><td>The finished room, and the editor in your own hands</td><td>You approve the picture later captures are compared with. Then you change the lamp while a game runs, follow an agent, and watch several makers at work.</td></tr>
-<tr><td class="number">16</td><td>The room drawn by the laptop and by the desktop, side by side</td><td>How much difference between two graphics cards we accept. This one needs the new desktop.</td></tr>
+<tr><td>7</td><td>The first ray-traced shadow, from a low sun</td><td>Whether it looks like a shadow you'd believe</td></tr>
+<tr><td>7</td><td>The editor's letters, icons, shadows and glass on one sheet, dark and light</td><td>Any flaw, since it would be in every panel after</td></tr>
+<tr><td>8</td><td>The room lit by its lamp</td><td>Whether it's too dark. Light doesn't bounce until stage 5, and anything the lamp can't reach is black. A flat fill light until then would change the design.</td></tr>
+<tr><td>9</td><td>The editor open on the room with its panels empty, beside the prototype</td><td>The whole frame, before any panel is filled</td></tr>
+<tr><td>10</td><td>The room with its surfaces in, close to the crate</td><td>Whether the surfaces look like what they're made of</td></tr>
+<tr><td>11</td><td>The same room with bright and dark balanced, before and after</td><td>The mood. This job sets the look more than any other.</td></tr>
+<tr><td>11</td><td>The crate selected in the editor, with its outline and gizmo</td><td>Whether it matches the prototype's view</td></tr>
+<tr><td>12</td><td>Smooth edges, before and after</td><td>Edges that still look jagged or blurred</td></tr>
+<tr><td>12</td><td>Two people and an agent in the room, with one being followed</td><td>Whether you can tell who's who and where they are</td></tr>
+<tr><td>15</td><td>The finished room, and the editor in your own hands</td><td>You approve the picture later captures are compared with. Then you change the lamp while a game runs, follow an agent, and watch several makers at work.</td></tr>
+<tr><td>16</td><td>The room drawn by the laptop and by the desktop, side by side</td><td>How much difference between two graphics cards we accept. This one needs the new desktop.</td></tr>
 </tbody>
-</table>
+</table></div>
+</section>
 
-<h2>What's settled</h2>
-<p class="under">You decided these ten on 24 December.</p>
-<ul class="settled">
+<section>
+<header>
+    <h2>What's settled</h2>
+    <p class="under">You decided these ten on 24 December.</p>
+</header>
+<ul class="list">
     <li>We can use Microsoft's shader compiler, though its licence isn't on our list.</li>
     <li>Three outside libraries are fixed to one exact copy, as they can't be tied to a release in the usual way.</li>
     <li>Code that talks to Windows lives in three files, up from one.</li>
@@ -672,23 +685,43 @@
     <li>It's agreed where the clock starts and stops for each of the six speed budgets.</li>
     <li>Git history is tried in a private scratch repository on your account, with invented names, and deleted afterwards. Signed commits are left out.</li>
 </ul>
+</section>
 
-<h2>What's still open</h2>
-<div class="open">
+<section>
+<header>
+    <h2>What's still open</h2>
+</header>
+<div class="note">
+<svg class="icon" aria-hidden="true"><use href="#lock"/></svg>
+<div>
 <p><b>Can Dear ImGui, the toolkit we're checking, draw the editor?</b> I need your answer by round seven. Fourteen jobs wait on it.</p>
 <p>So far the check is going well. It carries the approved look, and typing and dragging behave when a script drives them. Its speed hasn't been measured, and nobody has used it by hand.</p>
 <p>I'd wait for both, and say yes if neither turns up a fault. If the answer is no, I'd bring you another way to draw the editor before those jobs start. The work outside the editor wouldn't change.</p>
 </div>
+</div>
+</section>
 
-<h2>What could go wrong</h2>
+<section>
+<header>
+    <h2>What could go wrong</h2>
+</header>
+<div>
 <p>Nobody has built anything with these releases of the graphics libraries. Round two is when they're brought in, and it's the first we'll know of any that don't fit together.</p>
 <p>GitHub's machines may not be able to draw. We ask them in round four, and if they can't, every picture is checked on the laptop alone.</p>
 <p>That makes the laptop the narrow point. More than half the jobs have to stop the others for a while, and nobody has measured how long a stop takes.</p>
+</div>
+</section>
 
-<h2>How long it takes</h2>
+<section>
+<header>
+    <h2>How long it takes</h2>
+</header>
+<div>
 <p>My guess is three to five days of the team running, counted from the end of stage 0. It is a guess. Nobody has timed a round, and the sixteen rounds don't count the stops for a quiet laptop.</p>
+</div>
+</section>
 
-<p class="checked">The facts here come from the builders' briefs. A small script worked out the order on the board and found no job placed ahead of one it waits for. Other orders fit in sixteen rounds too, and jobs may swap places. Nothing was built or run for this page, and the length is a guess nobody has checked.</p>
+<p class="source">The facts here come from the builders' briefs. A small script worked out the order on the board and found no job placed ahead of one it waits for. Other orders fit in sixteen rounds too, and jobs may swap places. Nothing was built or run for this page, and the length is a guess nobody has checked.</p>
 
 </main>
 <script>
