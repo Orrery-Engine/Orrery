@@ -19,6 +19,8 @@ Each job has a department head. The head decides who builds it, reads what comes
 
 Builders do the building. A builder has one job and one head at a time.
 
+Editor has a team of five in place of the general builder: a frontend builder, a backend builder, a tester who uses what was built, a UI reviewer who judges how it looks, and a UX reviewer who judges how it behaves. All five answer to the head of Editor. The `editor` page says how a piece of work goes round them.
+
 ## Words you'll meet
 
 The design is `docs/2026-12-24-engine-vision-and-design.md`. Its first section defines the engine's own words, such as maker, hub, runner, command, check and capture, and the rest of our pages use them the same way.
@@ -42,6 +44,8 @@ The chief engineer gives a head a job with a brief. The brief says what to build
 The head reads the brief and decides how to staff it. That's usually one builder. Two builders make sense only when their parts sit in different files, since two people in one file write over each other.
 
 The builder builds it, commits, and tells the head. The head reads the whole change and runs the tests. When something is wrong it goes back to the same builder, with the line and what's wrong with it, and that happens inside the department for as many rounds as it takes.
+
+In Editor, anything a person will see goes past the tester and both reviewers as well, before the head is done with it. The head's report says what each of them found.
 
 Once the head is satisfied, one report goes up. The chief engineer runs the full test suite, reads the report beside the brief, writes the job into the ledger and hands out the next one. The chief engineer doesn't read the code line by line. A second full read at the top would mean everything is read twice, and the whole stage gets a read from Quality at the end.
 
@@ -75,9 +79,9 @@ A department owns folders, and a job goes to whichever department owns most of t
 | Interface | The HUD system and the HUD designer | Opens in stage 3 |
 | Audio | Sound events and mixing | Opens in stage 3 |
 
-The six that are open each have a page named after the department: `foundation`, `hub`, `runtime`, `quality`, `graphics` and `editor`. A head reads `heading-a-department` and a builder reads `building-a-job`. Anybody writing code reads `how-we-write-code`, and anybody writing words reads `how-we-write`. `team-messages` covers how we brief, ask and answer each other.
+The six that are open each have a page named after the department: `foundation`, `hub`, `runtime`, `quality`, `graphics` and `editor`. A head reads `heading-a-department` and a builder reads `building-a-job`. Editor's five have a page each, which the `editor` page lists. Anybody writing code reads `how-we-write-code`, and anybody writing words reads `how-we-write`. `team-messages` covers how we brief, ask and answer each other.
 
-All of these pages are skills in `.claude/skills`. The agents in `.claude/agents` are the department heads and the builder, and each one starts with the pages it needs already loaded.
+All of these pages are skills in `.claude/skills`. The agents in `.claude/agents` are the department heads, the builder, Editor's team and the three who are brought in for one piece of work, and each one starts with the pages it needs already loaded.
 
 When a job teaches a department something, its head adds it to the department's page under a heading called Lessons, with what happened and what we do now.
 
