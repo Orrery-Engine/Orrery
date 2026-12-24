@@ -47,20 +47,6 @@
         --floating: inset 0 0 0 1px rgb(255 255 255 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.1), 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 28px rgb(0 0 0 / 0.4);
         --lifted: var(--floating), 0 24px 48px -12px rgb(0 0 0 / 0.7);
 
-        /* The board's tracks. Three are the makers' colours in look.css, Otis's pink, Halden's violet
-           and Wren's green, and the other three were picked to sit between them. All six keep clear of
-           blue, which waits for a decision, and amber, which asks for a look. */
-        --foundation: #f47fb4;
-        --hub: #abcf5e;
-        --runtime: #a892f7;
-        --graphics: #45d19d;
-        --editor: #d98ae4;
-        --quality: #f48a80;
-
-        /* How much of its track's colour goes into a clip's face, and into the light on its edge. */
-        --tint: 20%;
-        --shine: 60%;
-        --clipShadow: 0 1px 2px rgb(0 0 0 / 0.4);
         --liftShadow: 0 2px 4px rgb(0 0 0 / 0.35), 0 8px 18px rgb(0 0 0 / 0.45);
 
         --lane: rgb(0 0 0 / 0.2);
@@ -72,16 +58,8 @@
         --held: color-mix(in srgb, var(--accentBright) 18%, var(--panel));
         --heldEdge: rgb(from var(--accentBright) r g b / 0.95);
 
-        /* The Lamp's own colour from the prototype's inspector, and its light at the eye, on the
-           panel's edge, and down the lanes. */
+        /* What asks for a look: the Lamp's own colour, from the prototype's inspector. */
         --lamp: #ffb866;
-        --lampCore: rgb(255 184 102 / 0.2);
-        --lampEdge: rgb(255 184 102 / 0.75);
-        --lampFall: rgb(255 184 102 / 0.2);
-
-        /* The line of the board's grid where the light has gone, which in dark is the last. */
-        --lampStop: 9;
-        --grain: url("data:image/png;base64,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");
 
         /* How strongly the legend leaves the jobs that a pressed line isn't about. */
         --eased: 0.65;
@@ -114,16 +92,6 @@
         --floating: inset 0 0 0 1px rgb(255 255 255 / 0.9), 0 0 0 0.5px rgb(20 20 40 / 0.18), 0 1px 3px rgb(20 20 40 / 0.12), 0 10px 26px rgb(20 20 40 / 0.16);
         --lifted: var(--floating), 0 28px 56px -12px rgb(20 20 40 / 0.3);
 
-        --foundation: #d43c84;
-        --hub: #5f8011;
-        --runtime: #7352dd;
-        --graphics: #14875d;
-        --editor: #a93db8;
-        --quality: #c4473a;
-
-        --tint: 17%;
-        --shine: 0%;
-        --clipShadow: 0 0 0 0.5px rgb(20 20 40 / 0.16), 0 1px 2px rgb(20 20 40 / 0.14);
         --liftShadow: 0 2px 4px rgb(20 20 40 / 0.1), 0 8px 18px rgb(20 20 40 / 0.18);
 
         --lane: rgb(20 20 40 / 0.05);
@@ -135,13 +103,6 @@
 
         /* The amber look.css has for a pale panel, as the Lamp's own can't be seen on one. */
         --lamp: #b86c08;
-        --lampCore: rgb(255 176 80 / 0.26);
-        --lampEdge: rgb(240 160 60 / 0.8);
-        --lampFall: rgb(255 176 80 / 0.3);
-
-        /* On pale lanes it's a stain any further down than the Hub's. */
-        --lampStop: 4;
-        --grain: url("data:image/png;base64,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");
 
         --eased: 0.66;
         --held: color-mix(in srgb, var(--accentBright) 15%, var(--panel));
@@ -538,7 +499,7 @@
        and stay level. Side by side they read as one line of eight. In a narrower window the second
        goes under the first, and `.again` says the departments' names once more.
 
-       From the back: the panel, the lanes, the lamplight, the clips, the playhead, and the names,
+       From the back: the panel, the lanes, the clips, the playhead, and the names,
        which stay put when a phone scrolls the rest sideways. */
     .whole h2 {
         font-size: clamp(32px, 8cqw, 44px);
@@ -620,19 +581,6 @@
         height: 12px;
     }
 
-    /* A clip of no track in particular, in three of the tracks' colours. */
-    .swatch.beside {
-        background:
-            linear-gradient(rgb(255 255 255 / 0.3), rgb(255 255 255 / 0.3)) 0 0 / 100% 1px no-repeat,
-            linear-gradient(
-                to right,
-                color-mix(in srgb, var(--foundation) 50%, var(--float)) 33%,
-                color-mix(in srgb, var(--graphics) 50%, var(--float)) 33% 67%,
-                color-mix(in srgb, var(--runtime) 50%, var(--float)) 67%
-            );
-        box-shadow: var(--clipShadow);
-    }
-
     .swatch.waiting {
         background: var(--held);
         box-shadow: inset 0 0 0 1px var(--accentBright);
@@ -691,32 +639,26 @@
 
     .rounds tbody tr:nth-child(1) {
         --row: 2;
-        --hue: var(--foundation);
     }
 
     .rounds tbody tr:nth-child(2) {
         --row: 3;
-        --hue: var(--hub);
     }
 
     .rounds tbody tr:nth-child(3) {
         --row: 4;
-        --hue: var(--runtime);
     }
 
     .rounds tbody tr:nth-child(4) {
         --row: 5;
-        --hue: var(--graphics);
     }
 
     .rounds tbody tr:nth-child(5) {
         --row: 6;
-        --hue: var(--editor);
     }
 
     .rounds tbody tr:nth-child(6) {
         --row: 7;
-        --hue: var(--quality);
     }
 
     .rounds :is(th, td) {
@@ -798,7 +740,7 @@
 
     .rounds tbody :is(th, td) > .icon {
         margin-top: 1px;
-        color: var(--hue);
+        color: var(--dim);
     }
 
     /* A lane, let into the panel. Its cells touch, so an empty stretch is still a track. The shade
@@ -826,50 +768,10 @@
         border-radius: 0 var(--round) var(--round) 0;
     }
 
-    /* The lamplight in a round the director is asked to look at. It falls from the eye on the ruler
-       down over the lanes and lies under the clips, and it catches the panel's top edge. It names
-       the lines it ends at, as a `span` counts for nothing on something placed absolutely. Light
-       this weak has only a few steps on a screen, which show as bands, and the grain breaks them up. */
-    .pool {
-        --middle: 50%;
-        --end: 100%;
-        position: absolute;
-        inset: 0 -24px 8px;
-        z-index: 1;
-        grid-row: calc(1 + var(--down)) / calc(var(--lampStop) + var(--down));
-        grid-column: var(--column) / calc(1 + var(--column));
-        opacity: 0.8;
-        background:
-            var(--grain),
-            linear-gradient(to right, transparent, var(--lampEdge) var(--middle), transparent var(--end))
-                0 0 / 100% 1px no-repeat,
-            radial-gradient(circle at var(--middle) 22px, var(--lampCore), transparent 34px),
-            radial-gradient(
-                ellipse farthest-side at var(--middle) 0,
-                rgb(from var(--lampFall) r g b / alpha),
-                rgb(from var(--lampFall) r g b / calc(alpha * 0.75)) 20%,
-                rgb(from var(--lampFall) r g b / calc(alpha * 0.45)) 45%,
-                rgb(from var(--lampFall) r g b / calc(alpha * 0.18)) 70%,
-                rgb(from var(--lampFall) r g b / calc(alpha * 0.05)) 88%,
-                transparent
-            );
-        pointer-events: none;
-    }
-
-    /* The last round of a stretch has the panel's side, 8 pixels off, for its light to stop at, and
-       the light on the top edge ends where the corner starts. A rounded or clipped box would do it
-       too, and held the playhead up for half a second while the browser got ready to draw one. */
-    .rounds th:nth-child(5n + 5) .pool {
-        right: -8px;
-        --middle: calc(50% + 8px);
-        --end: calc(100% - var(--wide));
-    }
-
     /* Drawn once and kept by the graphics card. Without this each clip is drawn again as it lands,
        and the playhead stops for it. */
     .job,
-    .eye,
-    .pool {
+    .eye {
         will-change: transform, opacity;
     }
 
@@ -900,7 +802,8 @@
         background: var(--fillHover);
     }
 
-    /* A job, as a clip in its track's colour. The words stay in ink. */
+    /* A job, as a clip. It stands up from its lane as the picked choice does in the editor's switches,
+       on the same surface and shadow. */
     .job {
         position: relative;
         z-index: 2;
@@ -908,10 +811,8 @@
         min-height: 52px;
         padding: 8px 10px;
         border-radius: var(--tight);
-        background: color-mix(in srgb, var(--hue) var(--tint), var(--float));
-        box-shadow:
-            inset 0 1px 0 color-mix(in srgb, var(--hue) var(--shine), transparent),
-            var(--clipShadow);
+        background: var(--thumb);
+        box-shadow: var(--thumbShadow);
         transition: opacity 200ms var(--ease), transform 150ms var(--ease);
     }
 
@@ -1332,7 +1233,7 @@
         }
     }
     /* On paper the board is the still one. The printer puts what's placed by the grid's lines on the
-       wrong page, so the eyes stand in the ruler's own row and the light stays behind. */
+       wrong page, so the eyes stand in the ruler's own row. */
     @media print {
         .legend:has(button),
         .legend li:has([aria-pressed="true"]) {
@@ -1340,8 +1241,7 @@
         }
 
         .legend::before,
-        .legend li::before,
-        .pool {
+        .legend li::before {
             display: none;
         }
 
@@ -1534,7 +1434,7 @@
 </header>
 <div class="plan">
 <ul class="legend" role="list">
-    <li><span class="pill" data-lights="beside"><i class="swatch beside"></i><span>Can go ahead beside the others</span></span></li>
+    <li><span class="pill" data-lights="beside"><i class="swatch"></i><span>Can go ahead beside the others</span></span></li>
     <li><span class="pill" data-lights="quiet"><i class="swatch"><svg class="icon" aria-hidden="true"><use href="#pause"/></svg></i><span>Needs the laptop quiet, 30 jobs in all</span></span></li>
     <li><span class="pill" data-lights="waiting"><i class="swatch waiting"><svg class="icon" aria-hidden="true"><use href="#lock-filled"/></svg></i><span>Waits on the toolkit decision, 14 of those 30</span></span></li>
     <li><a class="pill" href="#looks"><i class="swatch look"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></i><span>When you'll be asked to look</span><svg class="icon down" aria-hidden="true"><use href="#arrow-right"/></svg></a></li>
@@ -1552,8 +1452,8 @@
     <td class="again" aria-hidden="true">Round</td>
     <th scope="col" role="columnheader"><span class="round">5</span></th>
     <th scope="col" role="columnheader"><span class="round">6</span></th>
-    <th scope="col" role="columnheader" abbr="7"><span class="round">7</span><a class="eye" href="#looks" aria-label="When you'll be asked to look, round 7"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></a><i class="pool"></i></th>
-    <th scope="col" role="columnheader" abbr="8"><span class="round">8</span><a class="eye" href="#looks" aria-label="When you'll be asked to look, round 8"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></a><i class="pool"></i></th>
+    <th scope="col" role="columnheader" abbr="7"><span class="round">7</span><a class="eye" href="#looks" aria-label="When you'll be asked to look, round 7"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></a></th>
+    <th scope="col" role="columnheader" abbr="8"><span class="round">8</span><a class="eye" href="#looks" aria-label="When you'll be asked to look, round 8"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></a></th>
 </tr>
 </thead>
 <tbody role="rowgroup">
@@ -1695,15 +1595,15 @@
 <thead role="rowgroup">
 <tr role="row">
     <th scope="col" role="columnheader">Round</th>
-    <th scope="col" role="columnheader" abbr="9"><span class="round">9</span><a class="eye" href="#looks" aria-label="When you'll be asked to look, round 9"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></a><i class="pool"></i></th>
-    <th scope="col" role="columnheader" abbr="10"><span class="round">10</span><a class="eye" href="#looks" aria-label="When you'll be asked to look, round 10"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></a><i class="pool"></i></th>
-    <th scope="col" role="columnheader" abbr="11"><span class="round">11</span><a class="eye" href="#looks" aria-label="When you'll be asked to look, round 11"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></a><i class="pool"></i></th>
-    <th scope="col" role="columnheader" abbr="12"><span class="round">12</span><a class="eye" href="#looks" aria-label="When you'll be asked to look, round 12"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></a><i class="pool"></i></th>
+    <th scope="col" role="columnheader" abbr="9"><span class="round">9</span><a class="eye" href="#looks" aria-label="When you'll be asked to look, round 9"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></a></th>
+    <th scope="col" role="columnheader" abbr="10"><span class="round">10</span><a class="eye" href="#looks" aria-label="When you'll be asked to look, round 10"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></a></th>
+    <th scope="col" role="columnheader" abbr="11"><span class="round">11</span><a class="eye" href="#looks" aria-label="When you'll be asked to look, round 11"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></a></th>
+    <th scope="col" role="columnheader" abbr="12"><span class="round">12</span><a class="eye" href="#looks" aria-label="When you'll be asked to look, round 12"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></a></th>
     <td class="again" aria-hidden="true">Round</td>
     <th scope="col" role="columnheader"><span class="round">13</span></th>
     <th scope="col" role="columnheader"><span class="round">14</span></th>
-    <th scope="col" role="columnheader" abbr="15"><span class="round">15</span><a class="eye" href="#looks" aria-label="When you'll be asked to look, round 15"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></a><i class="pool"></i></th>
-    <th scope="col" role="columnheader" abbr="16"><span class="round">16</span><a class="eye" href="#looks" aria-label="When you'll be asked to look, round 16"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></a><i class="pool"></i></th>
+    <th scope="col" role="columnheader" abbr="15"><span class="round">15</span><a class="eye" href="#looks" aria-label="When you'll be asked to look, round 15"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></a></th>
+    <th scope="col" role="columnheader" abbr="16"><span class="round">16</span><a class="eye" href="#looks" aria-label="When you'll be asked to look, round 16"><svg class="icon" aria-hidden="true"><use href="#eye"/></svg></a></th>
 </tr>
 </thead>
 <tbody role="rowgroup">
@@ -2919,24 +2819,22 @@ void main() {
         // scale of the springs in prototypes/editor/stage.js, and `length` when that has settled.
         const landing = { after: 70, next: 60, drop: 14, small: 0.94, pull: 13, length: 520 };
 
-        // An eye lighting, in milliseconds, and how dim it is until then. The light under it catches
-        // as a candle in the opening does, and has settled by `length`. A candle leaps to a quarter
-        // more than it settles at, so the styles keep a pool at 0.8 to leave room for that.
-        const lighting = { eye: 200, unlit: 0.25, length: 900, settled: 0.8 };
+        // An eye coming on: how long it takes, in milliseconds, and how dim it is until then.
+        const waking = { length: 200, dim: 0.25 };
 
         // How often a waiting board looks where it is, in milliseconds. Scrolling tells it as well,
         // but a page that isn't being drawn, as in a hidden browser pane, hears of no scrolling.
         const glance = 250;
 
         // How long a stretch may take before it's finished whatever has happened, in milliseconds. Its
-        // last light has settled by then. A page that isn't being drawn never gets there by itself.
+        // last job has landed by then. A page that isn't being drawn never gets there by itself.
         const longest = 1700;
 
         // How strongly something still to come is drawn. Nobody can see it, and the browser gets ready
         // to draw it before it lands. At nothing at all it would get ready then, and stop the playhead.
         const unseen = 0.005;
 
-        // How many drawings describe a spring or a flame to the browser.
+        // How many drawings describe the spring to the browser.
         const samples = 24;
 
         // The floating panel. How far it stands from what opened it and from the window's sides, in
@@ -2954,8 +2852,8 @@ void main() {
         }
 
 
-        // When an eye lights, on the same clock. It stands in the middle of its round.
-        function lights(column) {
+        // When an eye comes on, on the same clock. It stands in the middle of its round.
+        function wakes(column) {
             return (column + 0.5) * pace.round;
         }
 
@@ -2980,21 +2878,8 @@ void main() {
         }
 
 
-        // How strong a pool is as it catches, from nothing to where the styles have it.
-        function catches() {
-            const drawings = Array.from({ length: samples }, (_, index) => {
-                const strength = kindled(lighting.length * index / samples);
-
-                return { opacity: Math.max(unseen, Math.min(1, strength * lighting.settled)) };
-            });
-
-            return [...drawings, { opacity: lighting.settled }];
-        }
-
-
         const board = document.querySelector(".board");
         const spring = springing();
-        const flame = catches();
 
 
         // The four stretches in the order the playhead takes them, each with the cells it goes over.
@@ -3013,8 +2898,8 @@ void main() {
         });
 
 
-        // Takes a stretch's clips and lights away, and has each ready to come back at its own time.
-        // Only a waiting animation hides them. Without one, everything on the board is there and lit.
+        // Takes a stretch's clips away and dims its eyes, and has each ready to come back at its own
+        // time. Only a waiting animation hides them. Without one, everything on the board is there.
         function hold(stretch) {
             const start = (element, drawings, delay, duration, easing = "linear") => {
                 const when = { delay, duration, easing, fill: "backwards" };
@@ -3036,11 +2921,7 @@ void main() {
                 });
 
                 for (const eye of cell.querySelectorAll(".eye")) {
-                    start(eye, { opacity: [lighting.unlit, 1] }, lights(column), lighting.eye);
-                }
-
-                for (const pool of cell.querySelectorAll(".pool")) {
-                    start(pool, flame, lights(column), lighting.length);
+                    start(eye, { opacity: [waking.dim, 1] }, wakes(column), waking.length);
                 }
             }
         }
@@ -3087,7 +2968,7 @@ void main() {
         }
 
 
-        // Leaves a stretch as it is without scripts: every clip there and every eye lit.
+        // Leaves a stretch as it is without scripts: every clip there and every eye bright.
         function finish(stretch) {
             stretch.state = "finished";
             stretch.run?.remove();
@@ -3421,7 +3302,7 @@ void main() {
         });
 
 
-        // The eyes are buttons by now, and it's the buttons that light.
+        // The eyes are buttons by now, and it's the buttons that come on.
         prepare();
         document.addEventListener("movement", prepare);
         addEventListener("scroll", advance, { passive: true });
