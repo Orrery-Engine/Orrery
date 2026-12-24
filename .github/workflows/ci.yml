@@ -1,6 +1,6 @@
 name: ci
 
-# A pull request's files are read on Linux, and it's built and tested on Windows if the build could change.
+# A pull request's files are read and linted on Linux, and it's built and tested on Windows if the build could change.
 # gate is the one check a merge waits for. Merging runs nothing again, so main has to be up to date before a merge.
 on:
     pull_request:
@@ -83,6 +83,34 @@ jobs:
                   if ($LASTEXITCODE) { exit $LASTEXITCODE }
                   ./.github/scripts/issue.ps1 ($description -join "`n")
 
+    # Super-Linter on the files that changed. build doesn't wait for it, so a style fault doesn't hold back the tests.
+    lint:
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        steps:
+            # Super-Linter compares commits to find the changed files, and a shallow clone doesn't have them.
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+                  fetch-depth: 0
+
+            - uses: super-linter/super-linter@2da136927bd4a73596db63044b504547c62cb854 # v9.0.0
+              env:
+                  VALIDATE_ALL_CODEBASE: false
+                  # cpplint wants Google's naming and header guards, where we write camelCase and #pragma once.
+                  VALIDATE_CPP: false
+                  # textlint's word list wants "repository" for repo. how-we-write already says which words stay out.
+                  VALIDATE_NATURAL_LANGUAGE: false
+                  # The copy-paste counter reads the whole repo, so it can fail a pull request for lines it never touched.
+                  VALIDATE_JSCPD: false
+                  # Checkov reads the whole repo too. actionlint and zizmor already check our workflows.
+                  VALIDATE_CHECKOV: false
+                  # Our .clang-format is at the top of the repo. Without this, clang-format uses Super-Linter's own.
+                  LINTER_RULES_PATH: .
+                  # Both need a token that can write. The results are in the log and the job summary.
+                  MULTI_STATUS: false
+                  ENABLE_GITHUB_PULL_REQUEST_SUMMARY_COMMENT: false
+
     # The build and the tests, by the script a person runs, so the two can't drift apart. Named by version, so that the
     # compiler changes when somebody changes this line.
     build:
@@ -128,17 +156,22 @@ jobs:
     # A build nothing needed may be skipped. Every other ending but success fails.
     gate:
         if: always()
-        needs: [rules, build]
+        needs: [rules, lint, build]
         runs-on: ubuntu-24.04
         timeout-minutes: 2
         steps:
             - env:
                   RULES: ${{ needs.rules.result }}
+                  LINT: ${{ needs.lint.result }}
                   BUILD: ${{ needs.build.result }}
                   NEEDED: ${{ needs.rules.outputs.build }}
               run: |
                   if [ "$RULES" != success ]; then
                       echo "::error::The rules job ended in $RULES. Its log says what to change."
+                      exit 1
+                  fi
+                  if [ "$LINT" != success ]; then
+                      echo "::error::The lint job ended in $LINT. Its log says what to change."
                       exit 1
                   fi
                   if [ "$BUILD" = success ] || { [ "$BUILD" = skipped ] && [ "$NEEDED" = false ]; }; then
