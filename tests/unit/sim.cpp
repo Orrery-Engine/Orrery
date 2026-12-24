@@ -28,11 +28,12 @@ constexpr size_t longName = 5 * 1024 * 1024;
 struct Game {
     orrery::Schema schema;
     orrery::Migrations migrations;
-    orrery::Commands commands{schema, migrations};
+    orrery::Prefabs prefabs;
+    orrery::Commands commands{schema, migrations, prefabs};
     orrery::World world{schema};
     orrery::Sim sim;
 
-    explicit Game(uint64_t seed = 1) : sim(world, commands, seed) {
+    explicit Game(uint64_t seed = 1) : sim(world, commands, prefabs, seed) {
         orrery::builtin(schema);
         orrery::sample(schema, sim);
     }
@@ -320,4 +321,28 @@ TEST_CASE("an edit that fails validation is dropped and recorded as an event") {
 
     game.sim.step();
     CHECK(game.sim.tick() == 2);
+}
+
+TEST_CASE("a prefab made and placed in one tick goes in, and a replay does the same") {
+    auto made = ids(2);
+    const auto lantern = Id::parse("p_000000000001").value();
+    const Command make{"prefab.create", Json::Map{{"from", made[0].text()}, {"id", lantern.text()}}, "remy"};
+    const Command place{"object.create", Json::Map{{"id", made[1].text()}, {"name", "Second"}, {"prefab", lantern.text()}}, "remy"};
+
+    Game live;
+    wanderer(live.world, made[0]);
+    live.sim.edit(make);
+    live.sim.edit(place);
+    live.sim.step();
+
+    CHECK(said(live.sim, "edit.refused") == 0);
+    CHECK(live.world.has(made[1]));
+
+    orrery::Random random(9);
+    const Replay replay{Id::make(Id::Kind::scene, random), 1, 1, {{0, {{}, {make, place}}}}, ""};
+    Game again;
+    wanderer(again.world, made[0]);
+
+    CHECK(orrery::play(again.sim, replay) == live.sim.hash());
+    CHECK(again.world.has(made[1]));
 }

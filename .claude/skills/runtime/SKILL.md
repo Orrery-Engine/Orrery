@@ -26,3 +26,7 @@ Changing a value in a running game is one of the things the engine is for, and i
 ## How this will probably fail first
 
 Something will read the clock or iterate in memory order without anybody noticing, and the first sign will be a replay that differs once in fifty runs. A replay test wants running many times in a row before anybody believes it. Floating-point results can also differ between machines, which is why the design promises the same hash only on the same build.
+
+## Lessons
+
+A paced run starts ticking before its link is listening. Windows can be slow to start the link's thread, and on a loaded laptop we've seen that take up to 2.6 seconds. Two tests failed by chance over it. A test of a linked run now looks at whether its change was heard, tries a longer run when it wasn't, and never counts on it having arrived.
