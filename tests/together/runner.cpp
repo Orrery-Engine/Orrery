@@ -46,8 +46,9 @@ const Id right = Id::parse("e_000000000004").value();
 
 // How many calls to changes a scripted hub answers with nothing before it hands its changes out.
 constexpr int quietCalls = 3;
-// How many calls after the one with the changes show that a run heard them. Each comes 50 ms after the last at the soonest, so
-// ten are half a second, far longer than a runner takes to print and write a small recording once its ticks have run out.
+// How many calls after the one with the changes, all before the last tick, show that a run heard them. Each comes 50 ms after
+// the last at the soonest, so ten are half a second, and the runner takes what its link holds at every tick. A change handed
+// out one call later still has nine.
 constexpr int laterCalls = 10;
 // In ticks of a 60 Hz run, how long a linked run with a scripted hub is at first, and the longest it gets.
 constexpr int firstTicks = 120, tickLimit = 1920;
@@ -205,6 +206,7 @@ struct Scripted {
     std::function<void()> handing = [] {}; // runs just before the changes are handed out, when the runner has loaded
     bool dies = false;                     // answers one status and fails every one after it
     std::atomic<int> statuses = 0;
+    std::atomic<int> ended = 0; // how many calls to changes had come when the run's ticks were over
 
     // then is handed out in the call after the one with changes, for what is too big for one answer.
     Scripted(const Workspace& workspace, Json::List changes, Json::List then = {}) {
@@ -220,9 +222,14 @@ struct Scripted {
                 }
                 result["changes"] = call == quietCalls ? changes : call == quietCalls + 1 ? then : Json::List();
             }
-            if (asked["method"] == Json("status") && dies && statuses++ > 0) {
-                response.status = httplib::StatusCode::InternalServerError_500;
-                return;
+            // A runner asks for status a second time after its last tick. The link goes on calling after that, while the run
+            // prints and writes its recording.
+            if (asked["method"] == Json("status") && statuses++ > 0) {
+                ended = calls.load();
+                if (dies) {
+                    response.status = httplib::StatusCode::InternalServerError_500;
+                    return;
+                }
             }
             response.set_content(orrery::write(Json::Map{{"jsonrpc", "2.0"}, {"id", 1}, {"result", result}}), "application/json");
         });
@@ -235,9 +242,9 @@ struct Scripted {
         listener.join();
     }
 
-    // Gives back whether the runner has heard the changes. A change that reaches its link after the last tick is in no run, so
-    // this waits for enough later calls that such a run has ended and gets another go.
-    bool heard() const { return calls > quietCalls + laterCalls; }
+    // Gives back whether the runner heard the changes before its last tick. A change that comes after it is in no run, so such a
+    // run gets another go.
+    bool heard() const { return ended > quietCalls + laterCalls; }
 };
 
 Json change(const std::string& id, const std::string& path, Json value, const std::string& in = scene.text()) {
