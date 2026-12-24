@@ -17,6 +17,11 @@ namespace text {
     void load(Way way, float scale, int heavy);
     // In the page's pixels.
     float width(Style style, const std::string& words);
+    // How far the letter at byte `index` starts from the first one, and the nearest place between two letters to `x`, as a byte.
+    float until(Style style, const std::string& words, int index);
+    int at(Style style, const std::string& words, float x);
+    // From the top of the tallest letter to the foot of the lowest.
+    float tall(Style style);
     // `line` is the line height, and `y` the top of the line.
     void draw(const Pen& pen, Style style, float x, float y, float line, ImU32 colour, const std::string& words);
 }

@@ -80,6 +80,35 @@ float text::width(Style style, const std::string& words) {
     return sum / scale;
 }
 
+float text::until(Style style, const std::string& words, int index) {
+    float sum = 0;
+    const char *next = words.c_str(), *end = next + index;
+    for (float advance : advances(style, words)) {
+        if (next >= end) break;
+        unsigned letter;
+        next += ImTextCharFromUtf8(&letter, next, nullptr);
+        sum += advance;
+    }
+    return sum / scale;
+}
+
+int text::at(Style style, const std::string& words, float x) {
+    float left = 0;
+    const char* next = words.c_str();
+    for (float advance : advances(style, words)) {
+        if (x * scale < left + advance / 2) break;
+        unsigned letter;
+        next += ImTextCharFromUtf8(&letter, next, nullptr);
+        left += advance;
+    }
+    return int(next - words.c_str());
+}
+
+float text::tall(Style style) {
+    float pixels = types[style].size * scale;
+    return (std::round(pixels * ascent) + std::round(pixels * descent)) / scale;
+}
+
 void text::draw(const Pen& pen, Style style, float x, float y, float line, ImU32 colour, const std::string& words) {
     float pixels = types[style].size * pen.scale, size = std::round(pixels);
     // Chrome rounds the two halves of the font's height by themselves and drops the odd half pixel.

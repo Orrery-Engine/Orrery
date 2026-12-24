@@ -1,20 +1,95 @@
 #include "controls.h"
 #include "icon.h"
 #include "look.h"
+#include "motion.h"
+#include "surface.h"
+#include "typing.h"
+#include <charconv>
+#include <format>
 #include <numbers>
 
-void controls::panel(const Pen& pen, const Box& box) {
+// How far the pointer goes across before a press on a number is a drag, in the page's pixels.
+static constexpr float slack = 3;
+
+// The number the pointer is holding: what it was when the press began, and whether it has been dragged since.
+static struct {
+    float from;
+    bool moved;
+} held;
+
+void controls::panel(const Pen& pen, const Box& box, bool lit) {
     shadow::draw(pen, box, look::wide, pen.look.resting);
+    if (lit) return surface::draw(pen, box);
     pen.fill(box, look::wide, pen.look.edge);
     pen.fill(box.inset(pen.hair()), look::wide - pen.hair(), pen.look.panel);
 }
 
+bool controls::press(const Pen& pen, const char* name, const Box& box) {
+    ImGui::SetCursorScreenPos(pen.low(box));
+    return ImGui::InvisibleButton(name, {pen.high(box).x - pen.low(box).x, pen.high(box).y - pen.low(box).y});
+}
+
 void controls::field(const Pen& pen, const Box& box) { pen.fill(box, look::round, pen.look.fill); }
 
-float controls::right(const Pen& pen, const Box& field, float end, Style style, ImU32 colour, const std::string& words) {
-    float start = end - text::width(style, words);
-    text::draw(pen, style, start, field.y + (field.h - 18) / 2, 18, colour, words);
-    return start;
+// At most two decimal places, with a real minus sign, which is as wide as a figure and keeps columns straight.
+static std::string figure(float value) {
+    auto words = std::format("{:.2f}", value);
+    words.erase(words.find_last_not_of('0') + 1);
+    if (words.back() == '.') words.pop_back();
+    if (words == "-0") return "0";
+    if (words[0] == '-') words.replace(0, 1, "\u2212");
+    return words;
+}
+
+// The number that text starts with, or nothing.
+static std::optional<float> parse(std::string words) {
+    if (words.starts_with("\u2212")) words.replace(0, 3, "-");
+    words.erase(0, words.find_first_not_of(" +"));
+    float number;
+    auto end = words.data() + words.size();
+    // It would read "inf" and "nan" as numbers too.
+    if (std::from_chars(words.data(), end, number).ec != std::errc() || !std::isfinite(number)) return {};
+    return number;
+}
+
+static float inside(const Range& range, float number) { return std::clamp(float(std::round(double(number) * 100) / 100), range.least, range.most); }
+
+std::optional<float> controls::number(const Pen& pen, const char* name, const Box& box, float start, float end, float& value, const Range& range) {
+    ImGui::PushID(name);
+    std::optional<float> was;
+    bool lit;
+    if (typing::active("words")) lit = ImGui::IsMouseHoveringRect(pen.low(box), pen.high(box));
+    else {
+        press(pen, "hold", box);
+        lit = ImGui::IsItemHovered() || ImGui::IsItemActive();
+        if (lit) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+        if (ImGui::IsItemActivated()) held = {value, false};
+        auto& io = ImGui::GetIO();
+        float across = (io.MousePos.x - io.MouseClickedPos[0].x) / pen.scale;
+        if (ImGui::IsItemActive() && (held.moved || std::abs(across) >= slack)) {
+            held.moved = true;
+            value = inside(range, held.from + across * range.step);
+        }
+        if (ImGui::IsItemDeactivated()) {
+            if (!held.moved) typing::focus(ImGui::GetID("words"));
+            else if (value != held.from) was = held.from;
+        }
+    }
+    pen.fill(box, look::round, mix(pen.look.fill, pen.look.lit, motion::ease(ImGui::GetID("lit"), lit, 150)));
+
+    auto words = figure(value) + range.mark;
+    Box room{start, box.y + (box.h - 18) / 2, end - start, 18};
+    if (typing::line(pen, "words", box, room, body, pen.look.ink, true, words)) {
+        auto typed = parse(words);
+        if (typed && inside(range, *typed) != value) was = std::exchange(value, inside(range, *typed));
+    }
+    if (typing::active("words")) {
+        // CSS's outline: two pixels wide, starting one inside the field.
+        const Shadow ring[] = {{0, 0, 2, pen.look.accent.line}};
+        shadow::draw(pen, box.inset(1), look::round - 1, ring);
+    }
+    ImGui::PopID();
+    return was;
 }
 
 void controls::dial(const Pen& pen, float x, float y, float degrees, ImU32 colour) {
@@ -31,28 +106,57 @@ void controls::dial(const Pen& pen, float x, float y, float degrees, ImU32 colou
     pen.list->PathStroke(colour, thick);
 }
 
-void controls::segments(const Pen& pen, const Box& box, std::span<const char* const> choices, int chosen) {
+void controls::segments(const Pen& pen, const char* name, const Box& box, std::span<const char* const> choices, int& chosen) {
+    ImGui::PushID(name);
     field(pen, box);
     auto count = float(choices.size());
     float wide = (box.w - 4 - 2 * (count - 1)) / count;
+    auto choice = [&](float index) { return Box{box.x + 2 + index * (wide + 2), box.y + 2, wide, box.h - 4}; };
+    // Every choice is asked before anything is drawn, as the thumb lies under their words.
+    bool lit[8]{};
     for (int index = 0; index < int(choices.size()); index++) {
-        Box choice{box.x + 2 + index * (wide + 2), box.y + 2, wide, box.h - 4};
-        if (index == chosen) {
-            shadow::draw(pen, choice, look::tight, pen.look.thumbShadow);
-            pen.fill(choice, look::tight, pen.look.thumb);
-        }
-        float start = choice.x + (choice.w - text::width(body, choices[index])) / 2;
-        text::draw(pen, body, start, choice.y + 3, 18, index == chosen ? pen.look.ink : pen.look.dim, choices[index]);
+        if (press(pen, choices[index], choice(float(index)))) chosen = index;
+        lit[index] = ImGui::IsItemHovered();
     }
+    auto thumb = choice(motion::ease(ImGui::GetID("thumb"), float(chosen), 200, motion::quick));
+    shadow::draw(pen, thumb, look::tight, pen.look.thumbShadow);
+    pen.fill(thumb, look::tight, pen.look.thumb);
+    for (int index = 0; index < int(choices.size()); index++) {
+        ImGui::PushID(index);
+        auto place = choice(float(index));
+        float bright = motion::ease(ImGui::GetID("bright"), index == chosen || lit[index], 150);
+        text::draw(pen, body, place.x + (wide - text::width(body, choices[index])) / 2, place.y + 3, 18, mix(pen.look.dim, pen.look.ink, bright), choices[index]);
+        ImGui::PopID();
+    }
+    ImGui::PopID();
 }
 
-void controls::slider(const Pen& pen, const Box& box, float at) {
-    float middle = box.x + box.w * at;
+std::optional<float> controls::slider(const Pen& pen, const char* name, const Box& box, float& value, const Range& range, bool travelling) {
+    ImGui::PushID(name);
+    std::optional<float> was;
+    press(pen, "hold", box);
+    bool holding = ImGui::IsItemActive();
+    if (holding || ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+    if (ImGui::IsItemActivated()) held.from = value;
+    if (holding) {
+        float share = std::clamp((ImGui::GetIO().MousePos.x / pen.scale - box.x) / box.w, 0.0f, 1.0f);
+        value = inside(range, std::round((range.least + share * (range.most - range.least)) / range.step) * range.step);
+    }
+    if (ImGui::IsItemDeactivated() && value != held.from) was = held.from;
+
+    float share = (value - range.least) / (range.most - range.least);
+    float at = motion::ease(ImGui::GetID("at"), share, holding || travelling ? 0.0f : 200.0f, motion::quick);
+    float size = 16 * motion::ease(ImGui::GetID("size"), holding ? 1.12f : 1.0f, 150, motion::quick);
     pen.fill({box.x, box.y + 12, box.w, 4}, 2, pen.look.track);
     pen.fill({box.x, box.y + 12, box.w * at, 4}, 2, pen.look.accent.fill);
-    Box knob{middle - 8, box.y + 6, 16, 16};
-    shadow::draw(pen, knob, 8, look::knobShadow);
-    pen.fill(knob, 8, look::knob);
+    // The knob's middle keeps to the pixels it has at rest while it grows.
+    auto loose = pen;
+    loose.loose = size != 16;
+    Box knob{pen.snap(box.x + box.w * at - 8) / pen.scale + 8 - size / 2, pen.snap(box.y + 6) / pen.scale + 8 - size / 2, size, size};
+    shadow::draw(loose, knob, size / 2, look::knobShadow);
+    loose.fill(knob, size / 2, look::knob);
+    ImGui::PopID();
+    return was;
 }
 
 void controls::swatch(const Pen& pen, const Box& box, ImU32 colour) {

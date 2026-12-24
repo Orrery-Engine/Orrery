@@ -11,8 +11,9 @@ public:
     Window(SIZE size, float forced, bool shown);
     ~Window();
 
-    // Draws when something has happened and sleeps until something does, until the window is closed.
-    void run(const std::function<void()>& frame);
+    // Draws when something has happened and sleeps until something does, until the window is closed. `frame` says in how many seconds it
+    // wants to be called again if nothing happens: nought while something moves, and infinity when nothing will.
+    void run(const std::function<double()>& frame);
     // A dark or a light title bar.
     void dress(bool light);
     void clear(const float colour[4]);
@@ -29,7 +30,7 @@ private:
     void resize();
 
     bool forced;
-    std::function<void()> frame;
+    std::function<double()> frame;
     Microsoft::WRL::ComPtr<IDXGISwapChain1> chain;
     Microsoft::WRL::ComPtr<ID3D11RenderTargetView> target;
 };

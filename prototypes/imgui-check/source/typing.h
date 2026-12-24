@@ -1,0 +1,18 @@
+#pragma once
+// A line of text that can be typed in. Dear ImGui keeps the letters, the keys, undo and the clipboard. The text, the caret, the
+// selection and where a press lands are ours, since Dear ImGui measures letters its own way and only knows text that starts at the left.
+#include "text.h"
+
+namespace typing {
+    // Starts Dear ImGui's frame. It takes three to move the caret to another line and be ready for every key there, and
+    // drops what's typed meanwhile, so keys wait for it.
+    void begin();
+    // `box` is where a press lands, and `room` holds the text, one line of its style high. Unless it's being typed in, a press goes to
+    // whatever was put over `box` before. Returns true when somebody has finished and may have changed `words`.
+    bool line(const Pen& pen, const char* name, const Box& box, const Box& room, Style style, ImU32 colour, bool right, std::string& words);
+    bool active(const char* name);
+    // Puts the caret in from the next frame, with everything selected, or where it was if it's to be kept.
+    void focus(ImGuiID id, bool keep = false);
+    // What's being typed, with the selection in square brackets or a bar for the caret, for scripts that check it.
+    std::string shown();
+}

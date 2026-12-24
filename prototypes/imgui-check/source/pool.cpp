@@ -18,7 +18,7 @@ float4 shade(float2 at, float4 colour) {
     for (int index = 1; index < 5; index++) glow = lerp(glow, stops[index], saturate((far - ends[index - 1]) / (ends[index] - ends[index - 1])));
 
     float3 dark = lerp(float3(17, 17, 18) / 255, paint, power * 0.16 * place.y);
-    return float4(glow.rgb + dark * (1 - glow.a), cover(at, box, radius));
+    return float4(glow.rgb + dark * (1 - glow.a), cover(at, box, radius) * colour.a);
 }
 )";
 

@@ -11,6 +11,7 @@ struct Glass {
 
 namespace glass {
     void load(ID3D11Device* device);
-    // Everything put in the pen's list before this shows through, and nothing after it does.
-    void draw(const Pen& pen, const Box& box, float radius, const Glass& glass);
+    // Everything put in the pen's list before this shows through, and nothing after it does. `most` is the largest the box gets, in the
+    // page's pixels, so that a box that grows can keep its textures. `shown` runs from 0 to 1.
+    void draw(const Pen& pen, const Box& box, ImVec2 most, float radius, float shown, const Glass& glass);
 }

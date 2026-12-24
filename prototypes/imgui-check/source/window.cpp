@@ -1,7 +1,10 @@
 #include "window.h"
+#include <chrono>
 #include <dwmapi.h>
 #include <imgui.h>
 #include <imgui_impl_win32.h>
+#include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND handle, UINT message, WPARAM first, LPARAM second);
@@ -53,9 +56,12 @@ void Window::resize() {
     check(device->CreateRenderTargetView(pixels().Get(), nullptr, &target), "The window can't be drawn in.");
 }
 
-void Window::run(const std::function<void()>& draw) {
-    frame = draw;
+void Window::run(const std::function<double()>& wanted) {
+    using Clock = std::chrono::steady_clock;
+    frame = wanted;
     int due = framesAfterTouch;
+    double rest = 0;
+    auto drawn = Clock::now();
     for (;;) {
         MSG message;
         while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
@@ -64,12 +70,20 @@ void Window::run(const std::function<void()>& draw) {
             DispatchMessageW(&message);
             due = framesAfterTouch;
         }
-        if (due == 0 || IsIconic(handle)) {
+        if (IsIconic(handle)) {
             WaitMessage();
             continue;
         }
-        frame();
-        due--;
+        double left = rest - std::chrono::duration<double>(Clock::now() - drawn).count();
+        if (due == 0 && left > 0) {
+            // Rounded up, or it would wake a little early and wait again.
+            DWORD wait = std::isinf(left) ? INFINITE : DWORD(std::ceil(left * 1000));
+            MsgWaitForMultipleObjectsEx(0, nullptr, wait, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            continue;
+        }
+        drawn = Clock::now();
+        rest = frame();
+        due = std::max(0, due - 1);
     }
 }
 
@@ -83,7 +97,12 @@ void Window::clear(const float colour[4]) {
     context->ClearRenderTargetView(target.Get(), colour);
 }
 
-void Window::present() { chain->Present(1, 0); }
+void Window::present() {
+    chain->Present(1, 0);
+    // Present is meant to wait for the screen. On a laptop with two graphics cards it let 791 frames through in a second, and DXGI's
+    // frame latency object did no better, so this waits for Windows to put the desktop together.
+    DwmFlush();
+}
 
 ComPtr<ID3D11Texture2D> Window::pixels() const {
     ComPtr<ID3D11Texture2D> buffer;
