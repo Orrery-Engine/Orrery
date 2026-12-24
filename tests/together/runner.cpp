@@ -23,7 +23,6 @@
 #include <string>
 #include <system_error>
 #include <thread>
-#include <vector>
 
 using orrery::Hub;
 using orrery::Id;
@@ -36,6 +35,11 @@ const std::string token = "these-words-stand-in-for-a-token";
 const std::string lamp = "e_kk91haf11gg0";
 const Id scene = Id::parse("s_8xshnvnfwaxp").value();
 const files::path root = files::path(__FILE__).parent_path().parent_path().parent_path();
+
+// How many calls to changes a scripted hub answers with nothing before it hands its changes out.
+constexpr int quietCalls = 3;
+// In ticks of a 60 Hz run, how long a linked run with a scripted hub is at first, and the longest it gets.
+constexpr int firstTicks = 120, tickLimit = 1920;
 
 std::string slurp(const files::path& file) {
     std::ifstream in(file, std::ios::binary);
@@ -140,23 +144,22 @@ struct Serving {
     void rename(const std::string& name) const { send("object.set", Json::Map{{"id", lamp}, {"path", "name"}, {"value", name}}); }
 };
 
-// The test as the hub. It hands out these changes one call to changes at a time, after a few that bring nothing. A runner has
-// read its files before it first calls changes, so none of them can be in what it loaded.
+// The test as the hub. It hands out these changes in one call to changes, after a few that bring nothing. A runner has read
+// its files before it first calls changes, so none of them can be in what it loaded.
 struct Scripted {
     httplib::Server http;
     int port = http.bind_to_any_port("127.0.0.1");
     std::atomic<int> calls = 0;
     std::thread listener;
 
-    Scripted(const Workspace& workspace, std::vector<Json::List> answers) {
-        http.Post("/rpc", [this, answers](const httplib::Request& request, httplib::Response& response) {
+    Scripted(const Workspace& workspace, Json::List changes) {
+        http.Post("/rpc", [this, changes](const httplib::Request& request, httplib::Response& response) {
             const Json asked = orrery::parse(request.body).value();
             Json result = Json::Map{{"seq", 0}};
             if (asked["method"] == Json("changes")) {
                 // As a hub does when it has nothing, so that the runner's link doesn't call in a tight loop.
                 std::this_thread::sleep_for(std::chrono::milliseconds(50));
-                const int turn = calls++ - 3;
-                result["changes"] = turn >= 0 && turn < static_cast<int>(answers.size()) ? answers[turn] : Json::List();
+                result["changes"] = calls++ == quietCalls ? changes : Json::List();
             }
             response.set_content(orrery::write(Json::Map{{"jsonrpc", "2.0"}, {"id", 1}, {"result", result}}), "application/json");
         });
@@ -168,6 +171,10 @@ struct Scripted {
         http.stop();
         listener.join();
     }
+
+    // Gives back whether the runner has heard the changes. The first call after theirs shows that its link has them, and the
+    // runner takes them at its next tick. The second comes 50 ms later at the soonest, which gives it time for that tick.
+    bool heard() const { return calls >= quietCalls + 3; }
 };
 
 Json change(const std::string& id, const std::string& path, Json value, const std::string& in = scene.text()) {
@@ -197,7 +204,7 @@ TEST_CASE_FIXTURE(Workspace, "a replay whose recorded hash is wrong prints its r
     REQUIRE(run("scene=Room ticks=60 sample record=" + quoted("run.replay")).exit == 0);
     auto replay = orrery::readReplay(slurp(folder / "run.replay")).value();
     replay.hash[0] = replay.hash[0] == '0' ? '1' : '0';
-    spit(folder / "run.replay", orrery::writeReplay(replay));
+    spit(folder / "run.replay", orrery::writeReplay(replay).value());
 
     auto played = run("sample replay=" + quoted("run.replay"));
     CHECK(played.exit == 1);
@@ -264,9 +271,19 @@ TEST_CASE_FIXTURE(Workspace, "a change made in the hub reaches a linked runner")
 }
 
 TEST_CASE_FIXTURE(Workspace, "a recording made while linked plays its edit back on the same tick") {
-    Scripted hub(*this, {{change(wanderer, "wander.speed", 9.0, "s_000000000000"), change(wanderer, "wander.speed", 3.0)}});
-    auto ran = run("scene=Room ticks=120 sample hub pace=real --maker remy record=" + quoted("run.replay"));
-    REQUIRE(ran.exit == 0);
+    Ran ran;
+    bool heard = false;
+
+    // A run that ends before its runner has heard the change says nothing about it, so a longer one is tried. What the run
+    // made of the change plays no part in that, or a change that was heard and lost would get another go.
+    for (int ticks = firstTicks; !heard && ticks <= tickLimit; ticks *= 2) {
+        Scripted hub(*this, {change(wanderer, "wander.speed", 9.0, "s_000000000000"), change(wanderer, "wander.speed", 3.0)});
+        ran = run("scene=Room ticks=" + std::to_string(ticks) + " sample hub pace=real --maker remy record=" + quoted("run.replay"));
+        REQUIRE(ran.exit == 0);
+        heard = hub.heard();
+    }
+
+    REQUIRE(heard);
     CHECK(ran.out["edits"] == Json(1));
 
     auto replay = orrery::readReplay(slurp(folder / "run.replay")).value();
@@ -275,7 +292,7 @@ TEST_CASE_FIXTURE(Workspace, "a recording made while linked plays its edit back 
     CHECK(run("sample replay=" + quoted("run.replay")).exit == 0);
 
     replay.frames.clear();
-    spit(folder / "without.replay", orrery::writeReplay(replay));
+    spit(folder / "without.replay", orrery::writeReplay(replay).value());
     CHECK(run("sample replay=" + quoted("without.replay")).exit == 1);
 }
 
@@ -308,15 +325,4 @@ TEST_CASE_FIXTURE(Workspace, "a runner whose hub never comes back finishes and s
     CHECK(ran.out["ticks"] == Json(600));
     REQUIRE(ran.out["problems"].asList().size() == 1);
     CHECK(ran.out["problems"][0]["file"] == Json(".orrery/hub.json"));
-}
-
-TEST_CASE_FIXTURE(Workspace, "a recording too long to be played back isn't written") {
-    // Two names of 5 MiB, each of which a hub can send, together past what a replay file may hold.
-    const std::string name(5 * 1024 * 1024, 'a');
-    Scripted hub(*this, {{change(lamp, "name", name)}, {change(lamp, "name", name)}});
-    auto ran = run("scene=Room ticks=180 hub pace=real --maker remy record=" + quoted("run.replay"));
-    CHECK(ran.out["edits"] == Json(2));
-    CHECK(ran.exit == 1);
-    CHECK(ran.err["path"] == Json("record"));
-    CHECK_FALSE(files::exists(folder / "run.replay"));
 }

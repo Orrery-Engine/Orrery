@@ -21,6 +21,9 @@ using orrery::Replay;
 
 namespace {
 
+// In bytes, a name of 5 MiB, which a hub can send. A replay file holds one such name and not two.
+constexpr size_t longName = 5 * 1024 * 1024;
+
 // A world with the sample systems over it. Each run needs its own, as sample registers its components once.
 struct Game {
     orrery::Schema schema;
@@ -190,10 +193,10 @@ TEST_CASE("an object made by an edit with no ID gets the same one every run") {
 
 TEST_CASE("a replay survives being written and read back") {
     auto replay = record(5);
-    auto text = orrery::writeReplay(replay);
+    auto text = orrery::writeReplay(replay).value();
     auto read = orrery::readReplay(text);
     REQUIRE(read.ok());
-    CHECK(orrery::writeReplay(read.value()) == text);
+    CHECK(orrery::writeReplay(read.value()).value() == text);
     Game game(read.value().seed);
     crowd(game);
     CHECK(orrery::hex(orrery::play(game.sim, read.value())) == replay.hash);
@@ -201,9 +204,26 @@ TEST_CASE("a replay survives being written and read back") {
 
 TEST_CASE("the largest seed there is comes back from a replay file unchanged") {
     auto replay = record(std::numeric_limits<uint64_t>::max());
-    auto read = orrery::readReplay(orrery::writeReplay(replay));
+    auto read = orrery::readReplay(orrery::writeReplay(replay).value());
     REQUIRE(read.ok());
     CHECK(read.value().seed == std::numeric_limits<uint64_t>::max());
+}
+
+TEST_CASE("a recording is refused only when it's too long to be read back") {
+    orrery::Random random(9);
+    Replay replay{Id::make(Id::Kind::scene, random), 1, 10, {}, "0123456789abcdef"};
+    const auto renamed = set(ids(1)[0], "name", std::string(longName, 'a'));
+
+    replay.frames[0].edits = {renamed};
+    auto text = orrery::writeReplay(replay);
+    REQUIRE(text.ok());
+    CHECK(orrery::readReplay(text.value()).ok());
+
+    replay.frames[1].edits = {renamed};
+    auto refused = orrery::writeReplay(replay);
+    REQUIRE_FALSE(refused.ok());
+    CHECK(refused.error().code == "invalid");
+    CHECK(refused.error().path == "frames");
 }
 
 TEST_CASE("a replay file with something wrong in it is refused where the fault is") {

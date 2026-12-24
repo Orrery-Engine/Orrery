@@ -29,7 +29,8 @@ struct Replay {
 
 // Checks everything about a file but its commands, which Commands::apply checks when they're played.
 Result<Replay> readReplay(std::string_view text);
-std::string writeReplay(const Replay& replay);
+// Gives back the file's text, or invalid when it would be too long for readReplay to take.
+Result<std::string> writeReplay(const Replay& replay);
 
 // The sim has to be new, made with the replay's seed over its scene. Returns the final hash.
 uint64_t play(Sim& sim, const Replay& replay);

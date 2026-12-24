@@ -114,7 +114,7 @@ Result<Replay> readReplay(std::string_view text) {
     return replay;
 }
 
-std::string writeReplay(const Replay& replay) {
+Result<std::string> writeReplay(const Replay& replay) {
     Json file;
     file["scene"] = replay.scene.text();
     file["seed"] = replay.seed;
@@ -132,7 +132,13 @@ std::string writeReplay(const Replay& replay) {
         if (!edits.empty()) entry["edits"] = std::move(edits);
         frames[std::to_string(tick)] = std::move(entry);
     }
-    return write(file);
+
+    auto text = write(file);
+    if (text.size() > textLimit) {
+        return Error{"invalid", "frames", "The recording is too long to be played back. Run fewer ticks.",
+                     "at most " + std::to_string(textLimit) + " bytes", std::to_string(text.size()) + " bytes"};
+    }
+    return text;
 }
 
 uint64_t play(Sim& sim, const Replay& replay) {

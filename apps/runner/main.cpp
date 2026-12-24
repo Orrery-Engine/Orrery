@@ -305,11 +305,9 @@ static int run(const Typed& typed, const Project& project, const Migrations& mig
 
     game->recording.hash = hex(game->sim.hash());
     const auto text = writeReplay(game->recording);
-    if (text.size() > textLimit)
-        return refuse({"invalid", "record", "The recording is too long to be played back, so it wasn't written. Run fewer ticks.",
-                       "at most " + std::to_string(textLimit) + " bytes", std::to_string(text.size()) + " bytes"});
+    if (!text.ok()) return refuse(text.error());
     std::ofstream out(std::filesystem::path(typed.record), std::ios::binary);
-    out << text;
+    out << text.value();
     out.close();
     if (!out) return refuse({"invalid", "record", "The recording couldn't be written there.", "", typed.record});
     return 0;
