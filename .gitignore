@@ -3,3 +3,4 @@ build/
 .superpowers/
 .claude/settings.local.json
 .worktrees/
+research_notes/

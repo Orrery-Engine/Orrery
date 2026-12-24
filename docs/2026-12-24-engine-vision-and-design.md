@@ -2,7 +2,7 @@
 
 Author: Alejandro Vicente Vasquez
 Date: 24 December 2026
-Revision: 9
+Revision: 10
 Status: approved by the owner. Stage 0 is being built.
 
 ## Tags and terms
@@ -193,6 +193,20 @@ Sharing has a cost, and the first version of this design gave each job its own w
 
 Claims on an object ("Remy is working on this") come in stage 6. So does live editing across computers. Until then a hub answers only its own machine, and people on other machines work in workspaces of their own and merge.
 
+### History and review
+
+Seeing each other's work is live and needs no commit. Git and GitHub keep doing what they're good at: history, review, backup and releases. A research pass on 24 December 2026 found no tool that has both live editing and Git's kind of history, and no team that has written about running a live level on Git [source 25]. So what follows is a direction reasoned from how Git and GitHub are documented to work. Nobody has built it, and four tests on a scratch repository come before anything is built on it [call].
+
+- **The hub writes Git's history.** In the shared workspace the hub is the only writer to Git, for the same reason it's the only route to the world. Makers don't run `git commit` there.
+- **A commit is one maker's piece.** The hub cuts its one order of changes into commits, each a run of changes by one maker, with that maker as the commit's author and the hub as its committer. The hub's own log stays the full record and the commits are checkpoints of it. `git blame` then gives a maker for each property, and one object's history is one file's log. None of the live tools in the research records who changed which object.
+- **A live branch and `main`.** The hub's commits go to a live branch that only the hub may push to. Work reaches `main` through a pull request opened from a snapshot of the live branch, which holds still while it's reviewed and the level carries on. CI checks it as it checks any pull request.
+- **Merges happen at the edges.** A workspace of one's own coming back, or a maker who worked offline, is merged in the hub by object ID and property, and then validated, since a file can merge cleanly as text and still be wrong as a world.
+- **Source art is the only part that needs large-file storage.** Models, textures and sounds are binary. Each has a small text file beside it, so everything else stays in plain Git.
+
+The four tests are these. The hub's way of committing is run with two makers changing files at once, to count the commits an hour of editing makes and find what upkeep the hub owes Git. A folder is pushed past 3,000 entries, which GitHub lists as a limit, because the answer decides how object files are split into folders. A signed commit whose author differs from its committer is pushed, to see how GitHub treats it. And two snapshots are promoted one after the other, by squash and by merge commit, to see what the second pull request shows.
+
+One problem is left over that Git doesn't solve. A list of changed lines tells a reviewer little about a level, and every tool in the research is weak here. The editor will need a way to show what changed between two commits in a form a person can judge [call].
+
 ### Presence
 
 A maker can see where the others in the workspace are. Each editor tells the hub where its camera is and what it has selected, a few times a second [guess]. The hub passes that to every other client. In the viewport a colleague shows as a named camera in their own colour, with their selection outlined in it. Clicking one makes your view follow theirs. No picture is sent. Your machine draws the scene from their position, so following costs one more camera and no video [call].
@@ -372,11 +386,13 @@ Each stage answers one question and ends in something that runs. No stage has a 
 **1. See and edit.** Can a person and an agent see the same change?
 - The first graphics tier, glTF import, editor with viewport, scene tree, inspector, content browser, gizmos and undo. Captures.
 - Presence. The other makers show in the viewport, and a view can follow one.
+- The four tests of the hub writing Git's history (section 8), on a scratch repository.
 - Done when an agent changes a lamp's colour and it shows in a running game, a person following that agent in the editor is taken to the lamp as it changes, a capture of a room lit by ray-traced shadows matches its approved capture, and the stage 1 budgets pass.
 
 **2. Play.** Can an agent prove a gameplay change?
 - Input, physics, character controller, cameras, scripts with reload, events, input scripts, checks.
 - A live window in the editor onto the run an agent starts to check its change.
+- The hub writes Git's history, if the four tests pass: a commit for each maker's piece, a live branch, and a pull request from a snapshot.
 - Done when a first-person room can be walked and shot in, its check passes headless, faster than real time, and the stage 2 budgets pass.
 
 **3. The reload.** Does the engine carry Zombies2's hardest feature?
@@ -410,6 +426,7 @@ Each stage answers one question and ends in something that runs. No stage has a 
 - **The HUD system.** Text layout and rendering are a lot of work to do well. If it stalls in stage 3, the fallback is RmlUi with the rule breaks written down.
 - **macOS.** NVRHI has no Metal backend [summary]. A Mac version needs MoltenVK or a second renderer.
 - **A hub on a network.** Live editing across computers means the hub accepts connections from outside its own machine. That needs sign-in, encryption and a decision about who may run commands, none of which the local hub has [call]. Presence then shows people what each other is looking at, so who may see whom is part of that decision. It is stage 6 work and gets a design of its own first.
+- **History for a live level.** No tool found has both live editing and Git's kind of history, so the hub writing Git's history is new ground [source 25]. GitHub's limits on folder size and push rate, and its review rules, were written for branches that hold still.
 - **Upkeep.** Each library is a dependency somebody has to keep current.
 
 ## 14. Open decisions
@@ -424,6 +441,7 @@ Approval of this design is the one thing needed to start. The rest can be settle
 6. **Private or open source.** Sets the licence file and where the repository lives. The repository has been private on GitHub since 24 December 2026, and whether it becomes open source is still open. NVIDIA's libraries can't be open-sourced with the engine [source 21] and would ship as optional binaries.
 7. **Minimum GPU.** Decided by the owner on 24 December 2026: ray tracing is required (RTX 20-series, RX 6000, Arc, or newer). There is one lighting path and no shadow maps.
 8. **Pace.** Stage 0 in one session with a review at each step, or stages 0 to 2 run unattended by many agents. Recommended: stage 0 with review, then unattended.
+9. **Agents as commit authors.** Under the direction in section 8 a game's level history names each maker as the author of their changes, agents included. Orrery's own repository carries no AI co-author lines. To be decided before the hub writes its first commit.
 
 ## 15. Left to the builder
 
@@ -456,5 +474,6 @@ File extensions and folder layout, the full command list, the wire format betwee
 22. DLSS licence: https://raw.githubusercontent.com/NVIDIA/DLSS/main/LICENSE.txt
 23. Microsoft, Direct3D 12 residency and memory budgets: https://learn.microsoft.com/en-us/windows/win32/direct3d12/residency
 24. Bevy Solari, a ray-traced renderer in a small engine: https://jms55.github.io/posts/2026-04-12-solari-bevy-0-19
+25. Orrery research report, "Let the hub write Git's history", 24 December 2026: `reports/Version control in game engines.md`
 
 Sources 1 to 18 and 20 to 24 were read by the research pass and not opened again for this document. Source 19 was read in full. Reported by the research pass with the original not opened: the study figures in section 4 (arXiv 2611.39516 and 2609.33678), The Cherno's November code review, the write-up on parallel agents in Godot (ziva.sh), and the library versions and licences behind section 9.
