@@ -4,12 +4,11 @@ param([Parameter(Mandatory)][string]$folder)
 
 $ErrorActionPreference = 'Stop'
 
-# The order includes point in. A folder may include itself and the ones before it, except that sim stops at command:
-# it doesn't use hub, and nothing uses sim. A new engine folder needs a place here.
+# The order includes point in. A folder may include itself and the ones before it, so a new engine folder is one name
+# here.
 $order = 'core', 'describe', 'world', 'project', 'command', 'hub', 'sim'
-$allowed = @{}
-foreach ($layer in $order) { $allowed[$layer] = $order[0..$order.IndexOf($layer)] }
-$allowed.sim = 'core', 'describe', 'world', 'project', 'command', 'sim'
+# What a folder can't include although it comes earlier.
+$barred = @{ sim = 'hub' }
 
 $root = (Resolve-Path -LiteralPath $folder).ProviderPath
 $failed = $false
@@ -50,8 +49,8 @@ foreach ($source in $sources) {
         if ($parts[0] -ne 'engine' -or $used -notin $order -or ($layer -and $layer -notin $order)) { continue }
         if (-not $layer) {
             Add-Fault $path $number "$path belongs to no folder, so it includes none of them. Take $included out, or move this file into a folder."
-        } elseif ($used -notin $allowed[$layer]) {
-            Add-Fault $path $number "$layer can't include from $used. Includes point one way, $($order[0..5] -join ', '), and sim uses all of those but hub. Move the code, or what it needs, so the include isn't needed."
+        } elseif ($used -notin $order[0..$order.IndexOf($layer)] -or $used -in $barred[$layer]) {
+            Add-Fault $path $number "$layer can't include from $used. Includes point one way through $($order -join ', '), and the exceptions are at the top of .github/scripts/rules.ps1. Move the code, or what it needs, so the include isn't needed."
         }
     }
 }
