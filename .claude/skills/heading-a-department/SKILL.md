@@ -53,6 +53,8 @@ Ask for the report in plain words too. If you hand a builder headings to fill in
 
 Builders work on a mid-tier model unless the job is plainly mechanical. If a builder gets stuck, a stronger model is the first thing to change.
 
+Give each piece a time to be back by, about half an hour for most. It isn't a deadline to race. A builder who reaches it stops at the nearest safe point, commits what passes its tests and writes down what's left, and nobody skips a test to make the time. It's there so that work never sits unseen. A head can be cut off while a builder runs long, and then nobody looks at the piece until somebody goes hunting for it. When a piece takes twice its time, find out why before you give out the next one. Usually the piece was too big, or the builder is stuck on something a stronger model or a second pair of eyes would clear.
+
 ## Reading what comes back
 
 Read the whole diff from your starting commit, as the person who'll have to change this code in six months. If you can't follow what a function does without the builder's report beside you, that's a finding, whatever the tests say.
