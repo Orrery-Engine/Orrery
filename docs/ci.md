@@ -8,6 +8,13 @@
 
 The scripts the jobs run are in `.github/scripts`, and `tests/rules.ps1` breaks each rule on purpose to see it turned away. `labels.yml` puts department labels on pull requests and has no say in a merge.
 
+Two of them can be run from the repository root:
+
+```
+.github/scripts/rules.ps1 .
+tests/rules.ps1
+```
+
 ## Adding a suite
 
 Write it as `.github/workflows/ci-<name>.yml` with `on: workflow_call`. In `ci.yml`, give it a job of two lines, its name and `uses:`, and add the name to `needs` on `gate`. A suite left out of `needs` can fail without stopping a merge.
