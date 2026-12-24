@@ -203,6 +203,8 @@ struct Scripted {
     std::atomic<int> calls = 0;
     std::thread listener;
     std::function<void()> handing = [] {}; // runs just before the changes are handed out, when the runner has loaded
+    bool dies = false;                     // answers one status and fails every one after it
+    std::atomic<int> statuses = 0;
 
     Scripted(const Workspace& workspace, Json::List changes) {
         http.Post("/rpc", [this, changes](const httplib::Request& request, httplib::Response& response) {
@@ -216,6 +218,10 @@ struct Scripted {
                     handing();
                 }
                 result["changes"] = now ? changes : Json::List();
+            }
+            if (asked["method"] == Json("status") && dies && statuses++ > 0) {
+                response.status = httplib::StatusCode::InternalServerError_500;
+                return;
             }
             response.set_content(orrery::write(Json::Map{{"jsonrpc", "2.0"}, {"id", 1}, {"result", result}}), "application/json");
         });
@@ -509,6 +515,18 @@ TEST_CASE_FIXTURE(Workspace, "a linked runner starts over with a new hub and tak
     CHECK(ran.out["ticks"] == Json(600));
     CHECK(ran.out["edits"] == Json(1));
     CHECK(ran.out["problems"] == Json(Json::List()));
+}
+
+TEST_CASE_FIXTURE(Workspace, "a runner whose hub dies just before its last tick says so") {
+    Scripted hub(*this, {});
+    hub.dies = true;
+
+    // Too short a run for its link to have noticed anything.
+    auto ran = run("scene=Room ticks=2 sample hub --maker remy");
+
+    CHECK(ran.exit == 0);
+    REQUIRE(ran.out["problems"].asList().size() == 1);
+    CHECK(ran.out["problems"][0]["file"] == Json(".orrery/hub.json"));
 }
 
 TEST_CASE_FIXTURE(Workspace, "a runner whose hub never comes back finishes and says so") {

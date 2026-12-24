@@ -301,7 +301,8 @@ static int run(const Typed& typed, const Project& project, const Migrations& mig
                 auto again = load(project, fresh, typed.sample, migrations);
                 if (!again.ok()) return refuse(again.error());
                 game = std::move(again.value());
-                link.emplace(there.value().address.port, there.value().address.token, there.value().seq, maker);
+                found = there.value();
+                link.emplace(found->address.port, found->address.token, found->seq, maker);
                 started = platform::now();
                 continue;
             }
@@ -310,7 +311,8 @@ static int run(const Typed& typed, const Project& project, const Migrations& mig
         game->sim.step();
     }
 
-    if (typed.hub && !link)
+    // The link may not have noticed yet that its hub has gone, so that hub is asked once more.
+    if (typed.hub && (!link || !ask(found->address.port, found->address.token, {"status", Json::Map(), maker}).ok()))
         game->problems.push_back({".orrery/hub.json", 0, "notFound", "", "The hub went away. Changes made after that aren't in this run."});
     print(*game);
     if (typed.record.empty()) return 0;
