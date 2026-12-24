@@ -221,7 +221,7 @@ When a job is finished, the person above you wants three things from your messag
 This is the end-of-job message a head sent on Orrery's third job, cut short. Nothing in it is wrong, and the one decision that needed making is buried in the second paragraph of six:
 
 ```markdown
-Task 3 is done and I'd put my name to it: `4ffbe3a` (JSON) and `daed6cd` (`.clang-format`), nothing pushed. `tools/dev.ps1 test` passes here, 35 cases, 26 of them JSON. I also built it as Debug in an empty scratch folder, using the library sources already downloaded, and all 35 pass there. I sent nothing back.
+Task 3 is done and I'd put my name to it: `c417016` (JSON) and `2351f33` (`.clang-format`), nothing pushed. `tools/dev.ps1 test` passes here, 35 cases, 26 of them JSON. I also built it as Debug in an empty scratch folder, using the library sources already downloaded, and all 35 pass there. I sent nothing back.
 
 **One decision for you.** 100000 lumens is saved as `1e+05`. The brief's shortest-form rule asks for that, but it's odd to meet in a file you're editing. I'd write ordinary sizes in plain digits, and it's cheapest to change now, before projects have files on disk. I kept to the brief because it's the file format.
 
