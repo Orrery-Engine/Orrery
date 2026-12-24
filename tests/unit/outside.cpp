@@ -15,7 +15,9 @@
 
 namespace {
 
-const std::string first = "e_222222222222", second = "e_333333333333";
+const std::string first = "e_222222222222", second = "e_333333333333", third = "e_666666666666";
+// The crate prefab, and the ID its lid has inside it.
+const std::string crated = "p_222222222222", top = "e_555555555555";
 
 // An object's file as the hub would lay it out. extra holds its components, and a parent if it has one.
 std::string object(const std::string& id, const std::string& name, Json extra = Json::Map()) {
@@ -28,6 +30,13 @@ std::string object(const std::string& id, const std::string& name, Json extra = 
 Json under(const std::string& parent) { return Json::Map{{"parent", parent}}; }
 
 Json lit(double lumens) { return Json::Map{{"light", Json::Map{{"lumens", lumens}}}}; }
+
+// What an instance's file holds beside its name, with the lid's lumens overridden when they're given.
+Json instanced(const std::string& prefab = crated, double lumens = 0) {
+    Json extra = Json::Map{{"prefab", prefab}};
+    if (lumens) extra["overrides"] = Json::Map{{top, lit(lumens)}};
+    return extra;
+}
 
 // What somebody with a text editor does: the file's own JSON, changed and saved.
 template <class Change> void edit(const files::path& file, const Change& change) {
@@ -56,6 +65,7 @@ struct Edited : Desk {
     }
 
     files::path sceneFile(Id in) const { return folder / "scenes" / in.text() / "scene.json"; }
+    files::path prefabFile(const std::string& id = crated) const { return folder / "prefabs" / (id + ".json"); }
 
     // Makes a second scene on disk, as a git pull would bring it.
     Id pulled() {
@@ -425,7 +435,7 @@ TEST_CASE_FIXTURE(Edited, "a settings file is listed while it's broken and not o
     CHECK(listed().empty());
 }
 
-TEST_CASE_FIXTURE(Edited, "a prefab's instance from outside is listed and stays out of the world") {
+TEST_CASE_FIXTURE(Edited, "an instance whose prefab is missing is listed and stays out of the world") {
     open();
     spill(file(first), object(first, "Crate", Json::Map{{"prefab", "p_222222222222"}}));
     take({file(first)});
@@ -462,6 +472,183 @@ TEST_CASE_FIXTURE(Edited, "an instance's file deleted outside takes its inner ob
     CHECK(log().back()["maker"] == Json("outside"));
     CHECK(listed().empty());
     CHECK(replayed() == hub->hash(scene));
+}
+
+TEST_CASE_FIXTURE(Edited, "a file named by the ID of an object inside an instance is refused as taken") {
+    const auto lid = crate();
+    const auto before = hub->seq();
+
+    auto lit300 = lit(300);
+    lit300["parent"] = "e_222222222222";
+    spill(file(lid), object(lid, "Lid", lit300));
+    take({file(lid)});
+
+    CHECK(hub->seq() == before);
+    CHECK(value(lid, "light", "lumens") == Json());
+    REQUIRE(listed() == std::vector<std::string>{spelled(file(lid))});
+    CHECK(hub->problems()[0].code == "taken");
+
+    files::remove(file(lid));
+    take({file(lid)});
+
+    CHECK(listed().empty());
+    CHECK(has(lid));
+}
+
+// Each order is tried on a fresh project, and last of all the four files at once.
+TEST_CASE("a new prefab and its instances are taken in whatever order their files come") {
+    std::vector<int> order = {0, 1, 2, 3};
+    bool more = true;
+    for (int tried = 0; tried <= 24; tried++) {
+        Edited desk;
+        desk.remember();
+        desk.open();
+        const std::vector<files::path> pulled = {desk.prefabFile(), desk.file(first), desk.file(second), desk.file(third)};
+        spill(pulled[0], cratePrefab());
+        spill(pulled[1], object(first, "One", instanced()));
+        spill(pulled[2], object(second, "Two", instanced(crated, 300)));
+        spill(pulled[3], object(third, "Three", instanced()));
+
+        CAPTURE(tried);
+        CAPTURE(order[0] * 1000 + order[1] * 100 + order[2] * 10 + order[3]);
+        if (more)
+            for (int each : order) desk.take({pulled[each]});
+        else
+            desk.take(pulled);
+
+        for (const auto& box : {first, second, third}) CHECK(desk.has(Desk::lid(box)));
+        CHECK(desk.value(Desk::lid(second), "light", "lumens") == Json(300.0));
+        CHECK(desk.listed().empty());
+        CHECK(desk.reloaded(desk.scene) == desk.hub->hash(desk.scene));
+        CHECK(desk.replayed() == desk.hub->hash(desk.scene));
+        more = std::next_permutation(order.begin(), order.end());
+    }
+}
+
+TEST_CASE_FIXTURE(Edited, "overrides changed, added and taken out by hand are taken in, and the loser is told") {
+    spill(prefabFile(), cratePrefab());
+    remember();
+    const auto lid = crate(first);
+    call("remy", "object.set", setting(lid, "light.lumens", "450"));
+
+    spill(file(first), object(first, "Crate", Json::Map{{"parent", room}, {"prefab", crated}, {"overrides", Json::Map{{top, lit(300)}}}}));
+    take({file(first)});
+    CHECK(value(lid, "light", "lumens") == Json(300.0));
+    const auto told = call("remy", "notices").value()["notices"].asList();
+    REQUIRE(told.size() == 1);
+    CHECK(told[0]["yours"] == Json(450.0));
+    CHECK(told[0]["theirs"] == Json(300.0));
+
+    edit(file(first), [](Json& held) {
+        held["name"] = "Chest";
+        held["overrides"][top]["light"]["kind"] = "spot";
+    });
+    take({file(first)});
+    CHECK(got(first)["name"] == Json("Chest"));
+    CHECK(value(lid, "light", "kind") == Json("spot"));
+
+    edit(file(first), [](Json& held) { held.erase("overrides"); });
+    take({file(first)});
+    CHECK(value(lid, "light", "lumens") == Json());
+    CHECK(value(lid, "light", "kind") == Json());
+    CHECK(listed().empty());
+    CHECK(reloaded(scene) == hub->hash(scene));
+    CHECK(replayed() == hub->hash(scene));
+}
+
+TEST_CASE_FIXTURE(Edited, "an override that says what the prefab says is taken in and listed as layout") {
+    spill(prefabFile(), R"({"id": "p_222222222222", "name": "Crate", "objects": {"e_444444444444": {"name": "Crate"},
+        "e_555555555555": {"light": {"lumens": 7}, "name": "Lid", "parent": "e_444444444444"}},
+        "root": "e_444444444444", "v": 1})");
+    open();
+    spill(file(first), object(first, "Crate", instanced(crated, 7)));
+    take({file(first)});
+    CHECK(has(Desk::lid(first)));
+    const auto problems = hub->problems();
+    CHECK(std::ranges::count_if(problems, [](const auto& each) { return each.path == "overrides.e_555555555555.light.lumens"; }) == 1);
+}
+
+TEST_CASE_FIXTURE(Edited, "a lamp that becomes an instance can't be half undone") {
+    spill(prefabFile(), cratePrefab());
+    remember();
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+
+    spill(file(lamp), object(lamp, "Lamp", Json::Map{{"parent", room}, {"prefab", crated}}));
+    take({file(lamp)});
+    const auto told = call("remy", "notices").value()["notices"].asList();
+    for (const auto& notice : told) MESSAGE(orrery::write(notice));
+
+    CHECK(call("remy", "undo").error().code == "conflict");
+    CHECK(got(lamp)["prefab"] == Json(crated));
+    CHECK(has(Desk::lid(lamp)));
+    CHECK(listed().empty());
+    CHECK(reloaded(scene) == hub->hash(scene));
+    CHECK(replayed() == hub->hash(scene));
+}
+
+TEST_CASE_FIXTURE(Edited, "objects under one that's made again come back under the new one") {
+    spill(prefabFile(), cratePrefab());
+    remember();
+    open();
+    spill(file(second), object(second, "Toy", Json::Map{{"parent", lamp}, {"light", Json::Map()}}));
+    take({file(second)});
+    call("remy", "object.set", setting(second, "light.lumens", "450"));
+    const auto plain = slurp(file(lamp));
+
+    spill(file(lamp), object(lamp, "Lamp", Json::Map{{"parent", room}, {"prefab", crated}}));
+    take({file(lamp)});
+    CHECK(got(second)["parent"] == Json(lamp));
+    CHECK(value(second, "light", "lumens") == Json(450.0));
+    const auto told = call("remy", "notices").value()["notices"].asList();
+    for (const auto& notice : told) MESSAGE(orrery::write(notice));
+    CHECK(listed().empty());
+    CHECK(reloaded(scene) == hub->hash(scene));
+
+    // And back to plain.
+    spill(file(lamp), plain);
+    take({file(lamp)});
+    CHECK_FALSE(got(lamp).has("prefab"));
+    CHECK_FALSE(has(Desk::lid(lamp)));
+    CHECK(got(second)["parent"] == Json(lamp));
+    CHECK(listed().empty());
+    CHECK(reloaded(scene) == hub->hash(scene));
+    CHECK(replayed() == hub->hash(scene));
+}
+
+TEST_CASE_FIXTURE(Edited, "an instance that changes prefab is made again from the other one") {
+    spill(prefabFile(), cratePrefab());
+    auto other = orrery::parse(cratePrefab()).value();
+    other["id"] = "p_333333333333";
+    other["objects"][top]["name"] = "Hatch";
+    spill(prefabFile("p_333333333333"), orrery::write(other));
+    remember();
+    const auto lid = crate(first);
+
+    spill(file(first), object(first, "Crate", Json::Map{{"parent", room}, {"prefab", "p_333333333333"}}));
+    take({file(first)});
+    CHECK(got(lid)["name"] == Json("Hatch"));
+    CHECK(listed().empty());
+    CHECK(reloaded(scene) == hub->hash(scene));
+    CHECK(replayed() == hub->hash(scene));
+}
+
+TEST_CASE_FIXTURE(Edited, "an instance that would give an object an ID a file has is listed and stays out") {
+    spill(prefabFile(), cratePrefab());
+    open();
+    spill(file(Desk::lid(first)), "{ not json");
+    take({file(Desk::lid(first))});
+    spill(file(first), object(first, "Crate", instanced()));
+    take({file(first)});
+
+    CHECK_FALSE(has(first));
+    const auto problems = hub->problems();
+    CHECK(std::ranges::count_if(problems, [](const auto& each) { return each.code == "taken"; }) == 1);
+
+    files::remove(file(Desk::lid(first)));
+    take({file(Desk::lid(first))});
+    CHECK(has(Desk::lid(first)));
+    CHECK(listed().empty());
 }
 
 TEST_CASE_FIXTURE(Edited, "temporary files and the hub's own folder are passed over") {
@@ -516,10 +703,11 @@ TEST_CASE_FIXTURE(Edited, "the hub's own writes made while it reads a file don't
 }
 
 TEST_CASE_FIXTURE(Edited, "makers, edits by hand and rescans at once leave the world as the files have it") {
+    spill(prefabFile(), cratePrefab());
     remember();
-    open();
+    const auto box = third, lid = crate(box);
     constexpr int makers = 4, edits = 60;
-    const std::vector<std::string> pool = {lamp, door, first, second};
+    const std::vector<std::string> pool = {lamp, door, first, second, box};
     std::atomic<bool> edited = false;
 
     std::vector<std::future<void>> running;
@@ -530,7 +718,7 @@ TEST_CASE_FIXTURE(Edited, "makers, edits by hand and rescans at once leave the w
             while (!edited) {
                 const auto id = pool[random() % pool.size()];
                 const auto light = "{\"id\": \"" + id + "\", \"component\": \"light\"}";
-                switch (random() % 5) {
+                switch (random() % 7) {
                 case 0:
                     call(name, "object.set", setting(id, "light.lumens", std::to_string(1 + random() % 700)));
                     break;
@@ -545,6 +733,13 @@ TEST_CASE_FIXTURE(Edited, "makers, edits by hand and rescans at once leave the w
                     break;
                 case 4:
                     call(name, "object.delete", idOnly(id));
+                    break;
+                case 5:
+                    call(name, "object.set", setting(lid, "light.lumens", std::to_string(1 + random() % 700)));
+                    break;
+                case 6:
+                    call(name, "object.create",
+                         "{\"name\": \"Box\", \"scene\": \"Room\", \"id\": \"" + box + "\", \"prefab\": \"p_222222222222\"}");
                     break;
                 }
             }
@@ -562,7 +757,9 @@ TEST_CASE_FIXTURE(Edited, "makers, edits by hand and rescans at once leave the w
         if (kind == 0) {
             files::remove(target, busy);
         } else {
-            auto extra = lit(static_cast<double>(1 + random() % 700));
+            const auto lumens = static_cast<double>(1 + random() % 700);
+            // The box is mostly an instance, with its lid overridden or not, and now and then a plain object.
+            auto extra = id == box && kind != 3 ? instanced(crated, kind == 4 ? 0 : lumens) : lit(lumens);
             if (kind == 1) extra["parent"] = lamp;
             // Beside the target and swapped in, as Git and most editors do.
             auto beside = target;

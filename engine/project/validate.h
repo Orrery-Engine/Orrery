@@ -44,9 +44,13 @@ struct Entry {
     Id parent() const { return reading ? reading->record.parent : Id{}; }
 };
 
-// The checks on one object's file, though not those that need its prefab, and on project.json, a scene.json or a settings file. path is
-// from the root.
+// The checks on one object's file, though not those that need its prefab, and on a prefab's file, project.json, a scene.json or a
+// settings file. path is from the root.
 Entry checkObject(const Project& project, const std::filesystem::path& path, const Schema& schema, const Migrations& migrations);
+// Holds an instance to its prefab, adding what's wrong to object and noting what its inner objects take.
+void fit(const Project& project, Entry& object, const Prefabs& prefabs, const Schema& schema);
+void checkPrefab(const Project& project, const std::filesystem::path& path, const Schema& schema, const Migrations& migrations,
+                 std::vector<Problem>& problems);
 void checkDocument(const Project& project, const Project::Document& document, const Migrations& migrations, std::vector<Problem>& problems);
 
 // None of these writes anything. Problems come by file, and the same project gives the same ones in the same order.

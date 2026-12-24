@@ -61,8 +61,8 @@ Entry checkObject(const Project& project, const std::filesystem::path& path, con
     return object;
 }
 
-// What an instance says, held against its prefab.
-static void fit(const Project& project, Entry& object, const Prefabs& prefabs, const Schema& schema) {
+// Holds an instance to its prefab, adding what's wrong to object and noting what its inner objects take.
+void fit(const Project& project, Entry& object, const Prefabs& prefabs, const Schema& schema) {
     if (!object.reading || !object.reading->record.prefab) return;
     const Record& record = object.reading->record;
     auto report = [&](const char* code, const std::string& path, std::string detail) {
@@ -218,8 +218,8 @@ static Scan scan(const Project& project, Id scene, const Schema& schema, const M
 }
 
 // What's wrong with a prefab's file.
-static void inspectPrefab(const Project& project, const std::filesystem::path& path, const Schema& schema, const Migrations& migrations,
-                          std::vector<Problem>& problems) {
+void checkPrefab(const Project& project, const std::filesystem::path& path, const Schema& schema, const Migrations& migrations,
+                 std::vector<Problem>& problems) {
     auto file = platform::spell(path.generic_wstring());
     auto text = project.text(path);
     if (!text.ok()) {
@@ -345,7 +345,7 @@ std::vector<Problem> validate(const Project& project, const Schema& schema, cons
     std::map<Id, std::vector<std::pair<Id, std::string>>> claimed;
     for (const auto& document : contents.documents) {
         if (document.kind == "prefab") {
-            inspectPrefab(project, document.file, schema, migrations, problems);
+            checkPrefab(project, document.file, schema, migrations, problems);
             continue;
         }
         checkDocument(project, document, migrations, problems);

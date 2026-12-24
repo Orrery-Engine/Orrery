@@ -9,6 +9,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -123,6 +124,15 @@ struct Desk {
         orrery::Commands commands(schema, migrations, known);
         orrery::Random ids(1);
         const auto log = call("kit", "changes", R"({"since": 0})").value();
+        // A prefab that came from outside is in no logged command, so it's read from its file. One the log makes is left to it.
+        auto project = orrery::Project::open(folder).value();
+        for (auto& [id, prefab] : orrery::readPrefabs(project, schema, migrations)) {
+            auto makes = [&](const Json& change) {
+                return change["method"] == Json("prefab.create") && change["params"]["id"] == Json(id.text());
+            };
+            if (std::ranges::none_of(log["changes"].asList(), makes)) known.emplace(id, std::move(prefab));
+        }
+
         for (const auto& change : log["changes"].asList()) {
             if (change["scene"] != Json(scene.text())) continue;
             auto done = commands.apply(replay, {change["method"].asText(), change["params"], change["maker"].asText()}, ids);

@@ -108,10 +108,12 @@ private:
     // Whether a file has the ID, or a world other than that of the scene besides.
     bool taken(Id object, Id besides = {}) const;
     std::string place(Id scene, Id object) const; // an object's file as a Problem names it
+    std::string owner(Id object) const;           // the file of whatever has an ID
 
     // These are in outside.cpp. reconcile takes the lock itself, and the rest are called with it held.
     void reconcile(const std::vector<Project::Document>& documents, std::set<std::filesystem::path> pending, const Hashes* first);
     void review(const Project::Document& document);
+    void reviewPrefab(const std::filesystem::path& path); // from the root
     // Each takes in what one object file now says, and says whether that changed anything. again gets the files to look at.
     bool accept(const std::filesystem::path& path, const Entry& entry, std::set<std::filesystem::path>& again);
     bool drop(const std::filesystem::path& path, const Entry& entry, std::set<std::filesystem::path>& again);
@@ -124,7 +126,7 @@ private:
     Project project;
     const Schema& schema;
     const Migrations& migrations;
-    Prefabs prefabs; // read once, at open, and each that's made since
+    Prefabs prefabs; // each as it was first read or made, and none changes until the hub is started again
     Commands commands;
 
     std::mutex reconciling;   // one outside or rescan at a time, so that an older read never lands on a newer one

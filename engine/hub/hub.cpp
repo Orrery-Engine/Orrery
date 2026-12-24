@@ -610,6 +610,14 @@ bool Hub::taken(Id object, Id besides) const {
     return std::ranges::any_of(folders, [&](Id scene) { return occupied(project.file(scene, object)); });
 }
 
+// The file of whatever has an ID, for a refusal to name.
+std::string Hub::owner(Id object) const {
+    for (auto scene : folders)
+        if (occupied(project.file(scene, object))) return place(scene, object);
+
+    return place(holding(object), object);
+}
+
 Json listed(const std::vector<Problem>& problems) {
     Json::List found;
     for (const auto& problem : problems)

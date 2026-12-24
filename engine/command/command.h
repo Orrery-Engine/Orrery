@@ -45,6 +45,9 @@ struct Applied {
 
 // The object.create that would make this object. It has no maker yet, and an instance's overrides aren't in it.
 Command recreate(const Record& record);
+// The object.set commands that put an instance's overrides in, after its create. root is the ID its own object has in the
+// prefab. They have no maker yet.
+std::vector<Command> restoring(const Record& instance, Id root);
 
 // The one way a world is changed. The schema, the migrations and the prefabs have to outlive this, and a world given to
 // apply has to be made from the same schema.

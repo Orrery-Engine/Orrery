@@ -144,6 +144,20 @@ TEST_CASE_FIXTURE(Watched, "five hundred files changed at once all arrive and th
     CHECK(hub->problems().size() == 1);
 }
 
+TEST_CASE_FIXTURE(Watched, "a pull's instances written ahead of their new prefab are all taken in") {
+    start();
+    const std::vector<std::string> boxes = {"e_222222222222", "e_333333333333", "e_666666666666"};
+    for (const auto& box : boxes) {
+        const Json held = Json::Map{{"id", box}, {"name", "Box"}, {"prefab", "p_222222222222"}, {"v", 1}};
+        spill(file(box), orrery::write(held));
+    }
+    CHECK(until([&] { return hub->problems().size() == boxes.size(); }));
+
+    spill(folder / "prefabs" / "p_222222222222.json", cratePrefab());
+    auto in = [&](const std::string& box) { return call("kit", "object.get", idOnly(lid(box))).ok(); };
+    CHECK(until([&] { return std::ranges::all_of(boxes, in) && hub->problems().empty(); }));
+}
+
 TEST_CASE_FIXTURE(Watched, "a rescan finds a change the watcher never reported") {
     open();
     spill(file(lamp), withLumens(450));

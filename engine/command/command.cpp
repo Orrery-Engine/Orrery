@@ -111,8 +111,8 @@ static Result<Applied> create(World& world, const Json& params, Random& ids, con
     return applied;
 }
 
-// The object.set commands that put an instance's overrides back. root is the ID its own object has in the prefab.
-static std::vector<Command> restoring(const Record& instance, Id root) {
+// The object.set commands that put an instance's overrides in. root is the ID its own object has in the prefab.
+std::vector<Command> restoring(const Record& instance, Id root) {
     std::vector<Command> sets;
 
     for (const auto& [key, components] : instance.overrides.asMap()) {

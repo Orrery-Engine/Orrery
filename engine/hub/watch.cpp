@@ -24,7 +24,9 @@ constexpr std::chrono::milliseconds glance{10};
 static bool ignored(const disk::path& path) { return path.extension() == ".tmp" || *path.begin() == ".orrery"; }
 
 // Whether a folder at this path from the root can have the hub's files in it. Git makes and removes many elsewhere.
-static bool holdsFiles(const disk::path& folder) { return *folder.begin() == "scenes" || *folder.begin() == "settings"; }
+static bool holdsFiles(const disk::path& folder) {
+    return *folder.begin() == "scenes" || *folder.begin() == "settings" || *folder.begin() == "prefabs";
+}
 
 Result<std::unique_ptr<Watch>> Watch::open(Hub& hub, const disk::path& root) {
     std::unique_ptr<Watch> watch(new Watch(hub, root));

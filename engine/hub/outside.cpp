@@ -26,6 +26,7 @@ static std::optional<Project::Document> classify(const disk::path& path) {
 
     if (parts.size() == 1 && parts[0] == "project.json") return Project::Document{path, "project", {}};
     if (parts.size() == 2 && parts[0] == "settings") return Project::Document{path, "settings", {}};
+    if (parts.size() == 2 && parts[0] == "prefabs") return Project::Document{path, "prefab", {}};
     if (parts.size() < 3 || parts[0] != "scenes") return {};
     const auto scene = Id::parse(parts[1]);
     if (!scene.ok() || scene.value().kind() != Id::Kind::scene) return {};
@@ -65,6 +66,36 @@ static std::vector<Command> difference(const Record& was, const Record& now, con
     return commands;
 }
 
+
+// The commands that turn an instance the world has into what its file says, when it's still from the same prefab. An override
+// that has gone from the file goes back to what the prefab gives.
+static Result<std::vector<Command>> retuned(const World& world, const Record& instance, const Prefab& prefab,
+                                            const Migrations& migrations) {
+    std::vector<Command> commands;
+
+    for (const auto& [inner, object] : prefab.objects) {
+        const bool root = inner == prefab.root;
+        auto was = plain(world, root ? instance.id : derive(instance.id, inner), migrations);
+        if (!was.ok()) return was.error();
+
+        Record now = was.value();
+        if (root) {
+            now.name = instance.name;
+            now.parent = instance.parent;
+        }
+
+        now.components = world.origin(now.id)->components;
+        for (const auto& [name, values] : instance.overrides[inner.text()].asMap())
+            for (const auto& [field, value] : values.asMap()) now.components[name][field] = value;
+
+        const auto found = difference(was.value(), now, world.schema);
+        commands.insert(commands.end(), found.begin(), found.end());
+    }
+
+    return commands;
+}
+
+
 void Hub::outside(const std::vector<disk::path>& changed) {
     std::lock_guard one(reconciling);
     std::vector<Project::Document> documents;
@@ -94,6 +125,8 @@ void Hub::rescan() {
             if (auto found = classify(unspell(name)); found && found->kind == "object") objects.insert(found->file);
         // contents names only the folders that are there, and a scene's can have been moved away.
         for (const auto& [id, scene] : scenes) documents.push_back({Project::sceneFile(id), "scene", id});
+        // Nor does it name a prefab's file that has gone.
+        for (const auto& [id, prefab] : prefabs) documents.push_back({Project::prefabFile(id), "prefab", {}});
     }
 
     Hashes first;
@@ -149,7 +182,9 @@ void Hub::reconcile(const std::vector<Project::Document>& documents, std::set<di
         std::multimap<Id, size_t> sources; // places in entries, by the ID of the record that came from each
         std::vector<size_t> gone;
         for (size_t index = 0; index < entries.size(); index++) {
-            const auto& entry = entries[index];
+            auto& entry = entries[index];
+            // Under the lock, as a prefab can have been added since the file was read.
+            fit(project, entry, prefabs, schema);
             const File& file = known[entry.file];
             // The hub has written it since the stamps were taken, so what was read may be older than the world.
             if (file.stamp != stamps[index]) {
@@ -170,7 +205,7 @@ void Hub::reconcile(const std::vector<Project::Document>& documents, std::set<di
 
             if (entry.gone) {
                 gone.push_back(index);
-            } else if (!entry.reading->faults.empty()) {
+            } else if (!entry.reading->faults.empty() || !entry.placeable) {
                 auto found = entry.problems;
                 if (!entry.canonical) found.push_back({entry.file, 0, "invalid", "", "not canonical"});
                 refuse(entry.file, std::move(found));
@@ -196,10 +231,28 @@ void Hub::reconcile(const std::vector<Project::Document>& documents, std::set<di
     }
 }
 
+// Adds a prefab the hub hasn't got. One it has stays as it was loaded, and its file is listed while it says something else.
+void Hub::reviewPrefab(const disk::path& path) {
+    const auto file = platform::spell(path.generic_wstring());
+    const auto id = Id::parse(platform::spell(path.stem()));
+    const auto held = id.ok() ? prefabs.find(id.value()) : prefabs.end();
+
+    std::error_code failed;
+    const bool present = disk::status(project.root() / path, failed).type() != disk::file_type::not_found;
+    std::vector<Problem> found;
+    if (present) checkPrefab(project, path, schema, migrations, found);
+
+    if (held == prefabs.end()) {
+        if (present && id.ok())
+            if (auto read = project.prefab(id.value(), schema, migrations); read.ok()) prefabs.emplace(id.value(), std::move(read.value()));
+    }
+
+    list(file, std::move(found));
+}
+
 void Hub::review(const Project::Document& document) {
     std::error_code failed;
-    // validate has its own checks for a prefab's file, and what it listed when the hub opened stays listed.
-    if (document.kind == "prefab") return;
+    if (document.kind == "prefab") return reviewPrefab(document.file);
 
     const auto full = project.root() / document.file;
     const bool present = disk::is_regular_file(full, failed), scened = document.kind == "scene";
@@ -235,10 +288,19 @@ bool Hub::accept(const disk::path& path, const Entry& entry, std::set<disk::path
     };
 
     if (!scenes.contains(scene)) return refused({"notFound", "", "There's no scene.json for this scene, so it isn't listed.", "", ""});
-    // put has the words for why. Commands would drop the prefab without saying anything.
-    if (record.prefab) return refused(put(nowhere, record).error());
 
-    if (const Id holder = holding(record.id); holder && holder != scene) {
+    const Id holder = holding(record.id);
+    const Origin* origin = holder ? scenes.at(holder).world->origin(record.id) : nullptr;
+    // An instance's inner object has no file of its own, so no file can say what it is.
+    if (origin && origin->instance != record.id)
+        return refused(
+            {"taken", "id",
+             "The instance in " + place(holder, origin->instance) + " gives one of its objects this ID. Give one of them a new ID.", "",
+             ""});
+
+    // Empty for an object that isn't an instance, or that the hub hasn't got.
+    const Id was = origin ? origin->prefab : Id{};
+    if (holder && holder != scene) {
         std::error_code failed;
         if (disk::status(project.file(holder, record.id), failed).type() != disk::file_type::not_found)
             return refused(
@@ -249,22 +311,47 @@ bool Hub::accept(const disk::path& path, const Entry& entry, std::set<disk::path
         moved = true;
     }
 
+    const bool held = holding(record.id) == scene;
+    // Whether the object stays what it is, plain or from one prefab. Otherwise it's deleted and made again.
+    const bool same = held && was == record.prefab;
+
+    // The inner objects of a new instance take IDs, which no file or other scene may have.
+    if (!same)
+        for (auto each : entry.derived)
+            if (taken(each, scene))
+                return refused({"taken", "id",
+                                "Its prefab gives it an object with the ID " + each.text() + ", which " + owner(each) +
+                                    " has. Give one of them a new ID.",
+                                "", ""});
+
     std::vector<Command> wanted;
-    if (holding(record.id)) {
-        auto was = take(*scenes.at(scene).world, record.id, migrations);
-        if (!was.ok()) return refused(was.error());
-        wanted = difference(was.value(), record, schema);
+    if (same && record.prefab) {
+        auto found = retuned(*scenes.at(scene).world, record, prefabs.at(record.prefab), migrations);
+        if (!found.ok()) return refused(found.error());
+        wanted = std::move(found.value());
+    } else if (same) {
+        auto before = take(*scenes.at(scene).world, record.id, migrations);
+        if (!before.ok()) return refused(before.error());
+        wanted = difference(before.value(), record, schema);
     } else {
-        wanted = {recreate(record)};
-        wanted.front().maker = outsideMaker;
+        if (held) wanted.push_back({"object.delete", Json::Map{{"id", record.id.text()}}, outsideMaker});
+
+        wanted.push_back(recreate(record));
+        if (record.prefab) {
+            const auto sets = restoring(record, prefabs.at(record.prefab).root);
+            wanted.insert(wanted.end(), sets.begin(), sets.end());
+        }
+        for (auto& command : wanted) command.maker = outsideMaker;
     }
-    auto taken = adopt(scene, wanted, again);
-    if (!taken.ok()) return refused(taken.error());
+
+    // All in one, so that an object which is made again is never left deleted.
+    auto done = adopt(scene, wanted, again);
+    if (!done.ok()) return refused(done.error());
 
     File& file = known[entry.file];
     file.hash = entry.hash;
     file.broken = false;
-    std::vector<Problem> found;
+    auto found = entry.problems; // an override that repeats the prefab, which is layout
     if (!entry.canonical) found.push_back({entry.file, 0, "invalid", "", "not canonical"});
     list(entry.file, std::move(found));
     return true;
@@ -272,7 +359,8 @@ bool Hub::accept(const disk::path& path, const Entry& entry, std::set<disk::path
 
 bool Hub::drop(const disk::path& path, const Entry& entry, std::set<disk::path>& again) {
     const Id scene = classify(path)->scene;
-    const bool here = entry.name && holding(entry.name) == scene;
+    // A file named by an inner object's ID was never that object's, so there's nothing to delete with it.
+    const bool here = entry.name && holding(entry.name) == scene && !scenes.at(scene).world->inner(entry.name);
     if (here) {
         std::error_code failed;
         // A whole folder out of reach looks the same as every file in it deleted, so nothing goes without its scene.json.
