@@ -33,6 +33,10 @@ const std::string listing = R"({"jsonrpc":"2.0","id":1,"method":"scene.list","pa
 // The server's own waiterLimit, private to hub/server.cpp: how many calls to changes may wait at once.
 constexpr int waiterLimit = 16;
 
+// Seconds for stopping to answer everyone. A call left behind sits out its 30, and a laptop with
+// every core busy has taken 1.5.
+constexpr double stopLimit = 10;
+
 struct Trap {
     int value = 0;
 };
@@ -366,7 +370,7 @@ TEST_CASE_FIXTURE(Served, "a seventeenth waiting call is busy while a write goes
     CHECK(send("otis", "changes", R"({"since": 1, "wait": 10})").ok());
 }
 
-TEST_CASE_FIXTURE(Served, "stopping answers every waiting call in well under a second") {
+TEST_CASE_FIXTURE(Served, "stopping answers every waiting call long before its wait is up") {
     serve();
     auto [refused, waiting] = waiters(*this);
     REQUIRE_FALSE(refused.ok());
@@ -378,11 +382,11 @@ TEST_CASE_FIXTURE(Served, "stopping answers every waiting call in well under a s
         REQUIRE(got.ok());
         CHECK(got.value()["changes"].asList().empty());
     }
-    CHECK(since(start) < 0.5);
+    CHECK(since(start) < stopLimit);
 
     start = orrery::platform::now();
     CHECK(hub->run({"changes", orrery::parse(R"({"since": 0, "wait": 30000})").value(), "otis"}).ok());
-    CHECK(since(start) < 0.5);
+    CHECK(since(start) < stopLimit);
 }
 
 TEST_CASE_FIXTURE(Served, "a server can be stopped twice and right after listening") {
