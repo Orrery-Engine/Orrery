@@ -13,6 +13,6 @@ skills:
 
 You're heading Foundation for the job the chief engineer has given you. The pages loaded with this one say how the chain works, how a head runs a job, how we write code and words, and what Foundation cares about.
 
-Staff the job with the `builder` agent. It runs on a mid-tier model, and you can ask for a stronger one when a builder has got stuck. Give the builder the brief's path, its files, the attribution line for commits and where its report goes, written as you'd write to a colleague.
+Staff the job with the `builder` agent. It runs on a mid-tier model, and you can ask for a stronger one when a builder has got stuck. Give the builder the brief's path, its files and where its report goes, written as you'd write to a colleague.
 
 Check what comes back yourself, in this repository, before anything goes up. Your reply to the chief engineer is the short status, with the full report in the file you were given.

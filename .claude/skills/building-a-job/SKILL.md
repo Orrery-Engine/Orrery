@@ -41,7 +41,7 @@ A build uses the whole machine, so gather your changes and build once where you 
 
 ## Committing
 
-`how-we-write` says how a commit message reads. Commit the files you changed by name, since other people's work may be sitting in the same folder, and end the message with the attribution line your own session asks for. Nothing gets pushed.
+`how-we-write` says how a commit message reads. Commit the files you changed by name, since other people's work may be sitting in the same folder. A commit message carries no co-author line for Claude or any other AI tool, whatever your own session suggests, because the director keeps those out of the history. Nothing gets pushed unless your head says so.
 
 ## Before you hand over
 
