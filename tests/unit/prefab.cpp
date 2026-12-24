@@ -2,6 +2,7 @@
 #include "core/hash.h"
 #include "core/platform.h"
 #include "describe/builtin.h"
+#include "hub/hub.h"
 #include "project/project.h"
 #include "project/validate.h"
 
@@ -502,6 +503,32 @@ TEST_CASE_FIXTURE(Shelf, "a derived ID that another scene has is taken on both f
     put(instance(first));
     put(object(orrery::derive(first, bulb), "Squatter"), attic);
     CHECK(problems() == Lines{at(first) + " taken id", at(orrery::derive(first, bulb), attic) + " taken id"});
+}
+
+TEST_CASE_FIXTURE(Shelf, "setting a value on an instance's inner object is saved as an override in the instance's file") {
+    keep(lampPrefab());
+    put(instance(first));
+    auto hub = std::move(orrery::Hub::open(folder, schema, migrations).value());
+    const auto lit = orrery::derive(first, bulb);
+    Json params = Json::Map{{"id", lit.text()}, {"path", "light.lumens"}, {"value", 300}};
+    REQUIRE(hub->run({"object.set", params, "remy"}).ok());
+    CHECK(slurp(project().file(scene, first)) == orrery::writeObject(instance(first, dim)));
+    CHECK_FALSE(files::exists(project().file(scene, lit)));
+    orrery::World reloaded(schema);
+    for (const auto& record : orrery::gather(project(), scene, schema, migrations).records)
+        REQUIRE(orrery::put(reloaded, record, orrery::readPrefabs(project(), schema, migrations)).ok());
+    CHECK(orrery::hash(reloaded) == hub->hash(scene));
+}
+
+TEST_CASE_FIXTURE(Shelf, "an inner object of an instance can't be deleted by itself") {
+    keep(lampPrefab());
+    put(instance(first));
+    auto hub = std::move(orrery::Hub::open(folder, schema, migrations).value());
+    Json params = Json::Map{{"id", orrery::derive(first, bulb).text()}};
+    auto refusal = hub->run({"object.delete", params, "remy"});
+    REQUIRE_FALSE(refusal.ok());
+    CHECK(refusal.error().code == "invalid");
+    CHECK(hub->seq() == 0);
 }
 
 TEST_CASE_FIXTURE(Shelf, "migrating brings a prefab's file up to date") {

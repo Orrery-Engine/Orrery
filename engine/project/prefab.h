@@ -39,6 +39,8 @@ std::string writePrefab(const Prefab& prefab);
 
 // The ID of a prefab's object inside one instance, always the same. The root takes the instance's own ID instead.
 Id derive(Id instance, Id inner);
+// The IDs that the inner objects of an instance take.
+std::vector<Id> derived(const Prefab& prefab, Id instance);
 
 // Why this instance can't be placed from this prefab. It has no components of its own, and its overrides name only what the
 // prefab has.

@@ -97,10 +97,8 @@ static void fit(const Project& project, Entry& object, const Prefabs& prefabs, c
     }
     const Prefab& prefab = found->second;
     std::map<Id, Id> parents;
-    for (const auto& [inner, each] : prefab.objects) {
-        parents.emplace(inner, each.parent);
-        if (inner != prefab.root && record.id) object.derived.push_back(derive(record.id, inner));
-    }
+    for (const auto& [inner, each] : prefab.objects) parents.emplace(inner, each.parent);
+    if (record.id) object.derived = derived(prefab, record.id);
     for (const auto& [inner, level] : levels(parents).level) object.height = std::max(object.height, level);
 
     // A file with faults of its own isn't held to more.

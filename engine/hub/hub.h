@@ -73,14 +73,15 @@ private:
     void append(const Command& command, Id scene);
     Result<Id> named(const Json& scene) const;
     Id holding(Id object) const; // the scene whose world has it, or empty
-    bool taken(Id object) const;
+    // Whether a file has the ID, or a world other than that of the scene besides.
+    bool taken(Id object, Id besides = {}) const;
     std::string place(Id scene, Id object) const; // an object's file as a Problem names it
 
     Project project;
     const Schema& schema;
     const Migrations& migrations;
+    Prefabs prefabs; // read once, at open, and each that's made since
     Commands commands;
-    Prefabs prefabs; // read once, at open
 
     mutable std::mutex guard; // over everything below
     std::condition_variable arrived;

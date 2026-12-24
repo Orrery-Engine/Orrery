@@ -47,12 +47,42 @@ struct Desk {
     orrery::Random ids{3};
     orrery::World world;
     orrery::Migrations migrations;
+    orrery::Prefabs prefabs;
     orrery::Commands commands;
 
-    Desk() : schema(withBuiltin()), world(schema), commands(schema, migrations) {}
+    Desk() : schema(withBuiltin()), world(schema), commands(schema, migrations, prefabs) {}
 
     orrery::Result<orrery::Applied> run(const char* method, const std::string& text, const char* maker = "remy") {
-        return commands.apply(world, {method, orrery::parse(text).value(), maker}, ids);
+        auto done = commands.apply(world, {method, orrery::parse(text).value(), maker}, ids);
+        // As the hub does with one it has saved.
+        if (done.ok() && done.value().prefab) prefabs.emplace(done.value().prefab->id, *done.value().prefab);
+        return done;
+    }
+
+    // A lamp with a bulb in it, made into a prefab. The lamp is then an instance and the bulb its inner object.
+    struct Lantern {
+        Id lamp, bulb, inner;
+        std::string prefab;
+    };
+    Lantern lantern(Id parent = {}) {
+        auto top = lamp(parent);
+        auto bulb = create("{\"name\": \"Bulb\", \"parent\": " + quoted(top) + ", \"components\": {\"light\": {\"lumens\": 40}}}");
+        auto made = run("prefab.create", "{\"from\": " + quoted(top) + "}").value();
+        return {top, orrery::derive(top, bulb), bulb, made.result["prefab"].asText()};
+    }
+
+    // Applies a command and then its inverse, which has to put the world back.
+    void undone(const char* method, const std::string& text) {
+        CAPTURE(method);
+        CAPTURE(text);
+        auto before = orrery::hash(world);
+        auto done = run(method, text).value();
+        CHECK(orrery::hash(world) != before);
+        for (auto& undo : done.inverse) {
+            auto back = commands.apply(world, undo, ids);
+            CHECK_MESSAGE(back.ok(), undo.method, " ", orrery::write(undo.params));
+        }
+        CHECK(orrery::hash(world) == before);
     }
 
     Id create(const std::string& text) { return Id::parse(run("object.create", text).value().result["id"].asText()).value(); }
@@ -148,6 +178,141 @@ TEST_CASE_FIXTURE(Desk, "applying a command's inverse puts the world back") {
     }
 }
 
+TEST_CASE_FIXTURE(Desk, "making a prefab leaves an instance in the original's place") {
+    auto room = make("Room"), top = lamp(room), bulb = make("Bulb", top);
+    auto done = run("prefab.create", "{\"from\": " + quoted(top) + "}").value();
+    auto copy = orrery::derive(top, bulb);
+
+    CHECK_FALSE(world.has(bulb));
+    CHECK(world.name(copy) == "Bulb");
+    CHECK(world.parent(copy) == top);
+    CHECK(world.parent(top) == room);
+    CHECK(world.inner(copy));
+    REQUIRE(done.prefab);
+    CHECK(done.result["prefab"] == Json(done.prefab->id.text()));
+    CHECK(done.prefab->name == "Lamp");
+    CHECK(done.prefab->root == top);
+    CHECK_FALSE(done.prefab->objects.at(top).parent);
+    CHECK(done.prefab->objects.at(bulb).parent == top);
+    CHECK(done.saved == std::vector<Id>{top});
+    CHECK(done.erased == std::vector<Id>{bulb});
+    std::vector<Id> touched;
+    for (const auto& touch : done.touched) touched.push_back(touch.object);
+    std::ranges::sort(touched);
+    std::vector<Id> every{top, bulb, copy};
+    std::ranges::sort(every);
+    CHECK(touched == every);
+}
+
+TEST_CASE_FIXTURE(Desk, "creating from a prefab places every object and saves only the instance") {
+    auto first = lantern();
+    auto done = run("object.create", "{\"name\": \"Second\", \"prefab\": \"" + first.prefab + "\"}").value();
+    auto second = Id::parse(done.result["id"].asText()).value();
+    auto bulb = orrery::derive(second, first.inner);
+    CHECK(world.get(bulb, "light", "lumens").value() == Json(40.0));
+    CHECK(done.saved == std::vector<Id>{second});
+    REQUIRE(done.touched.size() == 2);
+    CHECK(done.touched[0].object == second);
+    CHECK(done.touched[1].object == bulb);
+}
+
+TEST_CASE_FIXTURE(Desk, "a set on an inner object saves the instance and touches the object") {
+    auto made = lantern();
+    auto done = run("object.set", params(made.bulb, "light.lumens", "300")).value();
+    CHECK(done.saved == std::vector<Id>{made.lamp});
+    REQUIRE(done.touched.size() == 1);
+    CHECK(done.touched[0].object == made.bulb);
+}
+
+TEST_CASE_FIXTURE(Desk, "deleting an instance lists its inner objects and erases only its file") {
+    auto made = lantern();
+    auto done = run("object.delete", idOnly(made.lamp)).value();
+    CHECK(done.result["deleted"].asList().size() == 2);
+    CHECK(done.erased == std::vector<Id>{made.lamp});
+    CHECK(done.unfiled == std::vector<Id>{made.bulb});
+    CHECK(done.touched.size() == 2);
+}
+
+TEST_CASE_FIXTURE(Desk, "what an instance's file can't say is refused and the world is left alone") {
+    auto made = lantern();
+    auto loose = make("Loose"), plain = make("Plain");
+    auto taken = lamp(), child = make("Child", taken);
+    make("Squatter");
+    create("{\"name\": \"Squatter\", \"id\": " + quoted(orrery::derive(taken, child)) + "}");
+    auto holding = make("Shelf");
+    create("{\"name\": \"Third\", \"parent\": " + quoted(holding) + ", \"prefab\": \"" + made.prefab + "\"}");
+
+    auto from = [](Id id) { return "{\"from\": " + quoted(id) + "}"; };
+    auto with = [](const std::string& more) { return "{\"name\": \"X\", " + more + "}"; };
+    struct Refusal {
+        const char* method;
+        std::string text;
+        const char* code;
+        std::string path;
+    };
+    std::vector<Refusal> refusals{
+        {"object.create", with(R"("prefab": "p_222222222222")"), "notFound", "prefab"},
+        {"object.create", with("\"prefab\": \"" + made.prefab + "\", \"components\": {\"light\": {}}"), "invalid", "light"},
+        {"object.create", with("\"parent\": " + quoted(made.bulb)), "invalid", "parent"},
+        {"object.set", params(made.bulb, "name", "\"X\""), "invalid", "name"},
+        {"object.set", params(made.bulb, "parent", "null"), "invalid", "parent"},
+        {"object.set", params(loose, "parent", quoted(made.bulb)), "invalid", "parent"},
+        {"object.delete", idOnly(made.bulb), "invalid", "id"},
+        {"object.add", component(made.bulb, "transform"), "invalid", "component"},
+        {"object.add", component(made.lamp, "transform"), "invalid", "component"},
+        {"object.remove", component(made.bulb, "light"), "invalid", "component"},
+        {"object.remove", component(made.lamp, "light"), "invalid", "component"},
+        {"prefab.create", "{}", "invalid", "from"},
+        {"prefab.create", from(Id::parse("e_222222222222").value()), "notFound", "from"},
+        {"prefab.create", from(made.bulb), "invalid", "from"},
+        {"prefab.create", from(made.lamp), "invalid", "from"},
+        {"prefab.create", from(holding), "invalid", "from"},
+        {"prefab.create", from(taken), "taken", "from"},
+        {"prefab.create", "{\"from\": " + quoted(plain) + ", \"id\": \"" + made.prefab + "\"}", "taken", "id"},
+        {"prefab.create", "{\"from\": " + quoted(plain) + ", \"id\": " + quoted(plain) + "}", "invalid", "id"},
+    };
+
+    auto before = orrery::hash(world);
+    for (const auto& [method, text, code, path] : refusals) {
+        CAPTURE(method);
+        CAPTURE(text);
+        auto done = run(method, text);
+        REQUIRE_FALSE(done.ok());
+        CHECK(done.error().code == code);
+        CHECK(done.error().path == path);
+        CHECK_FALSE(done.error().detail.empty());
+        CHECK(orrery::hash(world) == before);
+    }
+    // The instance's own object is renamed and moved like any other.
+    CHECK(run("object.set", params(made.lamp, "name", "\"Torch\"")).ok());
+    CHECK(run("object.set", params(made.lamp, "parent", quoted(loose))).ok());
+}
+
+TEST_CASE_FIXTURE(Desk, "getting an instance gives its values as well as its overrides") {
+    auto made = lantern();
+    REQUIRE(run("object.set", params(made.bulb, "light.lumens", "300")).ok());
+    auto got = run("object.get", idOnly(made.lamp)).value().result;
+    CHECK(got["prefab"] == Json(made.prefab));
+    CHECK(got["overrides"][made.inner.text()]["light"]["lumens"] == Json(300.0));
+    CHECK(got.has("light"));
+}
+
+TEST_CASE_FIXTURE(Desk, "applying the inverse of a command on an instance puts the world back") {
+    auto room = make("Room");
+    auto made = lantern(room);
+    REQUIRE(run("object.set", params(made.bulb, "light.lumens", "300")).ok());
+    REQUIRE(run("object.set", params(made.lamp, "light.lumens", "7")).ok());
+    create("{\"name\": \"Moth\", \"parent\": " + quoted(made.lamp) + "}");
+    auto plain = lamp(room);
+    make("Shade", make("Frame", plain));
+
+    undone("object.set", params(made.bulb, "light.lumens", "1"));
+    undone("object.create", "{\"name\": \"Second\", \"prefab\": \"" + made.prefab + "\", \"parent\": " + quoted(room) + "}");
+    undone("object.delete", idOnly(made.lamp));
+    undone("object.delete", idOnly(room));
+    undone("prefab.create", "{\"from\": " + quoted(plain) + "}");
+}
+
 TEST_CASE_FIXTURE(Desk, "a command without a maker is refused") {
     CHECK(run("object.create", R"({"name": "Lamp"})", "").error().path == "maker");
     CHECK(world.count() == 0);
@@ -155,7 +320,7 @@ TEST_CASE_FIXTURE(Desk, "a command without a maker is refused") {
 
 TEST_CASE_FIXTURE(Desk, "describing with no params lists every method and component") {
     auto all = commands.describe(orrery::parse("{}").value());
-    CHECK(all["methods"].asMap().size() == 7);
+    CHECK(all["methods"].asMap().size() == 8);
     CHECK(all["components"].asList().size() == 2);
     CHECK(commands.describe(orrery::parse(R"({"component": "light"})").value()) == orrery::describe(*schema.find("light")));
 }

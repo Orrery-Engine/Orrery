@@ -3,6 +3,8 @@
 #include "project/files.h"
 
 #include <algorithm>
+#include <iterator>
+#include <map>
 
 namespace orrery {
 
@@ -40,13 +42,16 @@ static std::vector<Id> below(const World& world, Id id) {
     return found;
 }
 
-// The object.create that would make this object.
+// The object.create that would make this object. An instance's overrides aren't in it.
 static Command recreate(const Record& record) {
     Json params;
     params["id"] = record.id.text();
     params["name"] = record.name;
     if (record.parent) params["parent"] = record.parent.text();
-    params["components"] = Json::Map(record.components);
+    if (record.prefab)
+        params["prefab"] = record.prefab.text();
+    else
+        params["components"] = Json::Map(record.components);
     return {"object.create", std::move(params), ""};
 }
 
@@ -57,7 +62,7 @@ static std::string quoted(const Json& value) {
     return text;
 }
 
-static Result<Applied> create(World& world, const Json& params, Random& ids, const Migrations& migrations) {
+static Result<Applied> create(World& world, const Json& params, Random& ids, const Migrations& migrations, const Prefabs& prefabs) {
     if (!params.has("name")) return invalid("name", "text");
     if (params.has("components") && !params["components"].isMap()) return mismatch("components", "a map from components to fields");
 
@@ -86,46 +91,76 @@ static Result<Applied> create(World& world, const Json& params, Random& ids, con
         if (!parent.ok()) return parent.error();
         file["parent"] = parent.value().text();
     }
+    if (params.has("prefab")) file["prefab"] = params["prefab"];
     // Without this a file with no v counts as version 1, and would be migrated.
     file["v"] = migrations.latest("object");
 
     auto record = readObject(write(file), world.schema, migrations);
     if (!record.ok()) return record.error();
-    // Refuses a taken ID, a missing parent and too deep a chain before it changes anything.
-    auto added = put(world, record.value());
+    // Refuses a taken ID, a missing parent, too deep a chain and an unknown prefab before it changes anything.
+    auto added = put(world, record.value(), prefabs);
     if (!added.ok()) return added.error();
 
     Applied applied;
     applied.result["id"] = id.text();
     applied.inverse = {{"object.delete", Json::Map{{"id", id.text()}}, ""}};
     applied.touched = {{id, ""}};
+    // What a prefab put under it. A new object has nothing else there.
+    for (auto each : below(world, id)) applied.touched.push_back({each, ""});
     applied.saved = {id};
     return applied;
 }
 
-static Result<Applied> destroy(World& world, const Json& params, Random&, const Migrations& migrations) {
+static Result<Applied> destroy(World& world, const Json& params, Random&, const Migrations& migrations, const Prefabs&) {
     auto id = existing(world, params, "id");
     if (!id.ok()) return id.error();
+    if (world.inner(id.value()))
+        return Error{"invalid", "id",
+                     "That object is part of a prefab's instance and can't be deleted by itself. Delete the instance, got, instead.", "",
+                     world.origin(id.value())->instance.text()};
 
-    // Every object is taken before any is destroyed, as take can refuse.
+    // Every object is taken before any is destroyed, as take can refuse. An inner object is in its instance's record.
+    Applied applied;
     auto going = below(world, id.value());
     going.push_back(id.value());
     std::vector<Record> records;
+    std::map<Id, Id> roots; // by instance, the ID its own object has in the prefab
     for (auto each : going) {
+        if (world.inner(each)) {
+            applied.unfiled.push_back(each);
+            continue;
+        }
         auto record = take(world, each, migrations);
         if (!record.ok()) return record.error();
+        if (auto made = world.origin(each)) roots.emplace(each, made->inner);
         records.push_back(std::move(record.value()));
     }
 
-    Applied applied;
-    applied.erased = world.destroy(id.value());
+    const auto gone = world.destroy(id.value());
+    std::ranges::sort(applied.unfiled);
+    std::ranges::set_difference(gone, applied.unfiled, std::back_inserter(applied.erased));
     Json::List deleted;
-    for (auto each : applied.erased) {
+    for (auto each : gone) {
         deleted.push_back(each.text());
         applied.touched.push_back({each, ""});
     }
     applied.result["deleted"] = std::move(deleted);
-    for (const auto& record : ordered(std::move(records))) applied.inverse.push_back(recreate(record));
+
+    // The overrides go back once every object is, as a set needs its object there.
+    std::vector<Command> sets;
+    for (const auto& record : ordered(std::move(records))) {
+        applied.inverse.push_back(recreate(record));
+        for (const auto& [key, components] : record.overrides.asMap()) {
+            const auto inner = Id::parse(key).value();
+            const auto object = inner == roots.at(record.id) ? record.id : derive(record.id, inner);
+            for (const auto& [component, values] : components.asMap())
+                for (const auto& [field, value] : values.asMap()) {
+                    Json::Map back{{"id", object.text()}, {"path", component + "." + field}, {"value", value}};
+                    sets.push_back({"object.set", std::move(back), ""});
+                }
+        }
+    }
+    applied.inverse.insert(applied.inverse.end(), sets.begin(), sets.end());
     return applied;
 }
 
@@ -150,7 +185,7 @@ static Result<Json> accept(const Field* field, const std::string& path, const Js
     return given;
 }
 
-static Result<Applied> set(World& world, const Json& params, Random&, const Migrations&) {
+static Result<Applied> set(World& world, const Json& params, Random&, const Migrations&, const Prefabs&) {
     auto id = existing(world, params, "id");
     if (!id.ok()) return id.error();
     if (!params["path"].isText()) return invalid("path", "name, parent or component.field");
@@ -170,6 +205,12 @@ static Result<Applied> set(World& world, const Json& params, Random&, const Migr
         if (!field)
             return Error{"unknown", path, "There's no component or field by that name. Check the spelling against the schema.", "", ""};
     }
+
+    // Overrides hold only component fields.
+    if (!field && world.inner(id.value()))
+        return Error{"invalid", path,
+                     "An object in a prefab's instance keeps the prefab's name and parent. Rename or move the instance, got, instead.", "",
+                     world.origin(id.value())->instance.text()};
 
     auto value = accept(field, path, params["value"]);
     if (!value.ok()) return value.error();
@@ -201,6 +242,10 @@ static Result<Applied> set(World& world, const Json& params, Random&, const Migr
     } else {
         // Null has no text, and no text parses to the empty ID, which is the top.
         auto parent = value.value().isNull() ? Id{} : Id::parse(value.value().asText()).value();
+        if (parent && world.has(parent) && world.inner(parent))
+            return Error{"invalid", "parent",
+                         "That object is part of a prefab's instance, and only its prefab puts objects under it. Use the instance itself.",
+                         "", parent.text()};
         auto moved = world.reparent(id.value(), parent);
         if (!moved.ok()) return moved.error();
     }
@@ -209,14 +254,20 @@ static Result<Applied> set(World& world, const Json& params, Random&, const Migr
     applied.result["was"] = was;
     applied.inverse = {{"object.set", Json::Map{{"id", id.value().text()}, {"path", path}, {"value", was}}, ""}};
     applied.touched = {{id.value(), path}};
-    applied.saved = {id.value()};
+    auto made = world.origin(id.value());
+    applied.saved = {made ? made->instance : id.value()}; // an inner object is saved in its instance's file
     return applied;
 }
 
-static Result<Applied> add(World& world, const Json& params, Random&, const Migrations&) {
+static Result<Applied> add(World& world, const Json& params, Random&, const Migrations&, const Prefabs&) {
     auto id = existing(world, params, "id");
     if (!id.ok()) return id.error();
     if (!params["component"].isText()) return invalid("component", "a component's name");
+    // Overrides can't say that a component came or went.
+    if (world.origin(id.value()))
+        return Error{"invalid", "component",
+                     "An instance's objects have the components its prefab gives them. Put this one on a new object under the instance.",
+                     "", id.value().text()};
 
     auto component = params["component"].asText();
     auto added = world.add(id.value(), component);
@@ -229,10 +280,14 @@ static Result<Applied> add(World& world, const Json& params, Random&, const Migr
     return applied;
 }
 
-static Result<Applied> remove(World& world, const Json& params, Random&, const Migrations& migrations) {
+static Result<Applied> remove(World& world, const Json& params, Random&, const Migrations& migrations, const Prefabs&) {
     auto id = existing(world, params, "id");
     if (!id.ok()) return id.error();
     if (!params["component"].isText()) return invalid("component", "a component's name");
+    if (world.origin(id.value()))
+        return Error{"invalid", "component",
+                     "An instance's objects have the components its prefab gives them. Set the fields to what you want instead.", "",
+                     id.value().text()};
 
     // Taken first, for the values the component holds.
     auto component = params["component"].asText();
@@ -253,11 +308,13 @@ static Result<Applied> remove(World& world, const Json& params, Random&, const M
     return applied;
 }
 
-static Result<Applied> get(World& world, const Json& params, Random&, const Migrations& migrations) {
+static Result<Applied> get(World& world, const Json& params, Random&, const Migrations& migrations, const Prefabs&) {
     auto id = existing(world, params, "id");
     if (!id.ok()) return id.error();
     auto record = take(world, id.value(), migrations);
     if (!record.ok()) return record.error();
+    // An instance's file holds only what differs from its prefab, so its values go in too.
+    if (record.value().prefab) record.value().components = plain(world, id.value(), migrations).value().components;
     auto file = parse(writeObject(record.value()));
     if (!file.ok()) return file.error();
 
@@ -266,7 +323,7 @@ static Result<Applied> get(World& world, const Json& params, Random&, const Migr
     return applied;
 }
 
-static Result<Applied> list(World& world, const Json& params, Random&, const Migrations&) {
+static Result<Applied> list(World& world, const Json& params, Random&, const Migrations&, const Prefabs&) {
     std::vector<Id> found;
     if (params.has("under")) {
         auto under = existing(world, params, "under");
@@ -285,13 +342,76 @@ static Result<Applied> list(World& world, const Json& params, Random&, const Mig
     return applied;
 }
 
+// Makes an object and everything under it into a prefab, and puts an instance of it where the object was. The other objects
+// come back under the IDs the instance gives them, so their old ones go.
+static Result<Applied> extract(World& world, const Json& params, Random& ids, const Migrations& migrations, const Prefabs& prefabs) {
+    auto from = existing(world, params, "from");
+    if (!from.ok()) return from.error();
+    const auto top = from.value();
+    if (world.inner(top))
+        return Error{"invalid", "from", "That object is inside a prefab's instance. Make the prefab from an object that isn't.", "",
+                     top.text()};
+
+    Id id;
+    if (params.has("id")) {
+        auto given = identify(params["id"], Id::Kind::prefab, "id");
+        if (!given.ok()) return given.error();
+        id = given.value();
+    } else {
+        id = Id::make(Id::Kind::prefab, ids);
+    }
+    if (prefabs.contains(id)) return Error{"taken", "id", "A prefab already has that ID. Leave id out to get a new one.", "", id.text()};
+
+    auto members = below(world, top);
+    members.push_back(top);
+    Prefab prefab{id, world.name(top), top, {}, migrations.latest("prefab")};
+    std::vector<Record> records;
+    for (auto each : members) {
+        if (world.origin(each))
+            return Error{"invalid", "from", "There's an instance of a prefab there, and a prefab can't hold one yet. Move it out first.",
+                         "", each.text()};
+        auto record = take(world, each, migrations);
+        if (!record.ok()) return record.error();
+        prefab.objects[each] = record.value();
+        records.push_back(std::move(record.value()));
+    }
+    prefab.objects[top].parent = {};
+    const auto copies = derived(prefab, top);
+    for (auto each : copies)
+        if (world.has(each))
+            return Error{"taken", "from", "An object already has an ID that the instance would give one of its own. Delete it first.", "",
+                         each.text()};
+
+    Record instance;
+    instance.id = top;
+    instance.name = world.name(top);
+    instance.parent = world.parent(top);
+    instance.prefab = id;
+    world.destroy(top);
+    // Nothing is left that place could refuse, and value() throws if it ever does.
+    place(world, prefab, instance).value();
+
+    Applied applied;
+    applied.result["prefab"] = id.text();
+    applied.inverse = {{"object.delete", Json::Map{{"id", top.text()}}, ""}};
+    for (const auto& record : ordered(std::move(records))) applied.inverse.push_back(recreate(record));
+    for (auto each : members) {
+        applied.touched.push_back({each, ""});
+        if (each != top) applied.erased.push_back(each);
+    }
+    for (auto each : copies) applied.touched.push_back({each, ""});
+    applied.saved = {top};
+    applied.prefab = std::move(prefab);
+    return applied;
+}
+
 // What there is to know about each method, in one place for apply, describe and writes.
 struct Method {
     std::string_view name;
     const char* note;
     Json::Map params; // each with a note
     bool writes;
-    Result<Applied> (*run)(World& world, const Json& params, Random& ids, const Migrations& migrations);
+    Result<Applied> (*run)(World& world, const Json& params, Random& ids, const Migrations& migrations, const Prefabs& prefabs);
 };
 
 static const Method methods[] = {
@@ -300,7 +420,8 @@ static const Method methods[] = {
      {{"name", "Text."},
       {"parent", "Optional. The ID of the object to put it under, or null for the top."},
       {"id", "Optional. An object ID nothing has yet."},
-      {"components", "Optional. A map from each component to a map of its fields."}},
+      {"components", "Optional. A map from each component to a map of its fields."},
+      {"prefab", "Optional. A prefab's ID, to place an instance of it. Leave components out."}},
      true,
      create},
     {"object.delete", "Deletes an object and everything under it.", {{"id", "The object's ID."}}, true, destroy},
@@ -322,8 +443,17 @@ static const Method methods[] = {
      {{"id", "The object's ID."}, {"component", "The component's name."}},
      true,
      remove},
-    {"object.get", "Gives an object as its file holds it.", {{"id", "The object's ID."}}, false, get},
+    {"object.get",
+     "Gives an object's values, laid out as its file is. An instance has its prefab and overrides too.",
+     {{"id", "The object's ID."}},
+     false,
+     get},
     {"object.list", "Lists objects by ID and name.", {{"under", "Optional. An object's ID, to list only what's below it."}}, false, list},
+    {"prefab.create",
+     "Makes a prefab of an object and everything under it, and puts an instance of it where the object was.",
+     {{"from", "The object's ID."}, {"id", "Optional. A prefab ID nothing has yet."}},
+     true,
+     extract},
 };
 
 static const Method* find(std::string_view name) {
@@ -331,7 +461,12 @@ static const Method* find(std::string_view name) {
     return found == std::end(methods) ? nullptr : found;
 }
 
-Commands::Commands(const Schema& schema, const Migrations& migrations) : schema(schema), migrations(migrations) {}
+static const Prefabs none;
+
+Commands::Commands(const Schema& schema, const Migrations& migrations) : Commands(schema, migrations, none) {}
+
+Commands::Commands(const Schema& schema, const Migrations& migrations, const Prefabs& prefabs)
+    : schema(schema), migrations(migrations), prefabs(prefabs) {}
 
 Result<Applied> Commands::apply(World& world, const Command& command, Random& ids) const {
     if (command.maker.empty()) return Error{"invalid", "maker", "Every command says who sent it. Set maker.", "", ""};
@@ -342,7 +477,7 @@ Result<Applied> Commands::apply(World& world, const Command& command, Random& id
         if (!method->params.contains(name))
             return Error{"unknown", name, "The method has no param by that name. describe lists the ones it has.", "", ""};
 
-    auto applied = method->run(world, command.params, ids, migrations);
+    auto applied = method->run(world, command.params, ids, migrations, prefabs);
     if (applied.ok())
         for (auto& undo : applied.value().inverse) undo.maker = command.maker;
     return applied;

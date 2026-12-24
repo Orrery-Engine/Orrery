@@ -143,6 +143,13 @@ Id derive(Id instance, Id inner) {
 // The ID one of the prefab's objects has in this instance.
 static Id copy(const Prefab& prefab, Id instance, Id inner) { return inner == prefab.root ? instance : derive(instance, inner); }
 
+std::vector<Id> derived(const Prefab& prefab, Id instance) {
+    std::vector<Id> every;
+    for (const auto& [inner, object] : prefab.objects)
+        if (inner != prefab.root) every.push_back(derive(instance, inner));
+    return every;
+}
+
 // What the prefab gives one object of an instance. A reference to another object of the prefab points at this instance's copy.
 static std::map<std::string, Json> given(const Prefab& prefab, Id instance, Id inner, const Schema& schema) {
     auto components = prefab.objects.at(inner).components;
