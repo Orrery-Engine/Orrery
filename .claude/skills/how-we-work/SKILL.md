@@ -27,7 +27,7 @@ The design splits the work into stages, and each stage has a plan in `docs/super
 
 The ledger is the chief engineer's running record of which jobs are finished and what was decided along the way. It's `progress.md` in a folder named after the plan, under `.superpowers/sdd`, and the report files for each job sit beside it. A report file is where a builder or a head writes up a job in full.
 
-Each stage is built on a branch of its own, and the message that hands you a job says which. Nothing is pushed from it. Pushing is one of the decisions that belong to the director.
+Each job has an issue on GitHub, a branch named for that issue and what's in it, such as `12-edits-from-outside`, and a worktree of its own under `.worktrees`. The message that hands you a job says which. A head pushes the job's branch and opens its pull request when the job is done, and the pull request says `Closes` or `Part of` with the issue's number. The chief engineer runs and reads the work, and merges it once the gate is green. Nobody else merges. Merges are merge commits, and a branch with a pull request open is never rebased or force-pushed.
 
 ## Why work goes through a head
 
@@ -55,7 +55,8 @@ Some decisions are the director's alone, and work on them stops until there's an
 
 - anything that can't be undone
 - anything that touches security
-- anything that leaves this folder, such as a push, a merge, a publish, a purchase, or a download the plan didn't name
+- anything that leaves this folder beyond a job's own branch and pull request, such as making the repo public, a purchase, or a download the plan didn't name
+- a merge of anything that touches the design, security or a budget
 - a performance budget that was measured and missed
 - a change to the approved design
 

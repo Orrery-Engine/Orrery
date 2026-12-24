@@ -1,6 +1,6 @@
 ---
 name: builder
-description: "Builds one job for a department head, test first, and reports back to that head. Give it the brief's path, the files that are its to change, the attribution line for commits and where its report goes."
+description: "Builds one job for a department head, test first, and reports back to that head. Give it the brief's path, the files that are its to change and where its report goes."
 model: sonnet
 disallowedTools: Agent
 skills:
