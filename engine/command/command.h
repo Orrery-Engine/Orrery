@@ -5,6 +5,7 @@
 #include "core/json.h"
 #include "core/random.h"
 #include "describe/describe.h"
+#include "project/files.h"
 #include "project/migrate.h"
 #include "world/world.h"
 
@@ -37,6 +38,9 @@ struct Applied {
     std::vector<Touch> touched;
     std::vector<Id> saved, erased; // object files to write and to remove
 };
+
+// The object.create that would make this object. It has no maker yet.
+Command recreate(const Record& record);
 
 // The one way a world is changed. The schema and the migrations have to outlive this, and a world given to apply has to be
 // made from the same schema.

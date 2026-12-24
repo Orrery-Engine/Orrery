@@ -75,7 +75,10 @@ std::vector<Loser> Notices::losers(Id object, const std::string& path, const std
     auto paths = writes.find(object);
     if (paths == writes.end()) return found;
 
-    const auto& shown = seen.at(maker);
+    // A maker never met, as outside never is, has seen nothing.
+    static const Seen nothing;
+    const auto met = seen.find(maker);
+    const Seen& shown = met == seen.end() ? nothing : met->second;
     auto add = [&](const std::string& at, const Write& write) {
         // A maker's own write shows it nothing else, so it isn't recorded as seen. There's nothing to tell while it's the latest.
         if (write.maker == maker) return;

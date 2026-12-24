@@ -12,11 +12,16 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace orrery {
+
+// The maker under which edits made to the files are applied. The hub refuses a command that claims it.
+inline const std::string outsideMaker = "outside";
 
 // The one holder of a project while it's being changed. It puts every maker's commands in one order, and each is on disk
 // before run returns.
@@ -31,6 +36,9 @@ public:
     static bool writes(const Commands& commands, std::string_view method); // whether it may change the project
 
     Result<Json> run(const Command& command); // safe to call from any thread
+    // Brings the world into line with these files, given in full or from the root. Safe to call from any thread.
+    void outside(const std::vector<std::filesystem::path>& changed);
+    void rescan(); // the same for every file, for when nobody can say which changed. Takes at least 50 ms.
     uint64_t seq() const;                     // goes up by one for each applied writing command
     uint64_t hash(Id scene) const;            // throws for a scene the hub doesn't have
     std::vector<Problem> problems() const;
@@ -64,6 +72,15 @@ private:
         Json yours;
     };
 
+    // What the hub knows of one object file.
+    struct File {
+        std::optional<uint64_t> hash; // of the bytes the world agrees with, and none when that's no file
+        unsigned stamp = 0;           // goes up each time the hub writes or erases it
+        bool broken = false;          // the world couldn't take what's there, so it's looked at again whatever its bytes
+    };
+
+    using Hashes = std::map<std::string, std::optional<uint64_t>>; // by file, as Problem::file spells it
+
     Hub(Project project, const Schema& schema, const Migrations& migrations);
 
     // All of these are called with the lock held.
@@ -77,6 +94,11 @@ private:
     // Lets go of the lock while it waits, and leaves what it found in found, to be laid out without it.
     Result<Json> changes(const Json& params, std::unique_lock<std::mutex>& lock, std::vector<std::shared_ptr<const Change>>& found);
     Result<Committed> commit(Id scene, const std::vector<Command>& wanted);
+    // All of the commands or, with the world as it was, none. unapply takes back what apply did.
+    Result<std::vector<Applied>> apply(World& world, const std::vector<Command>& wanted);
+    void unapply(World& world, const std::vector<Applied>& done);
+    void record(Id scene, const Command& command, const Applied& applied); // takes the next seq
+    Result<Ok> unchanged(Id scene, Id object); // busy when the object's file isn't what the world agrees with
     Result<Ok> store(Id scene, Id object);
     // What an object.set, object.remove or object.delete would take from other makers. Ask before commit, which changes both
     // the values and the record of who wrote them.
@@ -88,11 +110,22 @@ private:
     bool taken(Id object) const;
     std::string place(Id scene, Id object) const; // an object's file as a Problem names it
 
+    // These are in outside.cpp. reconcile takes the lock itself, and the rest are called with it held.
+    void reconcile(const std::vector<Project::Document>& documents, std::set<std::filesystem::path> pending, const Hashes* first);
+    void review(const Project::Document& document);
+    // Each takes in what one object file now says, and says whether that changed anything. again gets the files to look at.
+    bool accept(const std::filesystem::path& path, const Entry& entry, std::set<std::filesystem::path>& again);
+    bool drop(const std::filesystem::path& path, const Entry& entry, std::set<std::filesystem::path>& again);
+    Result<Ok> adopt(Id scene, const std::vector<Command>& wanted, std::set<std::filesystem::path>& again);
+    void list(const std::string& file, std::vector<Problem> found);   // in place of what was listed for the file
+    void refuse(const std::string& file, std::vector<Problem> found); // lists it as one the world couldn't take
+
     Project project;
     const Schema& schema;
     const Migrations& migrations;
     Commands commands;
 
+    std::mutex reconciling; // one outside or rescan at a time, so that an older read never lands on a newer one
     mutable std::mutex guard; // over everything below
     std::condition_variable arrived;
     Random ids = Random::fresh();
@@ -102,6 +135,7 @@ private:
     std::vector<Problem> faults;
     Notices notices;
     Undo stacks;
+    std::map<std::string, File> known; // object files, by name as Problem::file spells them
     std::deque<std::shared_ptr<const Change>> log;
     uint64_t latest = 0;
     bool released = false;

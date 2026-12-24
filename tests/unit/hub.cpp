@@ -1,135 +1,21 @@
-#include "hub/hub.h"
-
-#include "command/command.h"
-#include "core/platform.h"
-#include "describe/builtin.h"
-#include "project/files.h"
+#include "desk.h"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
 #include <chrono>
-#include <filesystem>
-#include <fstream>
 #include <future>
 #include <map>
-#include <memory>
 #include <random>
-#include <share.h>
 #include <string>
 #include <thread>
 #include <vector>
 
-using orrery::Hub;
-using orrery::Id;
-using orrery::Json;
-namespace files = std::filesystem;
-
 namespace {
-
-const std::string room = "e_jjm925ftyp4e", door = "e_ddykaf3a78p6", lamp = "e_kk91haf11gg0";
-
-std::string slurp(const files::path& file) {
-    std::ifstream in(file, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-}
-
-void spill(const files::path& file, const std::string& text) {
-    files::create_directories(file.parent_path());
-    std::ofstream(file, std::ios::binary) << text;
-}
-
-// Every file under a folder with its bytes. The .tmp that a refused swap leaves is not one of the project's files.
-std::map<files::path, std::string> snapshot(const files::path& root) {
-    std::map<files::path, std::string> found;
-    for (const auto& entry : files::recursive_directory_iterator(root))
-        if (entry.is_regular_file() && entry.path().extension() != ".tmp") found[entry.path()] = slurp(entry.path());
-    return found;
-}
-
-// Holds a file so that nothing else can open, replace or delete it.
-struct Hold {
-    FILE* held;
-    explicit Hold(const files::path& file) : held(_wfsopen(file.c_str(), L"rb", _SH_DENYRW)) { REQUIRE(held); }
-    ~Hold() { fclose(held); }
-};
-
-struct Desk {
-    files::path folder = files::temp_directory_path() / ("orrery hub " + std::to_string(orrery::platform::pid()));
-    orrery::Schema schema;
-    orrery::Migrations migrations;
-    const Id scene = Id::parse("s_8xshnvnfwaxp").value();
-    std::unique_ptr<Hub> hub;
-
-    Desk() {
-        orrery::builtin(schema);
-        files::remove_all(folder);
-        auto sample = files::path(__FILE__).parent_path().parent_path().parent_path() / "samples" / "minimal";
-        files::copy(sample, folder, files::copy_options::recursive);
-    }
-    ~Desk() {
-        std::error_code ignored;
-        files::remove_all(folder, ignored);
-    }
-
-    // Each test calls this once its files are as it wants them.
-    void open() { hub = std::move(Hub::open(folder, schema, migrations).value()); }
-
-    orrery::Result<Json> call(const std::string& maker, const std::string& method, const std::string& params = "{}") {
-        return hub->run({method, orrery::parse(params).value(), maker});
-    }
-
-    files::path file(const std::string& object, Id in = {}) const {
-        return folder / "scenes" / (in ? in : scene).text() / "objects" / (object + ".json");
-    }
-
-    // The hash of a scene as its files hold it.
-    uint64_t reloaded(Id in) const {
-        auto project = orrery::Project::open(folder).value();
-        orrery::World world(schema);
-        for (const auto& record : orrery::ordered(project.read(in, schema, migrations).value())) REQUIRE(orrery::put(world, record).ok());
-        return orrery::hash(world);
-    }
-
-    // The scene as it is now, to replay the log into later. Call it before open.
-    orrery::World replay{schema};
-    void remember() {
-        auto project = orrery::Project::open(folder).value();
-        for (const auto& record : orrery::ordered(project.read(scene, schema, migrations).value()))
-            REQUIRE(orrery::put(replay, record).ok());
-    }
-
-    // The hash after every logged command for the scene has gone into what was remembered. Once only.
-    uint64_t replayed() {
-        orrery::Commands commands(schema, migrations);
-        orrery::Random ids(1);
-        const auto log = call("kit", "changes", R"({"since": 0})").value();
-        for (const auto& change : log["changes"].asList()) {
-            if (change["scene"] != Json(scene.text())) continue;
-            CHECK(commands.apply(replay, {change["method"].asText(), change["params"], change["maker"].asText()}, ids).ok());
-        }
-        return orrery::hash(replay);
-    }
-
-    Id addScene(const std::string& name) {
-        auto made = call("remy", "scene.create", "{\"name\": \"" + name + "\"}").value();
-        return Id::parse(made["id"].asText()).value();
-    }
-
-    Json value(const std::string& object, const std::string& component, const std::string& field) {
-        return call("kit", "object.get", "{\"id\": \"" + object + "\"}").value()[component][field];
-    }
-};
 
 struct Lighting {
     double level = 1;
 };
-
-std::string idOnly(const std::string& id) { return "{\"id\": \"" + id + "\"}"; }
-
-std::string setting(const std::string& id, const std::string& path, const std::string& value) {
-    return "{\"id\": \"" + id + "\", \"path\": \"" + path + "\", \"value\": " + value + "}";
-}
 
 std::string prefabbed(const std::string& id) {
     return "{\n  \"id\": \"" + id + "\",\n  \"name\": \"Crate\",\n  \"prefab\": \"p_222222222222\",\n  \"v\": 1\n}\n";
@@ -386,7 +272,7 @@ TEST_CASE_FIXTURE(Desk, "a save refused because the file is held changes nothing
     auto before = snapshot(folder);
     auto held = hub->hash(scene);
     {
-        Hold hold(file(lamp));
+        Pin hold(file(lamp));
         CHECK(call("remy", "object.set", setting(lamp, "light.lumens", "450")).error().code == "busy");
     }
     CHECK(snapshot(folder) == before);
@@ -402,7 +288,7 @@ TEST_CASE_FIXTURE(Desk, "a delete with one file held open leaves the world, the 
     auto held = hub->hash(scene);
     {
         // The lamp's file is the last of the three to be erased.
-        Hold hold(file(lamp));
+        Pin hold(file(lamp));
         CHECK(call("remy", "object.delete", idOnly(room)).error().code == "busy");
     }
     CHECK(snapshot(folder) == before);
@@ -418,7 +304,7 @@ TEST_CASE_FIXTURE(Desk, "a file that can't be put back after a refusal is listed
     blocked += ".tmp";
     files::create_directory(blocked);
     {
-        Hold hold(file(lamp));
+        Pin hold(file(lamp));
         CHECK_FALSE(call("remy", "object.delete", idOnly(room)).ok());
     }
     REQUIRE(hub->problems().size() == 1);
@@ -850,7 +736,7 @@ TEST_CASE_FIXTURE(Desk, "a refused delete tells nobody") {
     open();
     call("remy", "object.set", setting(lamp, "light.lumens", "450"));
     {
-        Hold held(file(lamp));
+        Pin held(file(lamp));
         REQUIRE_FALSE(call("otis", "object.delete", idOnly(lamp)).ok());
     }
     CHECK(call("remy", "notices").value()["notices"].asList().empty());
@@ -1123,7 +1009,7 @@ TEST_CASE_FIXTURE(Desk, "a file held open partway through an undo leaves everyth
     temporary += ".tmp";
     spill(temporary, "");
     {
-        Hold hold(temporary);
+        Pin hold(temporary);
         // Project says a temporary file it can't open couldn't be written.
         CHECK(call("remy", "undo").error().code == "invalid");
     }
@@ -1137,7 +1023,7 @@ TEST_CASE_FIXTURE(Desk, "a file held open partway through an undo leaves everyth
     // And with the object's own file held, while redo erases the three.
     before = snapshot(folder);
     {
-        Hold hold(file(lamp));
+        Pin hold(file(lamp));
         CHECK(call("remy", "redo").error().code == "busy");
     }
     CHECK(snapshot(folder) == before);

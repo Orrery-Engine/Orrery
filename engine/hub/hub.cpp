@@ -1,5 +1,6 @@
 #include "hub/hub.h"
 
+#include "core/hash.h"
 #include "core/platform.h"
 #include "project/files.h"
 
@@ -87,16 +88,23 @@ Result<std::unique_ptr<Hub>> Hub::open(const disk::path& workspace, const Schema
 
     for (const auto& scene : files.scenes(migrations)) {
         auto world = std::make_unique<World>(schema);
-        for (const auto& record : ordered(gather(files, scene.id, schema, migrations).records)) {
+        auto gathered = gather(files, scene.id, schema, migrations);
+        for (const auto& record : ordered(std::move(gathered.records))) {
             // An object's scene is found from its ID alone, so the later of two loses. validate has listed both.
             if (hub->holding(record.id)) continue;
             auto loaded = put(*world, record);
-            if (loaded.ok()) continue;
+            if (loaded.ok()) {
+                hub->known[hub->place(scene.id, record.id)].hash = gathered.hashes.at(record.id);
+                continue;
+            }
             const auto& refusal = loaded.error();
             hub->faults.push_back({hub->place(scene.id, record.id), 0, refusal.code, refusal.path, refusal.detail});
         }
         hub->scenes.emplace(scene.id, Opened{scene.name, std::move(world)});
     }
+    // A file at fault that didn't load is one the world couldn't take.
+    for (const auto& fault : hub->faults)
+        if (fault.file.find("/objects/") != std::string::npos && !hub->known.contains(fault.file)) hub->known[fault.file].broken = true;
     return hub;
 }
 
@@ -134,6 +142,8 @@ bool Hub::writes(const Commands& commands, std::string_view method) {
 
 Result<Json> Hub::run(const Command& command) {
     if (command.maker.empty()) return Error{"invalid", "maker", "Every command says who sent it. Set maker.", "", ""};
+    if (command.maker == outsideMaker)
+        return Error{"invalid", "maker", "That name is the hub's own, for edits made to the files. Pick another.", "", command.maker};
 
     std::unique_lock lock(guard);
     notices.meet(command.maker);
@@ -277,6 +287,7 @@ std::vector<Hub::Loss> Hub::losses(const World& world, const Command& command) c
 
 void Hub::tell(Id scene, const std::vector<Loss>& lost, const std::string& by) {
     for (const auto& loss : lost) {
+        if (loss.maker == outsideMaker) continue; // nobody collects its notices
         Json notice = Json::Map{
             {"object", loss.object.text()}, {"path", loss.path}, {"yours", loss.yours}, {"by", by}, {"seq", latest}};
         if (auto theirs = held(*scenes.at(scene).world, loss.object, loss.path, migrations))
@@ -319,30 +330,19 @@ Result<Json> Hub::revert(const Command& command) {
 
 Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted) {
     World& world = *scenes.at(scene).world;
-    std::vector<Applied> done;
-    auto back = [&] {
-        // An inverse of what just went in can't be refused, and value() throws if one ever is.
-        for (auto step = done.rbegin(); step != done.rend(); ++step)
-            for (const auto& inverse : step->inverse) commands.apply(world, inverse, ids).value();
-    };
-
+    // Looked for before anything is applied, as no list of commands both deletes an ID and creates it.
     for (const auto& command : wanted) {
-        if (command.method == "object.create") {
-            auto id = Id::parse(command.params["id"].asText());
-            if (id.ok() && taken(id.value())) {
-                back();
-                return Error{"taken", "id",
-                             "An object or a file already has that ID, or the disk couldn't say. Leave id out to get a new one.", "",
-                             id.value().text()};
-            }
-        }
-        auto step = commands.apply(world, command, ids);
-        if (!step.ok()) {
-            back();
-            return step.error();
-        }
-        done.push_back(std::move(step.value()));
+        if (command.method != "object.create") continue;
+        auto id = Id::parse(command.params["id"].asText());
+        if (id.ok() && taken(id.value()))
+            return Error{"taken", "id", "An object or a file already has that ID, or the disk couldn't say. Leave id out to get a new one.",
+                         "", id.value().text()};
     }
+
+    auto tried = apply(world, wanted);
+    if (!tried.ok()) return tried.error();
+    const auto& done = tried.value();
+    auto back = [&] { unapply(world, done); };
 
     std::set<Id> changed;
     for (const auto& step : done) {
@@ -365,6 +365,14 @@ Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted)
         }
     }
 
+    // Saving over what somebody typed into a file would lose it with nobody told.
+    for (auto object : changed) {
+        auto same = unchanged(scene, object);
+        if (same.ok()) continue;
+        back();
+        return same.error();
+    }
+
     std::vector<Id> written;
     for (auto object : changed) {
         auto stored = store(scene, object);
@@ -383,7 +391,7 @@ Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted)
         return stored.error();
     }
 
-    Committed made{std::move(done.front().result), {}};
+    Committed made{done.front().result, {}};
     auto& reverse = made.reverse;
     reverse.scene = scene;
     for (auto step = done.rbegin(); step != done.rend(); ++step)
@@ -391,28 +399,72 @@ Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted)
     for (const auto& step : done) reverse.touched.insert(reverse.touched.end(), step.touched.begin(), step.touched.end());
     reverse.held = notices.holders(reverse.touched);
 
-    for (size_t each = 0; each < wanted.size(); each++) {
-        append(wanted[each], scene);
-        notices.wrote(done[each].touched, wanted[each].maker, latest);
-        for (auto object : done[each].erased) notices.forget(object);
-    }
+    for (size_t each = 0; each < wanted.size(); each++) record(scene, wanted[each], done[each]);
     reverse.seq = latest;
     return made;
+}
+
+Result<std::vector<Applied>> Hub::apply(World& world, const std::vector<Command>& wanted) {
+    std::vector<Applied> done;
+    for (const auto& command : wanted) {
+        auto step = commands.apply(world, command, ids);
+        if (!step.ok()) {
+            unapply(world, done);
+            return step.error();
+        }
+        done.push_back(std::move(step.value()));
+    }
+    return done;
+}
+
+void Hub::unapply(World& world, const std::vector<Applied>& done) {
+    // An inverse of what just went in can't be refused, and value() throws if one ever is.
+    for (auto step = done.rbegin(); step != done.rend(); ++step)
+        for (const auto& inverse : step->inverse) commands.apply(world, inverse, ids).value();
+}
+
+void Hub::record(Id scene, const Command& command, const Applied& applied) {
+    append(command, scene);
+    notices.wrote(applied.touched, command.maker, latest);
+    for (auto object : applied.erased) notices.forget(object);
+}
+
+Result<Ok> Hub::unchanged(Id scene, Id object) {
+    const auto name = place(scene, object);
+    const auto text = project.text(project.file(scene, object).lexically_relative(project.root()));
+    if (!text.ok() && text.error().code != "notFound") {
+        auto error = text.error();
+        error.path = name;
+        return error;
+    }
+
+    const auto now = text.ok() ? std::optional(fnv(text.value())) : std::nullopt;
+    const auto found = known.find(name);
+    const File file = found == known.end() ? File{} : found->second;
+    if (!file.broken && file.hash == now) return Ok{};
+    return Error{"busy", "",
+                 "The object's file was changed outside the hub. Try again. If status lists the file as a problem, fix it first.", "",
+                 object.text()};
 }
 
 Result<Ok> Hub::store(Id scene, Id object) {
     const World& world = *scenes.at(scene).world;
     Result<Ok> stored = Ok{};
+    std::optional<uint64_t> written;
     if (!world.has(object)) {
         stored = project.erase(scene, object);
     } else {
         auto record = take(world, object, migrations);
         if (!record.ok()) return record.error();
         stored = project.save(scene, record.value());
+        written = fnv(writeObject(record.value()));
     }
     // What was wrong with the old file went with it. A shared ID is the other scene's file too, so it stays.
-    if (stored.ok())
+    if (stored.ok()) {
+        File& noted = known[place(scene, object)];
+        noted = {written, noted.stamp + 1, false};
         std::erase_if(faults, [&, file = place(scene, object)](const Problem& each) { return each.file == file && each.code != "taken"; });
+    }
     return stored;
 }
 

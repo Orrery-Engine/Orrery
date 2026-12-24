@@ -41,7 +41,7 @@ static std::vector<Id> below(const World& world, Id id) {
 }
 
 // The object.create that would make this object.
-static Command recreate(const Record& record) {
+Command recreate(const Record& record) {
     Json params;
     params["id"] = record.id.text();
     params["name"] = record.name;
