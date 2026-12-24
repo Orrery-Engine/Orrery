@@ -7,6 +7,7 @@ foundation:
                 - engine/describe/**
                 - engine/world/**
                 - engine/project/**
+                - engine/asset/**
                 - engine/pch.h
                 - CMakeLists.txt
                 - CMakePresets.json
@@ -22,10 +23,12 @@ hub:
                 - apps/hub/**
                 - apps/cli/**
                 - tests/unit/{command,hub,workspace}.cpp
+                - prototypes/git-history/**
 runtime:
     - changed-files:
           - any-glob-to-any-file:
                 - engine/link/**
+                - engine/window/**
                 - engine/sim/**
                 - apps/runner/**
                 - tests/unit/sim.cpp
@@ -42,9 +45,15 @@ graphics:
           - any-glob-to-any-file:
                 - engine/render/**
                 - shaders/**
+                - tests/gpu/**
 editor:
     - changed-files:
-          - any-glob-to-any-file: prototypes/**
+          - any-glob-to-any-file:
+                - editor/**
+                - apps/editor/**
+                - tests/editor/**
+                - prototypes/*
+                - prototypes/!(git-history)/**
 ci:
     - changed-files:
           - any-glob-to-any-file: [.github/**, .githooks/**, tests/rules.ps1]
