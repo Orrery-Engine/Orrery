@@ -393,6 +393,7 @@ TEST_CASE_FIXTURE(Workspace, "a hub's edit inside an instance lands in a linked 
     serving.send("object.set", Json::Map{{"id", inside}, {"path", "light.lumens"}, {"value", 300.0}});
 
     auto ran = running.get();
+    INFO("The run printed ", orrery::write(ran.out));
     CHECK(ran.exit == 0);
     CHECK(ran.out["edits"] == Json(1));
 }
