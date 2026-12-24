@@ -19,13 +19,14 @@ jobs:
 
             # The libraries' sources, and nothing compiled: a build folder kept between runs could pass on old code. The
             # subbuild folders are how FetchContent knows a source is already there, and without them it clones again.
-            # No fallback key, so a changed pin starts from nothing.
+            # The key is made from every file rules.ps1 reads pins from, and there's no fallback key, so a change to any of
+            # them starts from nothing.
             - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
                   path: |
                       build/dev/_deps/*-src
                       build/dev/_deps/*-subbuild
-                  key: deps-windows-2025-vs2026-${{ hashFiles('cmake/deps.cmake') }}
+                  key: deps-windows-2025-vs2026-${{ hashFiles('**/CMakeLists.txt', '**/*.cmake', '!prototypes/**') }}
 
             - shell: pwsh
               run: ./tools/dev.ps1 test

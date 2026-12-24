@@ -19,17 +19,29 @@ function Confirm-That($passed, $name, $said) {
 }
 
 $pin = 'GIT_TAG 0123456789012345678901234567890123456789 # v1.0'
+# Each engine folder has a file that includes everything its list allows.
+function Join-Include([string[]]$headers) { ($headers | ForEach-Object { "#include `"$_`"" }) -join "`n" }
 $clean = @{
     'engine/pch.h'              = '#include <string>'
     'engine/core/platform.h'    = '#include <string>'
-    'engine/core/windows.cpp'   = "#include `"core/platform.h`"`n#include <windows.h>"
-    'engine/describe/shape.h'   = '#include "core/platform.h"'
-    'engine/world/world.h'      = '#include "describe/shape.h"'
-    'engine/project/files.h'    = '#include "world/world.h"'
-    'engine/command/command.h'  = '#include "project/files.h"'
-    'engine/hub/hub.h'          = '#include "command/command.h"'
-    'engine/sim/step.h'         = "#include `"world/world.h`"`n#include `"command/command.h`""
-    'apps/hub/main.cpp'         = '#include "hub/hub.h"'
+    'engine/core/windows.cpp'   = "#include `"core/platform.h`"`n#include <windows.h>`n#include <bcrypt.h>"
+    'engine/describe/shape.h'   = Join-Include 'core/platform.h'
+    'engine/world/world.h'      = Join-Include 'core/platform.h', 'describe/shape.h'
+    'engine/project/files.h'    = Join-Include 'core/platform.h', 'describe/shape.h', 'world/world.h'
+    'engine/command/command.h'  = Join-Include 'core/platform.h', 'describe/shape.h', 'world/world.h', 'project/files.h'
+    'engine/hub/hub.h'          = Join-Include 'core/platform.h', 'describe/shape.h', 'world/world.h', 'project/files.h', 'command/command.h'
+    'engine/link/ask.h'         = Join-Include 'core/platform.h', 'command/command.h'
+    'engine/sim/step.h'         = Join-Include 'core/platform.h', 'describe/shape.h', 'world/world.h', 'command/command.h'
+    'engine/asset/models.h'     = Join-Include 'core/platform.h', 'project/files.h'
+    'engine/window/window.h'    = Join-Include 'core/platform.h'
+    'engine/render/renderer.h'  = (Join-Include 'core/platform.h', 'describe/shape.h', 'world/world.h', 'asset/models.h',
+        'window/window.h') + "`n#include <nvrhi/d3d12.h>"
+    'engine/render/direct3d.cpp' = "#include <windows.h>`n#include <directx/d3d12.h>`n#include <dxgi1_6.h>"
+    'editor/session.h'          = Join-Include 'core/platform.h', 'hub/hub.h', 'link/ask.h', 'asset/models.h'
+    'editor/ui/draw.h'          = (Join-Include 'render/renderer.h', 'window/window.h', 'session.h') + "`n#include <nvrhi/nvrhi.h>"
+    'editor/ui/directwrite.cpp' = "#include <windows.h>`n#include <dwrite_3.h>`n#include <d2d1_3.h>`n#include <wincodec.h>"
+    'editor/panels/tree.cpp'    = Join-Include 'ui/draw.h', 'render/renderer.h'
+    'apps/hub/main.cpp'         = Join-Include 'hub/hub.h', 'editor/ui/draw.h', 'render/renderer.h'
     'tests/unit/hub.cpp'        = "#include `"hub/hub.h`"`n#include <doctest/doctest.h>"
     'cmake/deps.cmake'          = "FetchContent_Declare(flecs`n    GIT_REPOSITORY https://example.com/flecs`n    $pin`n    SYSTEM)"
 }
@@ -86,7 +98,7 @@ try {
 
     Confirm-Allowed 'a clean tree passes' @{}
 
-    $only = 'Only engine/core/windows.cpp'
+    $only = 'include Windows'' headers'
     Confirm-Refused 'windows.h in another engine file is turned away' `
         @{ 'engine/core/jobs.cpp' = "`n#include <windows.h>" } 'engine/core/jobs.cpp:2' $only
     Confirm-Refused 'windows.h in capitals and quotes, with spaces round the hash, is turned away' `
@@ -97,6 +109,33 @@ try {
     Confirm-Allowed 'windows.h in a prototype is let through' @{ 'prototypes/editor/main.cpp' = '#include <windows.h>' }
     Confirm-Allowed 'a header of our own that ends in windows.h is let through' `
         @{ 'engine/sim/windows.h' = ''; 'engine/sim/step.cpp' = '#include "sim/windows.h"' }
+    Confirm-Allowed 'our own window.h is let through by its name alone' @{ 'engine/window/window.cpp' = '#include "window.h"' }
+    foreach ($header in 'winsock2.h', 'BCrypt.h', 'd3d12.h', 'directx/d3d12.h', 'dxgi.h', 'dxgi1_6.h', 'directx/dxgiformat.h',
+            'dwrite.h', 'dwrite_3.h', 'd2d1.h', 'd2d1_3.h', 'wincodec.h') {
+        Confirm-Refused "$header in another file is turned away" `
+            @{ 'engine/render/scene.cpp' = "#include <$header>" } 'engine/render/scene.cpp:1' $only
+    }
+    Confirm-Refused 'a file named windows.cpp in another folder is turned away' `
+        @{ 'engine/sim/windows.cpp' = '#include <windows.h>' } 'engine/sim/windows.cpp:1' $only
+    Confirm-Allowed 'a library header whose name starts like a Windows one is let through' `
+        @{ 'engine/core/jobs.cpp' = '#include <bcrypt.hpp>' }
+    foreach ($extension in 'hpp', 'inl', 'c', 'cc') {
+        Confirm-Refused "windows.h in a .$extension file is turned away" `
+            @{ "engine/core/jobs.$extension" = '#include <windows.h>' } "engine/core/jobs.${extension}:1" $only
+    }
+    Confirm-Refused 'windows.h in bench is turned away' @{ 'bench/time.cpp' = '#include <windows.h>' } 'bench/time.cpp:1' $only
+    Confirm-Refused 'windows.h in the editor is turned away' `
+        @{ 'editor/ui/text.cpp' = '#include <windows.h>' } 'editor/ui/text.cpp:1' $only
+
+    $nvrhi = 'include NVRHI'
+    Confirm-Refused 'NVRHI in the runner is turned away' `
+        @{ 'apps/runner/main.cpp' = '#include <nvrhi/nvrhi.h>' } 'apps/runner/main.cpp:1' $nvrhi
+    Confirm-Refused 'NVRHI in an editor panel is turned away' `
+        @{ 'editor/panels/bar.cpp' = '#include <nvrhi/d3d12.h>' } 'editor/panels/bar.cpp:1' $nvrhi
+    Confirm-Refused 'NVRHI in another engine folder is turned away' `
+        @{ 'engine/sim/step.cpp' = '#include <nvrhi/nvrhi.h>' } 'engine/sim/step.cpp:1' $nvrhi
+    Confirm-Refused 'NVRHI in an editor/ui folder under tests is turned away' `
+        @{ 'tests/editor/ui/draw.cpp' = '#include <nvrhi/nvrhi.h>' } 'tests/editor/ui/draw.cpp:1' $nvrhi
 
     Confirm-Refused 'core including from describe is turned away' `
         @{ 'engine/core/json.h' = '#include "describe/shape.h"' } 'engine/core/json.h:1' "core can't include from describe"
@@ -114,10 +153,49 @@ try {
         @{ 'engine/sim/step.cpp' = '#include "project/files.h"' } 'engine/sim/step.cpp:1' "sim can't include from project"
     Confirm-Refused 'hub including from sim is turned away' `
         @{ 'engine/hub/hub.cpp' = '#include "sim/step.h"' } 'engine/hub/hub.cpp:1' "hub can't include from sim"
+    # Each folder includes from every other, and the ones refused have to be exactly those off its list.
+    $may = @{ core = ''; describe = 'core'; world = 'core describe'; project = 'core describe world'
+        command = 'core describe world project'; hub = 'core describe world project command'; link = 'core command'
+        sim = 'core describe world command'; asset = 'core project'; window = 'core'
+        render = 'core describe world asset window' }
+    foreach ($from in $may.Keys) {
+        $others = @($may.Keys | Where-Object { $_ -ne $from } | Sort-Object)
+        $off = @($others | Where-Object { $_ -notin $may[$from].Split() })
+        $said = @(Get-Fault @{ "engine/$from/more.cpp" = Join-Include @($others | ForEach-Object { "$_/more.h" }) })
+        $named = @($said | ForEach-Object { if ($_ -match "$from can't include from (\w+)\.") { $Matches[1] } } | Sort-Object)
+        $passed = $LASTEXITCODE -eq 1 -and $said.Count -eq $off.Count -and "$named" -eq "$off"
+        Confirm-That $passed "$from is refused every folder off its list" $said
+    }
+    Confirm-Refused 'a refused include says which folders are allowed' `
+        @{ 'engine/asset/cache.cpp' = '#include "world/world.h"' } 'engine/asset/cache.cpp:1' 'may include core, project.'
+    Confirm-Refused 'a refused include in core says it may include none' `
+        @{ 'engine/core/json.h' = '#include "hub/hub.h"' } 'engine/core/json.h:1' 'no folder but its own'
+    Confirm-Refused 'render including from engine/hub spelled from the root is turned away' `
+        @{ 'engine/render/scene.cpp' = '#include "engine/hub/hub.h"' } 'engine/render/scene.cpp:1' "render can't include from hub."
+
+    $editor = 'Nothing in engine includes from editor'
+    Confirm-Refused 'render including from editor is turned away' `
+        @{ 'engine/render/scene.cpp' = '#include "editor/session.h"' } 'engine/render/scene.cpp:1' $editor
+    Confirm-Refused 'world reaching editor with dots is turned away' `
+        @{ 'engine/world/world.cpp' = '#include "../../editor/session.h"' } 'engine/world/world.cpp:1' $editor
+    Confirm-Refused 'a file straight in engine including from editor is turned away' `
+        @{ 'engine/pch.h' = '#include <editor/session.h>' } 'engine/pch.h:1' $editor
+
+    foreach ($header in 'render/renderer.h', 'window/window.h', 'ui/draw.h', 'editor/ui/draw.h', '../engine/render/renderer.h',
+            'engine/window/window.h', './ui/draw.h', '../editor/UI/draw.h') {
+        Confirm-Refused "an editor rule including $header is turned away" `
+            @{ 'editor/pick.cpp' = "#include `"$header`"" } 'editor/pick.cpp:1' 'files straight in editor'
+    }
+    Confirm-Allowed 'an editor rule includes another beside it' @{ 'editor/pick.cpp' = '#include "session.h"' }
+    Confirm-Allowed 'an editor rule includes a file whose name starts with ui' `
+        @{ 'editor/uistate.h' = ''; 'editor/pick.cpp' = '#include "uistate.h"' }
+    Confirm-Allowed 'an editor rule includes a library whose folder ends in ui' @{ 'editor/pick.cpp' = '#include <imgui/imgui.h>' }
+    Confirm-Allowed 'a file straight in bench includes from render' @{ 'bench/draw.cpp' = '#include "render/renderer.h"' }
+
     Confirm-Refused 'a file straight in engine including from a folder is turned away' `
         @{ 'engine/pch.h' = '#include "core/platform.h"' } 'engine/pch.h:1' 'belongs to no folder'
-    Confirm-Refused 'an engine folder with no place in the order is turned away once' `
-        @{ 'engine/render/draw.h' = '#include "hub/hub.h"'; 'engine/render/mesh.h' = '' } 'engine/render/draw.h:1' 'Give it one'
+    Confirm-Refused 'an engine folder with no list is turned away once' `
+        @{ 'engine/physics/body.h' = '#include "hub/hub.h"'; 'engine/physics/shape.h' = '' } 'engine/physics/body.h:1' 'Give it one'
     Confirm-Allowed 'a file beside another is included by its name alone' `
         @{ 'engine/hub/notices.h' = ''; 'engine/hub/notices.cpp' = "#include `"notices.h`"`n#include `"../core/platform.h`"`n#include `"pch.h`"" }
     Confirm-Allowed 'a library''s header is let through' `
@@ -138,6 +216,68 @@ try {
         @{ 'cmake/deps.cmake' = 'fetchcontent_declare(flecs GIT_TAG main)' } 'cmake/deps.cmake:1' $unpinned
     Confirm-Allowed 'a commented out library is let through' `
         @{ 'cmake/deps.cmake' = "# FetchContent_Declare(old GIT_TAG main)`nFetchContent_Declare(flecs $pin`n)" }
+
+    $commit = 'b' * 40
+    Confirm-Refused 'a hash with an empty comment is turned away' `
+        @{ 'cmake/deps.cmake' = "FetchContent_Declare(flecs`n    GIT_TAG $commit #`n)" } 'cmake/deps.cmake:2' $unpinned
+    Confirm-Refused 'a tag named on the line under its hash is turned away' `
+        @{ 'cmake/deps.cmake' = "FetchContent_Declare(flecs`n    GIT_TAG $commit`n    # v1.0`n)" } 'cmake/deps.cmake:2' $unpinned
+
+    $hash = 'c' * 64
+    $download = 'Pin slang to a release''s download, written as URL_HASH SHA256='
+    $fetch = 'FetchContent_Declare(slang URL https://example.com/slang.zip'
+    Confirm-Allowed 'a download with its hash and release is let through' `
+        @{ 'cmake/deps.cmake' = "$fetch`n    URL_HASH SHA256=$hash # v2`n)" }
+    Confirm-Refused 'a download with no hash is turned away' `
+        @{ 'cmake/deps.cmake' = "`n$fetch)" } 'cmake/deps.cmake:2' $download
+    Confirm-Refused 'a hash with no release beside it is turned away' `
+        @{ 'cmake/deps.cmake' = "$fetch`n    URL_HASH SHA256=$hash)" } 'cmake/deps.cmake:2' $download
+    Confirm-Refused 'a short SHA256 is turned away' `
+        @{ 'cmake/deps.cmake' = "$fetch`n    URL_HASH SHA256=abc # v2`n)" } 'cmake/deps.cmake:2' $download
+    Confirm-Refused 'a download pinned only by GIT_TAG is turned away, as CMake would ignore it' `
+        @{ 'cmake/deps.cmake' = "$fetch`n    $pin`n)" } 'cmake/deps.cmake:1' $download
+    Confirm-Refused 'a download''s hash with an empty comment is turned away' `
+        @{ 'cmake/deps.cmake' = "$fetch`n    URL_HASH SHA256=$hash #`n)" } 'cmake/deps.cmake:2' $download
+    Confirm-Refused 'a release named on the line under its SHA256 is turned away' `
+        @{ 'cmake/deps.cmake' = "$fetch`n    URL_HASH SHA256=$hash`n    # v2`n)" } 'cmake/deps.cmake:2' $download
+    Confirm-Allowed 'a repository with url in its address needs no hash' `
+        @{ 'cmake/deps.cmake' = "FetchContent_Declare(ada GIT_REPOSITORY https://example.com/ada/url`n    $pin`n)" }
+    foreach ($word in 'url', 'GIT_URL', 'URLS') {
+        Confirm-Allowed "the word $word in a declaration doesn't make it a download" `
+            @{ 'cmake/deps.cmake' = "FetchContent_Declare(flecs`n    PATCH_COMMAND echo $word`n    $pin`n)" }
+    }
+    Confirm-Allowed 'URL in a comment doesn''t make a library a download' `
+        @{ 'cmake/deps.cmake' = "FetchContent_Declare(flecs # no URL here`n    $pin`n)" }
+
+    Confirm-Refused 'a second library with a commit and no tag is turned away' `
+        @{ 'cmake/deps.cmake' = "FetchContent_Declare(nvrhi GIT_TAG $commit)`nFetchContent_Declare(other GIT_TAG $commit)" } `
+        'cmake/deps.cmake:2' 'Pin other to'
+    Confirm-Allowed 'NVRHI in any capitals needs no tag' @{ 'cmake/deps.cmake' = "FetchContent_Declare(NVRHI`n    GIT_TAG $commit`n)" }
+    foreach ($tag in 'main', 'bbbbbbb', ('b' * 41)) {
+        Confirm-Refused "NVRHI pinned to $tag is turned away" `
+            @{ 'cmake/deps.cmake' = "FetchContent_Declare(nvrhi`n    GIT_TAG $tag`n)" } 'cmake/deps.cmake:2' 'Pin nvrhi to a commit, written as GIT_TAG <40 hex characters>.'
+    }
+
+    Confirm-Allowed 'brackets in comments and quotes don''t end a declaration' @{ 'cmake/deps.cmake' =
+        "FetchContent_Declare(flecs # the ECS)`n    PATCH_COMMAND `"echo )`"`n    # a `"quote`" and a bracket :)`n    $pin`n)" }
+    Confirm-Refused 'a commented out pin after a bracket in a comment does not count' `
+        @{ 'cmake/deps.cmake' = "FetchContent_Declare(flecs # (old)`n    # $pin`n    GIT_TAG main)" } 'cmake/deps.cmake:3' $unpinned
+
+    Confirm-Refused 'a bad pin after a quoted bracket and an escaped quote is turned away' `
+        @{ 'cmake/deps.cmake' = "FetchContent_Declare(flecs`n    PATCH_COMMAND `"echo \`")`"`n    GIT_TAG main)" } 'cmake/deps.cmake:3' $unpinned
+    # CMake takes \" outside quotes as a plain character.
+    Confirm-Allowed 'a good pin is let through beside an escaped quote and a bracket in a comment' `
+        @{ 'cmake/deps.cmake' = "FetchContent_Declare(flecs # (the ECS)`n    $pin`n    PATCH_COMMAND echo \`")" }
+
+    $bad = 'FetchContent_Declare(flecs GIT_TAG main)'
+    Confirm-Refused 'a bad pin in CMakeLists.txt is turned away' @{ 'CMakeLists.txt' = $bad } 'CMakeLists.txt:1' $unpinned
+    Confirm-Refused 'a bad pin in a folder''s .cmake file is named by its path' `
+        @{ 'engine/render/slang.cmake' = $bad } 'engine/render/slang.cmake:1' $unpinned
+    Confirm-Refused 'a folder called build further down is still read' `
+        @{ 'samples/build/CMakeLists.txt' = $bad } 'samples/build/CMakeLists.txt:1' $unpinned
+    Confirm-Allowed 'a good pin in CMakeLists.txt is let through' @{ 'CMakeLists.txt' = "FetchContent_Declare(flecs`n    $pin`n)" }
+    Confirm-Allowed 'pins under build, prototypes and dot folders are not read' @{ 'build/dev/_deps/x-src/CMakeLists.txt' = $bad
+        'prototypes/check/CMakeLists.txt' = $bad; '.worktrees/one/cmake/deps.cmake' = $bad; 'samples/.cache/x.cmake' = $bad }
 
     $env:GITHUB_ACTIONS = 'true'
     $said = @(Get-Fault @{ 'engine/core/jobs.cpp' = '#include <windows.h>' })
