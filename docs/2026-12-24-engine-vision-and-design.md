@@ -2,7 +2,7 @@
 
 Author: Alejandro Vicente Vasquez
 Date: 24 December 2026
-Revision: 6
+Revision: 7
 Status: approved by the owner. Stage 0 is being built.
 
 ## Tags and terms
@@ -413,8 +413,8 @@ Approval of this design is the one thing needed to start. The rest can be settle
 3. **Zombies2 while the engine is built.** Recommended: keep it going in Unreal until stage 3 passes, then move the reload across first.
 4. **Gameplay language.** Recommended: typed scripts (Luau) for gameplay and C++ for the engine. The alternative is gameplay in C++ as Zombies2 has now, with slower iteration.
 5. **A name.** Decided by the owner on 24 December 2026: Orrery, with the repository at `C:\Orrery`. No trademark search has been done.
-6. **Private or open source.** Sets the licence file and where the repository lives. NVIDIA's libraries can't be open-sourced with the engine [source 21] and would ship as optional binaries.
-7. **Minimum GPU.** Recommended: ray tracing required (RTX 20-series, RX 6000, Arc, or newer). Supporting older GPUs means building shadow maps as a second lighting path, which rule 9 rules out.
+6. **Private or open source.** Sets the licence file and where the repository lives. The repository has been private on GitHub since 24 December 2026, and whether it becomes open source is still open. NVIDIA's libraries can't be open-sourced with the engine [source 21] and would ship as optional binaries.
+7. **Minimum GPU.** Decided by the owner on 24 December 2026: ray tracing is required (RTX 20-series, RX 6000, Arc, or newer). There is one lighting path and no shadow maps.
 8. **Pace.** Stage 0 in one session with a review at each step, or stages 0 to 2 run unattended by many agents. Recommended: stage 0 with review, then unattended.
 
 ## 15. Left to the builder
