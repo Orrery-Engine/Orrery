@@ -19,6 +19,7 @@ body:
               - Hub
               - Runtime
               - Quality
+              - Graphics
               - Editor
       validations:
           required: true

@@ -17,6 +17,7 @@ The director decides what Orrery is. The chief engineer is the main session, the
 | Hub | `hub-head` | commands, the hub, the local server, the `orrery` command line tool |
 | Runtime | `runtime-head` | the simulation, replays, the `orrery-run` program |
 | Quality | `quality-head` | pass-mark tests, benchmarks, budgets, the read of a whole stage |
+| Graphics | `graphics-head` | the renderer, the shaders, the tests that need a graphics card |
 | Editor | `editor-head` | the editor program, its panels, the look of the application |
 
 A head's builders are `builder` agents, and they exist for one job.
@@ -33,7 +34,7 @@ If you need something from another department, such as a change in one of their 
 
 ## The shape of a message
 
-A message opens with a short greeting on a line of its own, using the other person's handle: "Hey @Foundation," to a head, by their department, "Hey @Chief," to the chief engineer, and "Hey @Builder," to a builder. The handles are `@Chief`, `@Foundation`, `@Hub`, `@Runtime`, `@Quality`, `@Editor` and `@Builder`, and somebody brought in for one piece of work is `@Reader`, `@Drafter` or `@Researcher`. Keep them out of commit messages, where they'd notify strangers. It closes with "Best regards," and your role on the line under it, as in "Chief Engineer", "Head of Hub" or "Builder".
+A message opens with a short greeting on a line of its own, using the other person's handle: "Hey @Foundation," to a head, by their department, "Hey @Chief," to the chief engineer, and "Hey @Builder," to a builder. The handles are `@Chief`, `@Foundation`, `@Hub`, `@Runtime`, `@Quality`, `@Graphics`, `@Editor` and `@Builder`, and somebody brought in for one piece of work is `@Reader`, `@Drafter` or `@Researcher`. Keep them out of commit messages, where they'd notify strangers. It closes with "Best regards," and your role on the line under it, as in "Chief Engineer", "Head of Hub" or "Builder".
 
 In between, say what you're working on and what you want, in the words you'd use out loud. Keep it to one ask per message, or the second one gets lost. Give a limit its reason, and the other person can judge the case you didn't think of: "keep that test under a second, it runs on every build". Link a file as a short markdown link, with the file's name as the text and its path from the repository's root behind it, as in `[id.cpp](tests/unit/id.cpp)`. A full path starting at the drive letter is tiring to read in the middle of a sentence. Leave headings out.
 

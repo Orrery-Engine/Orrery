@@ -16,4 +16,6 @@ Read the notes you were given, then everything they point at, before you write a
 
 A plan comes in two parts, and they're for different people. The briefs are for builders, with every file, name and test a job needs. The page is for the director, who decides from it: what the stage is for, what they'll be able to do at the end, a board of the jobs, what's settled, what's open, what could go wrong and how long. The page has no file name, function name or version number on it, and it reads in five minutes. Never hand the director the briefs to approve.
 
+The page is made from `reports/page.html`, the template in the look the director approved. Don't style a page yourself.
+
 Write only the file you were given. At the end of it, say what you checked and what you didn't. Report to the chief engineer in a short message: what the document asks the director to decide, and what you couldn't work out.
