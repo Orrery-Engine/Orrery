@@ -13,6 +13,16 @@ namespace typing {
     bool active(const char* name);
     // Puts the caret in from the next frame, with everything selected, or where it was if it's to be kept.
     void focus(ImGuiID id, bool keep = false);
+    // A line somebody was typing in, with its caret or selection, to go back to after another line has had the caret. Dear ImGui
+    // only remembers the last one.
+    struct Place {
+        ImGuiID id = 0;
+        std::string words;
+        int from = 0, to = 0;
+    };
+    Place place();
+    // Puts the caret back where it was, or at the end if the text has changed since.
+    void back(const Place& place);
     // What's being typed, with the selection in square brackets or a bar for the caret, for scripts that check it.
     std::string shown();
 }

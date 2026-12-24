@@ -29,6 +29,9 @@ static struct {
     Span caret;
 } now;
 
+// The line that's about to get the caret back.
+static typing::Place again;
+
 void typing::begin() {
     auto& queue = ImGui::GetCurrentContext()->InputEventsQueue;
     const auto& imgui = *ImGui::GetCurrentContext();
@@ -45,6 +48,21 @@ bool typing::active(const char* name) { return ImGui::GetActiveID() == ImGui::Ge
 void typing::focus(ImGuiID id, bool keep) {
     ImGui::ActivateItemByID(id);
     if (keep) ImGui::GetCurrentContext()->NavNextActivateFlags = ImGuiActivateFlags_TryToPreserveState;
+}
+
+typing::Place typing::place() {
+    Place place{ImGui::GetActiveID()};
+    if (auto state = place.id && place.id == now.id ? ImGui::GetInputTextState(place.id) : nullptr) {
+        place.words = state->GetText();
+        place.from = now.caret.from;
+        place.to = now.caret.to;
+    }
+    return place;
+}
+
+void typing::back(const Place& place) {
+    focus(place.id);
+    again = place;
 }
 
 // The word at `x`, as Chrome takes it: letters and figures together with a point between two figures, and any other mark by itself.
@@ -120,7 +138,15 @@ bool typing::line(const Pen& pen, const char* name, const Box& box, const Box& r
         return done;
     }
 
-    if (now.id != id) now = {.id = id, .fresh = true, .moved = motion::now(), .caret = {-1, -1}};
+    if (now.id != id) {
+        now = {.id = id, .fresh = true, .moved = motion::now(), .caret = {-1, -1}};
+        // Dear ImGui has just selected the lot, as it does for any line it has forgotten.
+        if (again.id == id) {
+            bool same = again.words == state->GetText();
+            state->SetSelection(same ? again.from : state->TextLen, same ? again.to : state->TextLen);
+        }
+        again = {};
+    }
     // The caret needs a pixel of the room to itself at the end of a long line.
     float hair = pen.hair(), left = right && over < 0 ? room.right() - wide : room.x - now.scroll;
     point(*state, style, words, ImGui::GetIO().MousePos.x / pen.scale - left);

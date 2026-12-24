@@ -27,7 +27,7 @@ static struct {
     int at = 0;
     float scroll = 0;
     // What was being typed in before, which gets the caret back.
-    ImGuiID from = 0;
+    typing::Place from;
 } state;
 
 // The line round a small picture.
@@ -89,12 +89,12 @@ bool palette::open() { return state.wanted; }
 static void shut() {
     state.wanted = false;
     ImGui::ClearActiveID();
-    if (state.from) typing::focus(state.from, true);
+    if (state.from.id) typing::back(state.from);
 }
 
 void palette::toggle() {
     if (state.wanted) return shut();
-    state.from = ImGui::GetActiveID();
+    state.from = typing::place();
     // Whatever was being typed is finished and kept.
     ImGui::ClearActiveID();
     state.wanted = true;
