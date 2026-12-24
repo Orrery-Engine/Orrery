@@ -8,20 +8,21 @@
 
 namespace orrery {
 
-// under() gives a number back as its value at 12 decimals when it's within this of it, as a share of
-// the number for one over 1, so that a scale of 1 doesn't come back as 0.9999999999999999. Over 500
-// trips under a parent and back, unrounded, within 10 m of the origin, the worst position was 3.6e-15
-// out, a scale 9e-16 and a rotation 3e-16. Positions are further out the further the parent is.
-constexpr double noise = 4e-15;
+// under() gives a number back as its value at 6 decimals, a thousandth of a millimetre, when it's
+// within this of it, as a share of the number for one over 1. That takes the noise of working through
+// a parent off a number somebody typed, and an awkward number is hardly ever that close. Of 2000 trips
+// under a parent and back, none changed a file within 10 m of the origin, 5 did within 100 m and 25
+// within 1000 m, by up to 1.5e-8 m.
+constexpr double noise = 1e-11;
 
 // 1 over the last decimal that's kept.
-constexpr double steps = 1e12;
+constexpr double steps = 1e6;
 
 // The share of a column that has to stand square to another before it says which way an axis points.
 constexpr double parallel = 1e-12;
 
 
-// The value without its rounding noise. A number that's further than that from 12 decimals is kept
+// The value without its rounding noise. A number that's further than that from 6 decimals is kept
 // whole, so that a third can be multiplied back up to 1.
 static double snapped(double value) {
     double rounded = std::round(value * steps) / steps;
