@@ -11,6 +11,8 @@ namespace typing {
     // whatever was put over `box` before. Returns true when somebody has finished and may have changed `words`.
     bool line(const Pen& pen, const char* name, const Box& box, const Box& room, Style style, ImU32 colour, bool right, std::string& words);
     bool active(const char* name);
+    // Call after a line has been shrunk, to put its caret back on whole pixels, as wide as it's meant to be.
+    void sharpen(const Pen& pen);
     // Puts the caret in from the next frame, with everything selected, or where it was if it's to be kept.
     void focus(ImGuiID id, bool keep = false);
     // A line somebody was typing in, with its caret or selection, to go back to after another line has had the caret. Dear ImGui

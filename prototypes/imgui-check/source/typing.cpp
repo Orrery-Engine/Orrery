@@ -32,6 +32,9 @@ static struct {
 // The line that's about to get the caret back.
 static typing::Place again;
 
+// The first of the caret's four corners in the list, when the last line drawn had a lit one.
+static int corner = -1;
+
 void typing::begin() {
     auto& queue = ImGui::GetCurrentContext()->InputEventsQueue;
     const auto& imgui = *ImGui::GetCurrentContext();
@@ -117,6 +120,7 @@ static void point(ImGuiInputTextState& state, Style style, const std::string& wo
 
 bool typing::line(const Pen& pen, const char* name, const Box& box, const Box& room, Style style, ImU32 colour, bool right, std::string& words) {
     auto id = ImGui::GetID(name);
+    corner = -1;
     char letters[limit];
     ImStrncpy(letters, words.c_str(), limit);
     ImGui::SetCursorScreenPos(pen.low(box));
@@ -175,10 +179,22 @@ bool typing::line(const Pen& pen, const char* name, const Box& box, const Box& r
         if (blink != INFINITE) motion::wake(half - std::fmod(since, half));
         // It's drawn on the whole pixel it starts in, and never past the room, so at the end it lies on the last letter's edge.
         float place = std::floor(std::min(left + at, room.right() - hair) * pen.scale) / pen.scale;
-        if (!dark) pen.fill({place, room.y, hair, text::tall(style)}, 0, colour);
+        if (!dark) {
+            corner = pen.mark();
+            pen.fill({place, room.y, hair, text::tall(style)}, 0, colour);
+        }
     }
     pen.list->PopClipRect();
     return done;
+}
+
+// A rectangle narrower than a pixel is lost when it falls between two pixels' middles.
+void typing::sharpen(const Pen& pen) {
+    if (corner < 0) return;
+    auto* at = &pen.list->VtxBuffer[corner];
+    float left = std::floor((at[0].pos.x + at[1].pos.x) / 2), right = left + pen.hair() * pen.scale;
+    at[0].pos.x = at[3].pos.x = left;
+    at[1].pos.x = at[2].pos.x = right;
 }
 
 std::string typing::shown() {

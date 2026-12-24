@@ -23,6 +23,8 @@ static struct {
     // The height it's going to when open, which follows what's in it.
     motion::Spring tall{0, 0, 20};
     std::string words;
+    // True while words it was started with are waiting for the caret.
+    bool given = false;
     // The lit row, and how far the list has been scrolled.
     int at = 0;
     float scroll = 0;
@@ -106,6 +108,7 @@ void palette::toggle() {
 void palette::begin(const std::string& words) {
     toggle();
     state.words = words;
+    state.given = true;
     state.open.at = 1;
 }
 
@@ -219,10 +222,18 @@ void palette::draw(const Pen& still, float wide, float tall, const Picture& room
     auto was = state.words;
     if (was.empty()) text::draw(pen, ::typed, typed.x, typed.y, 24, pane.faint, "Run a command");
     typing::line(pen, "command", {typed.x, sheet.y, typed.w, height}, typed, ::typed, pane.ink, false, state.words);
-    if (at != 1) pen.grow(before, {typed.x, middle}, grown);
+    if (at != 1) {
+        pen.grow(before, {typed.x, middle}, grown);
+        typing::sharpen(pen);
+    }
     bool changed = state.words != was;
     // The typing goes on whatever else is pressed.
-    if (state.wanted && !typing::active("command") && !io.MouseDown[0]) typing::focus(ImGui::GetID("command"), true);
+    if (typing::active("command")) state.given = false;
+    else if (state.wanted && !io.MouseDown[0]) {
+        // Dear ImGui selects the lot in a line it hasn't seen. Going back to it puts the caret after the words instead.
+        if (state.given) typing::back({ImGui::GetID("command")});
+        else typing::focus(ImGui::GetID("command"), true);
+    }
     ImGui::EndDisabled();
     controls::key(pen, sheet.right() - 16, middle - 9, pane.key, pane.dim, fine, "Esc");
 
