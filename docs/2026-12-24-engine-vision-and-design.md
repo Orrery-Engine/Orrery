@@ -2,7 +2,7 @@
 
 Author: Alejandro Vicente Vasquez
 Date: 24 December 2026
-Revision: 10
+Revision: 11
 Status: approved by the owner. Stage 0 is being built.
 
 ## Tags and terms
@@ -237,7 +237,7 @@ Stage numbers refer to section 12. Every library named in the research is permis
 | Jobs | Spreads simulation, animation, import and render command recording across CPU cores. | enkiTS | 0 |
 | Window and input | Keyboard, mouse and gamepad through named actions in a text file. | SDL3. GLFW has no gamepad rumble [summary]. | 1, 2 |
 | Objects | Objects with components, parent and child transforms, prefabs. | flecs (an entity library with reflection), confirmed or replaced by EnTT in stage 0. | 0 |
-| Model import | glTF meshes, materials, skeletons and clips. | fastgltf | 1 |
+| Model import | glTF meshes and materials in stage 1. Skeletons and clips are imported in stage 3, with the animation that plays them. In stage 1 a material is whatever the model file says, and how a surface becomes a text file is decided before stage 3. | fastgltf | 1 and 3 |
 | Physics | Character controller, ray casts, triggers, ragdolls. | Jolt | 2 |
 | Scripts | Gameplay in typed scripts that reload when saved. A type checker runs before the game does. C++ is for the engine and heavy game systems. | Luau (typed Lua from Roblox), with bindings generated from the component descriptions. | 2 |
 | Timeline | Animates any property of any object, plays clips, sounds and effects, and carries named marks. Can start from a mark and run at any speed. | Written for this engine | 3 |
