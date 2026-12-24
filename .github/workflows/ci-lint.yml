@@ -24,19 +24,18 @@ jobs:
                   # A prototype is thrown away once it has been looked at, and a report is a page whose pictures read as
                   # misspelled words. Trivy reads the whole repo whatever this says, so secrets there are still found.
                   FILTER_REGEX_EXCLUDE: ^/github/workspace/(prototypes|reports)/
-                  # Prettier and ESLint read the same files, and Biome wants tabs where we indent with spaces.
+                  # These argue with how we write: Biome wants tabs, cpplint wants Google's names, Prettier pads Markdown
+                  # tables so that two people's edits collide, and textlint has its own list of words.
                   VALIDATE_BIOME_FORMAT: false
                   VALIDATE_BIOME_LINT: false
-                  # Prettier pads a table into columns, so one changed word rewrites all of it and two people's edits
-                  # stop merging.
-                  VALIDATE_MARKDOWN_PRETTIER: false
-                  # cpplint wants Google's naming and header guards, where we write camelCase and #pragma once.
                   VALIDATE_CPP: false
-                  # textlint's word list wants "repository" for repo. how-we-write already says which words stay out.
+                  VALIDATE_MARKDOWN_PRETTIER: false
                   VALIDATE_NATURAL_LANGUAGE: false
-                  # The copy-paste counter reads the whole repo, so it can fail a pull request for lines it never touched.
+                  # The engine writes project files, and its own tests hold their format.
+                  VALIDATE_JSON_PRETTIER: false
+                  VALIDATE_JSONC_PRETTIER: false
+                  # These read the whole repo, so they can fail a pull request for lines it never touched.
                   VALIDATE_JSCPD: false
-                  # Checkov reads the whole repo too. actionlint and zizmor already check our workflows.
                   VALIDATE_CHECKOV: false
                   # Our settings files are at the top of the repo. Without this, Super-Linter uses its own.
                   LINTER_RULES_PATH: .
