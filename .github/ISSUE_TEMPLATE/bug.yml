@@ -1,0 +1,30 @@
+name: Bug
+description: Something broke.
+labels: [bug]
+body:
+    - type: textarea
+      id: did
+      attributes:
+          label: What I did
+          description: The command you ran or what you clicked.
+      validations:
+          required: true
+    - type: textarea
+      id: happened
+      attributes:
+          label: What happened
+          description: What it printed or showed, and what you expected instead.
+      validations:
+          required: true
+    - type: textarea
+      id: again
+      attributes:
+          label: How to see it again
+          description: Steps from a fresh start. Say if you couldn't make it happen twice.
+      validations:
+          required: true
+    - type: input
+      id: code
+      attributes:
+          label: Error code
+          description: If there was one, like stale or notFound.

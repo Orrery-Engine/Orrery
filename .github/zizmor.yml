@@ -1,0 +1,5 @@
+rules:
+    # zizmor would like a called workflow written $/.github/workflows/x.yml. The ./ form already takes the file from
+    # the caller's commit, and actionlint and GitHub both read it.
+    self-repository:
+        disable: true

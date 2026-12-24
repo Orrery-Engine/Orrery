@@ -1,0 +1,38 @@
+name: Job
+description: A job from a stage's plan.
+labels: [job]
+body:
+    - type: input
+      id: stage
+      attributes:
+          label: Stage
+          placeholder: '0'
+      validations:
+          required: true
+    - type: dropdown
+      id: department
+      attributes:
+          label: Department
+          description: Add the department's label too, because choosing it here doesn't.
+          options:
+              - Foundation
+              - Hub
+              - Runtime
+              - Quality
+              - Editor
+      validations:
+          required: true
+    - type: textarea
+      id: brief
+      attributes:
+          label: Brief
+          description: Which part of the plan it is, like Task 11 of the stage 0 plan in docs/superpowers/plans. Add anything from earlier jobs that the plan couldn't know about.
+      validations:
+          required: true
+    - type: textarea
+      id: done
+      attributes:
+          label: How we'll know it's done
+          description: The tests that have to pass, or what somebody will see when they run it.
+      validations:
+          required: true

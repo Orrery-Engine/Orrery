@@ -1,0 +1,38 @@
+#!/bin/sh
+# The rules for a commit message. CI runs this same file on every commit in a pull request.
+
+# wc counts bytes unless the locale is UTF-8, and the laptop and the runner have to agree on an accented subject.
+export LC_ALL=C.UTF-8
+
+# Comes before the exit for merges, since a merge commit can carry the line too. An AI tool's line nearly always has the
+# tool's address. A name is refused only when it stands alone, so that somebody called Claude Martin can be a co-author.
+address='(@(anthropic\.com|openai\.com|cursor\.com|aider\.chat)|copilot@users\.noreply\.github\.com|(devin-ai-integration|copilot-swe-agent|gemini-code-assist)\[bot\])'
+name='(claude( code| (opus|sonnet|haiku|fable|mythos) [0-9.]+)?|cursor|copilot|codex|chatgpt|gemini)'
+if grep -i -E -q "^co-authored-by:(.*$address| *${name}[[:space:]]*(<|$))" "$1"; then
+    echo "A commit names no AI tool as co-author. Take that Co-authored-by line out of the message."
+    exit 1
+fi
+
+# An editor on Windows can leave a carriage return, which would count as a character and hide a full stop.
+subject=$(head -n 1 "$1" | tr -d '\r')
+case "$subject" in
+    Merge\ branch\ * | Merge\ remote-tracking\ * | Merge\ pull\ request\ * | Merge\ commit\ * | Revert\ \"*) exit 0 ;;
+esac
+
+length=$(printf '%s' "$subject" | wc -m | tr -d ' ')
+if [ "$length" -gt 72 ]; then
+    echo "The subject is $length characters. Shorten it to 72 or fewer: $subject"
+    exit 1
+fi
+
+case "$subject" in
+    *.)
+        echo "The subject ends in a full stop. Take it off: $subject"
+        exit 1
+        ;;
+esac
+
+if printf '%s' "$subject" | grep -i -E -q '^(feat|fix|chore|docs|refactor|test|ci|style|perf|build)(\([^)]*\))?!?:'; then
+    echo "The subject starts with a prefix. Drop it and say what the change does: $subject"
+    exit 1
+fi
