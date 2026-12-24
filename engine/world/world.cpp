@@ -1,6 +1,7 @@
 #include "world/world.h"
 
 #include "core/hash.h"
+#include "hub/hub.h"
 
 // Only flecs's C API is used here, and its C++ half takes long to compile.
 #define FLECS_NO_CPP
