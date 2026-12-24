@@ -28,4 +28,4 @@ A new runner image is the `runs-on` line in `ci-build.yml`, and the cache key a 
 
 Nothing runs on a schedule yet. When a suite does, have it open an issue when it fails, because nobody watches a red run. It'll need `issues: write` for that.
 
-A test that fails some of the time gets an issue of its own. CI never retries one.
+A test that fails some of the time gets an issue of its own, and CI never retries it.
