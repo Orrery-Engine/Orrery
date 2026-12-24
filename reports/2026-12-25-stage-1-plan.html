@@ -39,7 +39,7 @@
 
         /* The rim of the six at rest, brighter than a small button's so that each is seen as one. */
         --thingEdge: inset 0 0 0 1px rgb(255 255 255 / 0.2);
-        --frameHover: rgb(255 255 255 / 0.3);
+        --thingEdgeHover: var(--faint);
 
         --strong: 600;
         --ink: #ededef;
@@ -90,7 +90,7 @@
         /* The editor's chosen tab is white here, and so are the others of the six. */
         --chosen: var(--fillHover);
         --thingEdge: var(--pillShadow);
-        --frameHover: rgb(0 0 0 / 0.42);
+        --thingEdgeHover: rgb(0 0 0 / 0.42);
 
         --strong: 700;
         --ink: #1c1c1f;
@@ -359,7 +359,7 @@
        as it was, since a brighter one would look like the chosen one's. */
     @media (hover: hover) {
         .thing:has(input:not(:checked)):hover {
-            box-shadow: inset 0 0 0 1px var(--frameHover), var(--liftShadow);
+            box-shadow: inset 0 0 0 1px var(--thingEdgeHover), var(--liftShadow);
             transform: translateY(-2px);
         }
     }
@@ -1095,7 +1095,7 @@
 
     @media (width >= 1300px) {
         .about {
-            grid-template-columns: minmax(0, 1fr) 380px;
+            grid-template-columns: minmax(0, 1fr) 440px;
         }
     }
 
@@ -1348,7 +1348,7 @@
     </div>
     <a class="note" href="#open">
         <svg class="icon" aria-hidden="true"><use href="#lock"/></svg>
-        <span><b>One answer is still yours: can Dear ImGui, the toolkit we're checking, draw the editor?</b> Tell me when you have five minutes, and I'll open a window for you to try by hand. I need your answer by round seven, and fourteen jobs wait on it.</span>
+        <span><b>One answer is still yours: can Dear ImGui, the toolkit we're checking, draw the editor?</b> Tell me when you have five minutes, and I'll start it for you to try by hand. I need your answer by round seven, and fourteen jobs wait on it.</span>
     </a>
 </div>
 
@@ -1791,7 +1791,7 @@
 <div class="note" id="open">
 <svg class="icon" aria-hidden="true"><use href="#lock"/></svg>
 <div>
-<p><b>One answer is still yours: can Dear ImGui, the toolkit we're checking, draw the editor?</b> Tell me when you have five minutes, and I'll open a window for you to try by hand. I need your answer by round seven, and fourteen jobs wait on it.</p>
+<p><b>One answer is still yours: can Dear ImGui, the toolkit we're checking, draw the editor?</b> Tell me when you have five minutes, and I'll start it for you to try by hand. I need your answer by round seven, and fourteen jobs wait on it.</p>
 <p>The check is a window with the Lamp's panel in it, drawn with the toolkit. Drag the numbers, click one and type over it, then press Ctrl and K for the command box. Look for anything that lags behind your hand or does something you didn't expect.</p>
 <p>It carries the approved look, and typing and dragging behave when a script drives them. That one panel draws in under a thousandth of a second on this laptop's faster graphics card. Nobody has used it by hand. If the answer is no, I'd bring you another way to draw the editor before those jobs start. The work outside the editor wouldn't change.</p>
 </div>
