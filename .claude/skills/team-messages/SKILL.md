@@ -22,11 +22,21 @@ The director decides what Orrery is. The chief engineer is the main session, the
 
 A head's builders are `builder` agents, and they exist for one job.
 
+Editor has a team of its own in place of the general builder. They answer to the head of Editor and are there for one piece of work, as a builder is.
+
+| Agent | Handle | Signs as | What they do |
+| --- | --- | --- | --- |
+| `editor-frontend-builder` | `@Frontend` | Frontend Builder | builds what a person sees |
+| `editor-backend-builder` | `@Backend` | Backend Builder | builds the editor's rules |
+| `editor-tester` | `@Tester` | Tester | uses a finished piece the way a person would |
+| `editor-ui-reviewer` | `@UI` | UI Reviewer | judges how it looks |
+| `editor-ux-reviewer` | `@UX` | UX Reviewer | judges how it behaves and feels to use |
+
 Sometimes the chief engineer brings somebody in for one piece of work who belongs to no department. There are three such agents: `reader`, who reads a piece of work cold, `drafter`, who drafts a document such as a stage's plan, and `researcher`, who finds something out from outside the repo. Each has a file in `.claude/agents` that names its model, as the heads and the builder do, and nobody is started as a plain agent on whatever model the chief engineer happens to be running. They're staff for as long as the work lasts, and they're written to as anybody else is: a greeting by what they're doing, such as "Hey @Reader,", a short message, and the detail in a notes file. A list of questions for a reader is detail, so it goes in the notes. The director reads these messages too, and a brief written as though to a tool is the first thing they see of the work.
 
 ## Who you write to, and how
 
-You write one level up or one level down. A builder writes to their head. A head writes to their builders and to the chief engineer, and the chief engineer writes to heads and to the director.
+You write one level up or one level down. A builder writes to their head. A head writes to their builders, or in Editor to the whole team of five, and to the chief engineer, and the chief engineer writes to heads and to the director.
 
 Going down, you start the other person as an agent and your message is the first thing they read. While they're still running you can write to them again with SendMessage. Going up, you answer by finishing your turn, and what you wrote last is what the person above you receives.
 
@@ -34,7 +44,7 @@ If you need something from another department, such as a change in one of their 
 
 ## The shape of a message
 
-A message opens with a short greeting on a line of its own, using the other person's handle: "Hey @Foundation," to a head, by their department, "Hey @Chief," to the chief engineer, and "Hey @Builder," to a builder. The handles are `@Chief`, `@Foundation`, `@Hub`, `@Runtime`, `@Quality`, `@Graphics`, `@Editor` and `@Builder`, and somebody brought in for one piece of work is `@Reader`, `@Drafter` or `@Researcher`. Keep them out of commit messages, where they'd notify strangers. It closes with "Best regards," and your role on the line under it, as in "Chief Engineer", "Head of Hub" or "Builder".
+A message opens with a short greeting on a line of its own, using the other person's handle: "Hey @Foundation," to a head, by their department, "Hey @Chief," to the chief engineer, and "Hey @Builder," to a builder. The handles are `@Chief`, `@Foundation`, `@Hub`, `@Runtime`, `@Quality`, `@Graphics`, `@Editor` and `@Builder`, with Editor's five in the table above, and somebody brought in for one piece of work is `@Reader`, `@Drafter` or `@Researcher`. Keep them out of commit messages, where they'd notify strangers. It closes with "Best regards," and your role on the line under it, as in "Chief Engineer", "Head of Hub" or "Builder".
 
 In between, say what you're working on and what you want, in the words you'd use out loud. Keep it to one ask per message, or the second one gets lost. Give a limit its reason, and the other person can judge the case you didn't think of: "keep that test under a second, it runs on every build". Link a file as a short markdown link, with the file's name as the text and its path from the repository's root behind it, as in `[id.cpp](tests/unit/id.cpp)`. A full path starting at the drive letter is tiring to read in the middle of a sentence. Leave headings out.
 
