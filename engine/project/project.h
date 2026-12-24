@@ -36,7 +36,8 @@ public:
     Result<Ok> save(Id scene, const Record& record);
     Result<Ok> erase(Id scene, Id object);
     std::filesystem::path file(Id scene, Id object) const;
-    // A key the file lacks has its default, and so does every key when the file is absent or can't be used.
+    // A key the file lacks, or holds a refused value for, has its default. So does every key when the file is absent or can't
+    // be used.
     Json settings(std::string_view topic, const Migrations& migrations) const;
     // Removes the temporary files that killed writes left. Only orrery-hub calls this, once it holds the workspace. Anything
     // else can open a project while a hub is saving, and would delete the file that was about to be swapped in.

@@ -2,6 +2,7 @@
 
 #include "core/jobs.h"
 #include "core/platform.h"
+#include "project/settings.h"
 
 #include <algorithm>
 #include <chrono>
@@ -257,8 +258,10 @@ Result<Ok> Project::erase(Id scene, Id object) {
 disk::path Project::file(Id scene, Id object) const { return base / objectFile(scene, object); }
 
 Json Project::defaults(std::string_view topic, const Migrations& migrations) {
-    if (topic == "simulation") return Json::Map{{"seed", 1}, {"tickRate", 60}, {"v", migrations.latest("settings")}};
-    return Json::Map();
+    Json standing{Json::Map()};
+    for (const auto& field : fields(topic)) standing[field.name] = field.fallback;
+    if (!standing.asMap().empty()) standing["v"] = migrations.latest("settings");
+    return standing;
 }
 
 Json Project::settings(std::string_view topic, const Migrations& migrations) const {
@@ -270,6 +273,9 @@ Json Project::settings(std::string_view topic, const Migrations& migrations) con
 
     for (const auto& [key, value] : standing.asMap())
         if (!held.value().has(key)) held.value()[key] = value;
+    // validate reports a refused value, and it still mustn't reach the game.
+    for (const auto& field : fields(topic))
+        if (!check(field, held.value()[field.name]).ok()) held.value()[field.name] = field.fallback;
     return held.value();
 }
 

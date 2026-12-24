@@ -2,6 +2,7 @@
 
 #include "core/jobs.h"
 #include "core/platform.h"
+#include "project/settings.h"
 
 #include <algorithm>
 #include <charconv>
@@ -176,16 +177,6 @@ static Scan scan(const Project& project, Id scene, const Schema& schema, const M
     return found;
 }
 
-// The kind of value, in the words a mismatch uses. 60 and 60.0 are different kinds, as their bytes differ.
-static const char* kind(const Json& value) {
-    if (value.isBool()) return "true or false";
-    if (value.isInt()) return "an integer with no decimal point";
-    if (value.isNumber()) return "a number with a decimal point";
-    if (value.isText()) return "text";
-    if (value.isList()) return "a list";
-    return value.isMap() ? "a map" : "null";
-}
-
 // What's wrong with project.json, a scene.json or a settings file.
 static void inspect(const Project& project, const Project::Document& document, const Migrations& migrations,
                     std::vector<Problem>& problems) {
@@ -215,16 +206,16 @@ static void inspect(const Project& project, const Project::Document& document, c
     if (!current.ok()) {
         problems.push_back(problem(file, current.error()));
     } else if (document.kind == "settings") {
-        const Json standing = Project::defaults(platform::spell(document.file.stem()), migrations);
-        // A topic the engine doesn't know has no defaults to hold its keys against.
-        if (!standing.asMap().empty()) {
+        const auto known = fields(platform::spell(document.file.stem()));
+        // A topic the engine doesn't know has no fields to hold its keys against.
+        if (!known.empty()) {
             for (const auto& [key, value] : held.asMap()) {
                 if (key == "v") continue;
-                if (!standing.has(key))
+                auto field = std::ranges::find(known, key, &Field::name);
+                if (field == known.end())
                     report("unknown", key, "There's no setting by that name. Check the spelling, or take it out.");
-                else if (std::string_view(kind(value)) != kind(standing[key]))
-                    problems.push_back(problem(
-                        file, {"mismatch", key, "That isn't the kind of value this setting takes.", kind(standing[key]), kind(value)}));
+                else if (auto taken = check(*field, value); !taken.ok())
+                    problems.push_back(problem(file, taken.error()));
             }
         }
     } else {

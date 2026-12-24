@@ -263,6 +263,11 @@ TEST_CASE_FIXTURE(House, "project, scene and settings files are each checked") {
         {"settings/simulation.json", "{\"v\": 1}", {"invalid "}},
         {"settings/simulation.json", "{\n  \"tickRate\": \"fast\",\n  \"v\": 1\n}\n", {"mismatch tickRate"}},
         {"settings/simulation.json", "{\n  \"tickRate\": 30.0,\n  \"v\": 1\n}\n", {"mismatch tickRate"}},
+        {"settings/simulation.json", "{\n  \"tickRate\": 0,\n  \"v\": 1\n}\n", {"range tickRate"}},
+        {"settings/simulation.json", "{\n  \"tickRate\": -5,\n  \"v\": 1\n}\n", {"range tickRate"}},
+        {"settings/simulation.json", "{\n  \"tickRate\": 1001,\n  \"v\": 1\n}\n", {"range tickRate"}},
+        {"settings/simulation.json", "{\n  \"seed\": -7,\n  \"tickRate\": 1,\n  \"v\": 1\n}\n", {}},
+        {"settings/simulation.json", "{\n  \"tickRate\": 1000,\n  \"v\": 1\n}\n", {}},
         {"settings/simulation.json", "{\n  \"speed\": 2,\n  \"v\": 1\n}\n", {"unknown speed"}},
         {"settings/mine.json", "{\n  \"speed\": \"any\",\n  \"v\": 1\n}\n", {}},
         {"settings/mine.json", "{ \"v\": 1 }", {"invalid "}},
@@ -285,6 +290,13 @@ TEST_CASE_FIXTURE(House, "project, scene and settings files are each checked") {
         else
             files::remove(target);
     }
+}
+
+TEST_CASE_FIXTURE(House, "a tickRate of 0 is told the least it can be") {
+    spill(folder / "settings/simulation.json", "{\n  \"tickRate\": 0,\n  \"v\": 1\n}\n");
+    auto found = problems();
+    REQUIRE(brief(found) == Lines{"settings/simulation.json range tickRate"});
+    CHECK(found[0].detail == "That's outside what this field allows. Expected at least 1. Got 0.");
 }
 
 TEST_CASE_FIXTURE(House, "a scene folder with no scene.json is reported, and its objects are still checked") {

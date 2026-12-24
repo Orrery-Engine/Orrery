@@ -416,6 +416,26 @@ TEST_CASE_FIXTURE(Folders, "a setting the file lacks reads as its default, and s
     }
 }
 
+TEST_CASE_FIXTURE(Folders, "a setting the engine refuses reads as its default and the others are kept") {
+    auto project = Project::create(folder, "Test", migrations).value();
+    struct Case {
+        const char* held;
+        int seed, tickRate;
+    };
+    const Case cases[] = {
+        {R"("seed": 7, "tickRate": 0)", 7, 60},      {R"("seed": 7, "tickRate": -5)", 7, 60},   {R"("seed": 7, "tickRate": 1001)", 7, 60},
+        {R"("seed": 7, "tickRate": 30.0)", 7, 60},   {R"("seed": "x", "tickRate": 30)", 1, 30}, {R"("seed": -7, "tickRate": 1)", -7, 1},
+        {R"("seed": 0, "tickRate": 1000)", 0, 1000},
+    };
+    for (const auto& each : cases) {
+        CAPTURE(each.held);
+        spill(folder / "settings/simulation.json", "{" + std::string(each.held) + ", \"v\": 1}");
+        auto read = project.settings("simulation", migrations);
+        CHECK(read["seed"] == orrery::Json(each.seed));
+        CHECK(read["tickRate"] == orrery::Json(each.tickRate));
+    }
+}
+
 TEST_CASE_FIXTURE(Folders, "a project works in a folder with spaces and letters from other scripts") {
     auto root = folder / u8"Low Water é 灯 مصباح";
     auto [project, scene] = lit(root);
