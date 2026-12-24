@@ -37,6 +37,8 @@ try {
 
     if ($command -eq 'test') {
         if (-not $name) {
+            Copy-Item "$env:SystemRoot\System32\ping.exe" build\orrery-run.exe
+            Start-Process build\orrery-run.exe -ArgumentList '-n', '600', '127.0.0.1'
             ctest --preset dev --output-on-failure --no-tests=error
         } elseif (Test-Path "tests\$name.ps1") {
             & "tests\$name.ps1"

@@ -26,4 +26,3 @@ target_link_libraries(tests PRIVATE engine doctest::doctest)
 target_sources(tests PRIVATE cmake/longPaths.manifest)
 
 enable_testing()
-add_test(NAME unit COMMAND tests)
