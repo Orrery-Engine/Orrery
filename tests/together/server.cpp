@@ -25,7 +25,7 @@ namespace files = std::filesystem;
 
 namespace {
 
-const std::string token = "0123456789abcdef0123456789abcdef";
+const std::string token = "these-words-stand-in-for-a-token";
 const std::string door = "e_ddykaf3a78p6", lamp = "e_kk91haf11gg0";
 const std::string listing = R"({"jsonrpc":"2.0","id":1,"method":"scene.list","params":{"maker":"remy"}})";
 
