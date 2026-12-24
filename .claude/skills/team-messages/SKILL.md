@@ -21,7 +21,7 @@ The director decides what Orrery is. The chief engineer is the main session, the
 
 A head's builders are `builder` agents, and they exist for one job.
 
-Sometimes the chief engineer brings somebody in for one piece of work who belongs to no department, such as a reader for a plan, a drafter or a researcher. They're staff for as long as the work lasts, and they're written to as anybody else is: a greeting by what they're doing, such as "Hey @Reader,", a short message, and the detail in a notes file. A list of questions for a reader is detail, so it goes in the notes. The director reads these messages too, and a brief written as though to a tool is the first thing they see of the work.
+Sometimes the chief engineer brings somebody in for one piece of work who belongs to no department. There are three such agents: `reader`, who reads a piece of work cold, `drafter`, who drafts a document such as a stage's plan, and `researcher`, who finds something out from outside the repo. Each has a file in `.claude/agents` that names its model, as the heads and the builder do, and nobody is started as a plain agent on whatever model the chief engineer happens to be running. They're staff for as long as the work lasts, and they're written to as anybody else is: a greeting by what they're doing, such as "Hey @Reader,", a short message, and the detail in a notes file. A list of questions for a reader is detail, so it goes in the notes. The director reads these messages too, and a brief written as though to a tool is the first thing they see of the work.
 
 ## Who you write to, and how
 
