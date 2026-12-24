@@ -67,9 +67,10 @@ jobs:
 
             # Fetched now rather than taken from the event, which keeps the description as it was. That way a re-run
             # sees a fixed one. It goes into a variable and never into the script's text, where anybody could write
-            # shell.
+            # shell. Dependabot can't write the line, so its pull requests are let off, by who opened them: the actor
+            # changes to whoever re-runs a job.
             - name: the pull request names its issue
-              if: ${{ !cancelled() }}
+              if: ${{ !cancelled() && github.event.pull_request.user.login != 'dependabot[bot]' }}
               shell: pwsh
               env:
                   GH_TOKEN: ${{ github.token }}
