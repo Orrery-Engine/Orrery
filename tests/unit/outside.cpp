@@ -651,6 +651,97 @@ TEST_CASE_FIXTURE(Edited, "an instance that would give an object an ID a file ha
     CHECK(listed().empty());
 }
 
+TEST_CASE_FIXTURE(Edited, "writes to an instance are stale while its prefab's file differs, until it's put back") {
+    const auto box = first, lid = crate(box);
+    call("remy", "object.set", setting(lid, "light.lumens", "450"));
+    const auto whole = slurp(prefabFile());
+    auto changed = orrery::parse(whole).value();
+    changed["objects"][top]["light"]["lumens"] = 7.0;
+
+    spill(prefabFile(), orrery::write(changed));
+    take({prefabFile()});
+    REQUIRE(listed() == std::vector<std::string>{spelled(prefabFile())});
+    CHECK(hub->problems()[0].code == "stale");
+    const auto detail = hub->problems()[0].detail;
+    CHECK(detail.find("prefabs/p_222222222222.json") != std::string::npos);
+
+    const auto before = snapshot(folder);
+    const auto fresh = "{\"name\": \"More\", \"scene\": \"Room\", \"prefab\": \"" + crated + "\"}";
+    const std::vector<std::pair<std::string, std::string>> writes = {
+        {"object.set", setting(box, "name", "\"Chest\"")},
+        {"object.set", setting(lid, "light.lumens", "7")},
+        {"object.delete", idOnly(box)},
+        {"object.delete", idOnly(room)},
+        {"object.create", fresh},
+        {"undo", "{}"},
+    };
+    for (const auto& [method, params] : writes) {
+        CAPTURE(method);
+        CAPTURE(params);
+        const auto refused = call("remy", method, params);
+        REQUIRE_FALSE(refused.ok());
+        CHECK(refused.error().code == "stale");
+        CHECK(refused.error().detail == detail);
+    }
+    CHECK(snapshot(folder) == before);
+    CHECK(value(lid, "light", "lumens") == Json(450.0));
+    CHECK(call("remy", "object.set", setting(door, "name", "\"Hatch\"")).ok());
+
+    spill(prefabFile(), whole);
+    take({prefabFile()});
+    CHECK(listed().empty());
+    CHECK(call("remy", "object.set", setting(lid, "light.lumens", "7")).ok());
+}
+
+TEST_CASE_FIXTURE(Edited, "an instance's file changed or deleted while its prefab is stale waits") {
+    const auto box = first, lid = crate(box);
+    const auto whole = slurp(prefabFile());
+    const auto placed = slurp(file(box));
+    spill(prefabFile(), whole + "{");
+    take({prefabFile()});
+    const auto before = hub->hash(scene);
+
+    spill(file(box), object(box, "Chest", Json::Map{{"parent", room}, {"prefab", crated}}));
+    take({file(box)});
+    CHECK(hub->hash(scene) == before);
+    CHECK(listed().size() == 2);
+    for (const auto& problem : hub->problems()) CHECK(problem.code == "stale");
+
+    files::remove(file(box));
+    take({file(box)});
+    CHECK(hub->hash(scene) == before);
+    CHECK(listed().size() == 2);
+
+    spill(file(box), placed);
+    spill(prefabFile(), whole);
+    take({prefabFile()});
+    CHECK(listed().empty());
+    CHECK(has(lid));
+    CHECK(reloaded(scene) == hub->hash(scene));
+}
+
+TEST_CASE_FIXTURE(Edited, "a prefab's file that's deleted is stale until it's back") {
+    spill(prefabFile(), cratePrefab());
+    open();
+    files::remove(prefabFile());
+    hub->rescan();
+    REQUIRE(listed() == std::vector<std::string>{spelled(prefabFile())});
+    CHECK(hub->problems()[0].code == "stale");
+
+    spill(prefabFile(), cratePrefab());
+    hub->rescan();
+    CHECK(listed().empty());
+}
+
+TEST_CASE_FIXTURE(Edited, "a prefab made through the hub isn't stale when the hub looks at its file") {
+    open();
+    const auto made = call("remy", "prefab.create", "{\"from\": \"" + lamp + "\"}").value();
+    take({prefabFile(made["prefab"].asText()), file(lamp)});
+    hub->rescan();
+    CHECK(listed().empty());
+    CHECK(call("remy", "object.set", setting(lamp, "name", "\"Torch\"")).ok());
+}
+
 TEST_CASE_FIXTURE(Edited, "temporary files and the hub's own folder are passed over") {
     open();
     auto temporary = file(first);

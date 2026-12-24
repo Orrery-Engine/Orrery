@@ -156,6 +156,16 @@ TEST_CASE_FIXTURE(Watched, "a pull's instances written ahead of their new prefab
     spill(folder / "prefabs" / "p_222222222222.json", cratePrefab());
     auto in = [&](const std::string& box) { return call("kit", "object.get", idOnly(lid(box))).ok(); };
     CHECK(until([&] { return std::ranges::all_of(boxes, in) && hub->problems().empty(); }));
+
+    // A folder that's renamed is told of by its own path alone.
+    // Windows refuses while the hub or a scanner still has a file in there open.
+    auto moved = [&] {
+        std::error_code busy;
+        files::rename(folder / "prefabs", folder / "aside", busy);
+        return !busy || files::exists(folder / "aside");
+    };
+    CHECK(until(moved));
+    CHECK(until([&] { return hub->problems().size() == 1 && hub->problems()[0].code == "stale"; }));
 }
 
 TEST_CASE_FIXTURE(Watched, "a rescan finds a change the watcher never reported") {

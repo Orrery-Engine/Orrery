@@ -109,6 +109,9 @@ private:
     bool taken(Id object, Id besides = {}) const;
     std::string place(Id scene, Id object) const; // an object's file as a Problem names it
     std::string owner(Id object) const;           // the file of whatever has an ID
+    // The stale refusal, when this prefab's file, or that of an instance the command would write, no longer matches.
+    std::optional<Error> outdated(Id prefab) const;
+    std::optional<Error> outdated(const World& world, const Command& command) const;
 
     // These are in outside.cpp. reconcile takes the lock itself, and the rest are called with it held.
     void reconcile(const std::vector<Project::Document>& documents, std::set<std::filesystem::path> pending, const Hashes* first);

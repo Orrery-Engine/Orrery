@@ -245,6 +245,11 @@ void Hub::reviewPrefab(const disk::path& path) {
     if (held == prefabs.end()) {
         if (present && id.ok())
             if (auto read = project.prefab(id.value(), schema, migrations); read.ok()) prefabs.emplace(id.value(), std::move(read.value()));
+    } else {
+        // Laid out by us, so that a change of layout and the hub's own write are no change.
+        const auto read = project.prefab(id.value(), schema, migrations);
+        if (!read.ok() || writePrefab(read.value()) != writePrefab(held->second))
+            found = {{file, 0, "stale", "", file + " has changed or gone since the hub read it. Start the hub again to take it in."}};
     }
 
     list(file, std::move(found));
@@ -300,6 +305,10 @@ bool Hub::accept(const disk::path& path, const Entry& entry, std::set<disk::path
 
     // Empty for an object that isn't an instance, or that the hub hasn't got.
     const Id was = origin ? origin->prefab : Id{};
+    // The file may be written for what the prefab's file says now.
+    for (auto prefab : {was, record.prefab})
+        if (auto stale = outdated(prefab)) return refused(*stale);
+
     if (holder && holder != scene) {
         std::error_code failed;
         if (disk::status(project.file(holder, record.id), failed).type() != disk::file_type::not_found)
@@ -373,6 +382,11 @@ bool Hub::drop(const disk::path& path, const Entry& entry, std::set<disk::path>&
             again.insert(path);
             return true;
         }
+        if (const auto origin = scenes.at(scene).world->origin(entry.name))
+            if (auto stale = outdated(origin->prefab)) {
+                refuse(entry.file, {{entry.file, 0, stale->code, "", stale->detail}});
+                return false;
+            }
         if (!adopt(scene, {{"object.delete", Json::Map{{"id", entry.name.text()}}, outsideMaker}}, again).ok()) return false;
     }
 

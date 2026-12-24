@@ -352,6 +352,12 @@ Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted)
         return Error{"taken", path, detail, "", id.text()};
     };
     for (const auto& command : wanted) {
+        // Saving would leave out an override that equals the old prefab's value, and the value would change at the next start.
+        if (auto stale = outdated(world, command)) {
+            back();
+            return *stale;
+        }
+
         const bool creating = command.method == "object.create", extracting = command.method == "prefab.create";
         if (creating) {
             auto id = Id::parse(command.params["id"].asText());
@@ -474,6 +480,33 @@ Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted)
     reverse.seq = latest;
     return made;
 }
+
+// The refusal for a write to an instance of this prefab, while the prefab's file is listed as stale.
+std::optional<Error> Hub::outdated(Id prefab) const {
+    const auto file = platform::spell(Project::prefabFile(prefab).generic_wstring());
+    for (const auto& fault : faults)
+        if (fault.code == "stale" && fault.file == file) return Error{"stale", "", fault.detail, "", prefab.text()};
+
+    return {};
+}
+
+
+// The same for whatever instance a command would write, delete or place.
+std::optional<Error> Hub::outdated(const World& world, const Command& command) const {
+    const bool creating = command.method == "object.create";
+    const auto named = Id::parse(command.params[creating ? "prefab" : "id"].asText());
+    if (!named.ok()) return {};
+    if (creating) return outdated(named.value());
+    if (!world.has(named.value())) return {};
+
+    const auto written = command.method == "object.delete" ? subtree(world, named.value()) : std::set<Id>{named.value()};
+    for (auto object : written)
+        if (const auto origin = world.origin(object))
+            if (auto stale = outdated(origin->prefab)) return stale;
+
+    return {};
+}
+
 
 void Hub::unapply(World& world, const std::vector<Applied>& done) {
     // An inverse of what just went in can't be refused, and value() throws if one ever is.
