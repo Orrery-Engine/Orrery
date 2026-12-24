@@ -2,7 +2,7 @@
 
 Author: Alejandro Vicente Vasquez
 Date: 24 December 2026
-Revision: 7
+Revision: 8
 Status: approved by the owner. Stage 0 is being built.
 
 ## Tags and terms
@@ -35,6 +35,8 @@ A C++ game engine for first-person, third-person, top-down and 2D games, made fo
 Its main feature is that many makers change one game at the same time, and each can run the game to check their own change. No engine found in the research does this [summary]. Unreal's and Unity's MCP servers, and the community ones for Godot, each connect to one editor process [source 1, 15, 13].
 
 The owner set two further aims on 24 December: high-quality graphics, and speed in the game, the editor and the makers' runners. Section 9 turns both into targets.
+
+The owner added a third aim the same day: nobody waits to see a colleague's work. The level is a shared board, the way a Miro board is for a team. Every maker is on it at once, each sees where the others are, and each sees what the others are making while it's still half made. The wait this removes is the one where a colleague's work can't be seen until they've finished it and handed it over.
 
 ## 2. Evidence from Zombies2
 
@@ -90,6 +92,7 @@ The gap is an engine where many makers write to one project and each proves a ch
 5. The editor stays inside its frame budget on the largest scene and never waits on an import or a build. It also passes the list in section 10.
 6. Zombies2's reload, HUD, audio and zombies can be built to the standard its design asks for.
 7. First-person, third-person, top-down and 2D games use the same engine, with the camera as a component.
+8. Every maker sees every other maker's work in the level as it's made, finished or not. Nobody waits for a hand-over to see it.
 
 **Non-goals** (not now)
 
@@ -117,6 +120,7 @@ The gap is an engine where many makers write to one project and each proves a ch
 8. **Reads change nothing, and a failure is a structured error.** Loading an old file doesn't rewrite it.
 9. **No duplicate systems.** One game UI system, one lighting path, one object model, one timeline. Interchangeable back ends behind one interface, such as an upscaler per GPU vendor, don't count.
 10. **Budgets are measured.** Each performance budget in section 9 has a benchmark, and a change that breaks a budget fails. The figures are guesses until first measured. After that only the owner changes one.
+11. **One shared level by default.** Makers work in the same live level and see each other's unfinished work. A workspace of one's own is the exception (section 8).
 
 The engine's own source follows `.claude/skills/how-we-write-code/SKILL.md`: short whole-word names, one topic per file, and a function or class only where it has earned its place.
 
@@ -179,11 +183,15 @@ Files also change outside the hub: a git pull, a hand edit, or the CLI working w
 
 ### Workspaces
 
-- **Different jobs, different workspaces.** A maker's unfinished work stays out of everyone else's checks. Finished work joins by a git merge. A validate command then reads every merged file, since a merge can produce a file that parses and is still wrong.
-- **Same job, same workspace.** Makers sharing a job connect to one hub and see each other's commands as they land. Each starts its own runner.
+- **One shared workspace is where the team works.** Every maker on a game connects to the same hub and works in the same level. Each sees the others' commands as they land and where the others are (Presence, below). Unfinished work is visible to everybody from its first change. Each maker starts their own runner.
+- **A workspace of one's own is the exception.** It's for work that would break the level for everybody while it's half done, such as restructuring a whole scene. It joins the shared one by a git merge. A validate command then reads every merged file, since a merge can produce a file that parses and is still wrong.
 - **Watching.** The editor can attach to any workspace's hub.
 
-Claims on an object ("Remy is working on this") and per-maker drafts inside a shared workspace come in stage 6. So does live editing across computers. Until then a hub answers only its own machine, and people on other machines work in workspaces of their own and merge.
+This is about the game: its levels, objects, assets, settings and scripts. The engine's own C++ still goes through a branch and a pull request, because half-written code compiles for nobody.
+
+Sharing has a cost, and the first version of this design gave each job its own workspace to avoid it. A maker's check now runs in a level that holds everybody's unfinished work, so it can fail because of something a neighbour has half made. Three things keep that workable [call]. A check's report names the maker who last changed each object it failed on, so a maker can tell their own fault from somebody else's. A runner started for a check takes the level as it stood at one point in the hub's order, so the level doesn't change under a check halfway through. And drafts, where a maker's unfinished change is seen by everybody and counted by nobody's checks until they call it ready, are planned for stage 6 and move earlier if this starts to hurt.
+
+Claims on an object ("Remy is working on this") come in stage 6. So does live editing across computers. Until then a hub answers only its own machine, and people on other machines work in workspaces of their own and merge.
 
 ### Presence
 
