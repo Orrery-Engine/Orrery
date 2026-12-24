@@ -97,6 +97,8 @@ All of these pages are skills in `.claude/skills`. The agents in `.claude/agents
 
 When a job teaches a department something, its head adds it to the department's page under a heading called Lessons, with what happened and what we do now.
 
+What the director has sent back is on a page for the whole team, `what-gets-sent-back`, sorted by kind. Read the part that fits before you hand work up. The chief engineer adds to it the day something new is sent back.
+
 ## What gets said on the way up
 
 A finished job comes up as two things. The report file holds the detail: what was built, the commits, what the tests did, what was sent back, and anything later jobs need to know. The message is short. It says whether the job is done, what the person above has to decide or act on now, and where the report is. `team-messages` shows one of each kind.
