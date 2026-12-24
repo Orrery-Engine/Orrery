@@ -1,0 +1,149 @@
+name: ci
+
+# Merging runs nothing again. main has to be up to date before a merge, so what passed is what lands.
+on:
+    pull_request:
+
+concurrency:
+    group: ci-${{ github.ref }}
+    cancel-in-progress: true
+
+permissions:
+    contents: read
+
+# Three jobs and no more, because GitHub rounds each one up to a whole minute.
+jobs:
+    # Everything that can be read from the files, on Linux, where a minute costs half what it does on Windows. A broken
+    # rule stops here, before anything is built. Each check runs whatever the one before it found, so that one run
+    # shows everything that's wrong.
+    rules:
+        runs-on: ubuntu-24.04
+        timeout-minutes: 5
+        permissions:
+            contents: read
+            pull-requests: read
+        outputs:
+            build: ${{ steps.changes.outputs.build }}
+        steps:
+            # The whole history, for the list of commits. What's checked out is the pull request already merged into
+            # its base: HEAD^1 is the base and HEAD^2 the branch's tip.
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+                  fetch-depth: 0
+
+            # First, so that a change that weakens a rule is turned away by the rule's own test.
+            - name: the rules' own tests
+              shell: pwsh
+              run: ./tests/rules.ps1
+
+            # Renames stay off, or a source file moved into docs would show only under its new name.
+            - name: does this need a build
+              id: changes
+              if: ${{ !cancelled() }}
+              shell: pwsh
+              run: |
+                  $paths = git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD
+                  if ($LASTEXITCODE) { exit $LASTEXITCODE }
+                  $build = ./.github/scripts/builds.ps1 $paths
+                  "Build: $build"
+                  "build=$build" >> $env:GITHUB_OUTPUT
+
+            - name: engine rules
+              if: ${{ !cancelled() }}
+              shell: pwsh
+              run: ./.github/scripts/rules.ps1 .
+
+            # The rule lives in the hook, so a laptop with the hook on and this job can't disagree.
+            - name: commit messages
+              if: ${{ !cancelled() }}
+              run: |
+                  commits=$(git rev-list HEAD^1..HEAD^2)
+                  failed=0
+                  for commit in $commits; do
+                      git log -1 --format=%B "$commit" > "$RUNNER_TEMP/message"
+                      if ! said=$(sh .githooks/commit-msg "$RUNNER_TEMP/message"); then
+                          echo "::error::Commit $(git rev-parse --short "$commit") was refused. $said A branch with a pull request open isn't rewritten, so ask your head how to replace it."
+                          failed=1
+                      fi
+                  done
+                  exit $failed
+
+            # Fetched now rather than taken from the event, which keeps the description as it was. That way a re-run
+            # sees a fixed one. It goes into a variable and never into the script's text, where anybody could write
+            # shell.
+            - name: the pull request names its issue
+              if: ${{ !cancelled() }}
+              shell: pwsh
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  NUMBER: ${{ github.event.pull_request.number }}
+              run: |
+                  $description = gh api "repos/$env:GITHUB_REPOSITORY/pulls/$env:NUMBER" --jq '.body // ""'
+                  if ($LASTEXITCODE) { exit $LASTEXITCODE }
+                  ./.github/scripts/issue.ps1 ($description -join "`n")
+
+    # The build and the tests, by the script a person runs, so the two can't drift apart. Named by version, so that the
+    # compiler changes when somebody changes this line.
+    build:
+        needs: rules
+        if: needs.rules.outputs.build == 'true'
+        runs-on: windows-2025-vs2026
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            # The libraries' sources, and nothing compiled: a build folder kept between runs could pass on old code. The
+            # subbuild folders are how FetchContent knows a source is already there, and without them it clones again.
+            # No fallback key, so a changed pin starts from nothing.
+            - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: |
+                      build/dev/_deps/*-src
+                      build/dev/_deps/*-subbuild
+                  key: deps-windows-2025-vs2026-${{ hashFiles('cmake/deps.cmake') }}
+
+            - name: build and test
+              shell: pwsh
+              run: ./tools/dev.ps1 test
+
+            - name: summary
+              if: always()
+              shell: pwsh
+              run: ./.github/scripts/summary.ps1 >> $env:GITHUB_STEP_SUMMARY
+
+            # The tests start real hubs and stop them. One still running means a test let it go.
+            - name: nothing is left running
+              if: always()
+              shell: pwsh
+              run: |
+                  $left = @(Get-Process orrery-hub, orrery -ErrorAction SilentlyContinue)
+                  foreach ($each in $left) {
+                      "::error::$($each.ProcessName) (process $($each.Id)) was still running after the tests. Find the test that started it and stop it there."
+                      Stop-Process -Id $each.Id -Force
+                  }
+                  if ($left.Count) { exit 1 }
+
+    # The only check the branch rule asks for. A build nothing needed may be skipped; every other ending fails.
+    gate:
+        if: always()
+        needs: [rules, build]
+        runs-on: ubuntu-24.04
+        timeout-minutes: 2
+        steps:
+            - env:
+                  RULES: ${{ needs.rules.result }}
+                  BUILD: ${{ needs.build.result }}
+                  NEEDED: ${{ needs.rules.outputs.build }}
+              run: |
+                  if [ "$RULES" != success ]; then
+                      echo "::error::The rules job ended in $RULES. Its log says what to change."
+                      exit 1
+                  fi
+                  if [ "$BUILD" = success ] || { [ "$BUILD" = skipped ] && [ "$NEEDED" = false ]; }; then
+                      exit 0
+                  fi
+                  echo "::error::The build job ended in $BUILD. Its log says why."
+                  exit 1
