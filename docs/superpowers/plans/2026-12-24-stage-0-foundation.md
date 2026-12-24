@@ -48,7 +48,7 @@ Conditions the spec implies and a person would hit, most likely first. Each has 
 
 ## File Structure
 
-```
+```text
 CMakeLists.txt  CMakePresets.json  AGENTS.md  .gitignore  .gitattributes
 cmake/deps.cmake            pinned dependencies
 tools/dev.ps1               build, test and bench from a plain PowerShell
@@ -73,7 +73,7 @@ docs/budgets.md             measured figures, written by Task 16
 
 A project on disk:
 
-```
+```text
 project.json                              {"name": "...", "v": 1}
 settings/simulation.json                  {"seed": 1, "tickRate": 60, "v": 1}
 scenes/<sceneId>/scene.json               {"id": "...", "name": "...", "v": 1}
