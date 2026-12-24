@@ -4,6 +4,8 @@ name: ci
 # gate is the one check a merge waits for. Merging runs nothing again, so main has to be up to date before a merge.
 on:
     pull_request:
+        # Marking a draft ready has to start the build, and ready_for_review isn't among the types listened to unasked.
+        types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
     group: ci-${{ github.ref }}
@@ -26,34 +28,43 @@ jobs:
     lint:
         uses: ./.github/workflows/ci-lint.yml
 
+    # A draft isn't built, since Windows minutes are paid for.
     build:
         needs: rules
-        if: needs.rules.outputs.build == 'true'
+        if: needs.rules.outputs.build == 'true' && !github.event.pull_request.draft
         uses: ./.github/workflows/ci-build.yml
 
-    # A build nothing needed may be skipped. Every other ending but success fails.
+    # Fails if a job did, or if a build was needed and didn't run.
     gate:
+        # GitHub counts a skipped check as passed, so a gate that was skipped would let a merge through.
         if: always()
         needs: [rules, lint, build]
         runs-on: ubuntu-24.04
         timeout-minutes: 2
         steps:
-            - env:
-                  RULES: ${{ needs.rules.result }}
-                  LINT: ${{ needs.lint.result }}
-                  BUILD: ${{ needs.build.result }}
-                  NEEDED: ${{ needs.rules.outputs.build }}
+            - shell: pwsh
+              env:
+                  NEEDS: ${{ toJSON(needs) }}
+                  DRAFT: ${{ github.event.pull_request.draft }}
               run: |
-                  if [ "$RULES" != success ]; then
-                      echo "::error::The rules job ended in $RULES. Its log says what to change."
-                      exit 1
-                  fi
-                  if [ "$LINT" != success ]; then
-                      echo "::error::The lint job ended in $LINT. Its log says what to change."
-                      exit 1
-                  fi
-                  if [ "$BUILD" = success ] || { [ "$BUILD" = skipped ] && [ "$NEEDED" = false ]; }; then
-                      exit 0
-                  fi
-                  echo "::error::The build job ended in $BUILD. Its log says why."
-                  exit 1
+                  $needs = $env:NEEDS | ConvertFrom-Json -AsHashtable
+                  $failed = $false
+                  foreach ($job in $needs.Keys) {
+                      $result = $needs[$job].result
+                      if ($result -notin 'success', 'skipped') {
+                          "::error::The $job job ended in $result. Its log says what to change."
+                          $failed = $true
+                      }
+                  }
+
+                  # A skipped build passes only when rules answered false. No answer at all isn't false.
+                  $answer = $needs.rules.outputs.build
+                  if ($needs.build.result -eq 'skipped' -and $answer -ne 'false') {
+                      $failed = $true
+                      if ($env:DRAFT -eq 'true' -and $answer -eq 'true') {
+                          '::error::This pull request is a draft, so the build has not run. When the job is done and tools/dev.ps1 test passes on your own machine, mark it ready.'
+                      } else {
+                          "::error::The build was skipped, and rules didn't say it could be (its answer was '$answer'). If rules passed, check the step 'does this need a build' in ci-rules.yml and the outputs that carry its answer here."
+                      }
+                  }
+                  exit [int]$failed
