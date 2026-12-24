@@ -1,0 +1,62 @@
+# Working on Orrery
+
+Orrery is a C++ game engine. This page is how a job gets from an issue to a merged pull request. [how-we-work](.claude/skills/how-we-work/SKILL.md) says who does what, and [AGENTS.md](AGENTS.md) says how to build and test.
+
+## Start with an issue
+
+Every job gets an issue before any code. Something as small as a typo can go without one, as long as its pull request says why. There are forms for a job from a stage's plan, a bug, and a change to the [design](docs/2026-12-24-engine-vision-and-design.md). The director decides design changes, so nothing gets built for one until there's an answer on its issue.
+
+`gh issue create` doesn't show the forms. If you open one that way, write the same headings and add the labels yourself.
+
+## Branch and worktree
+
+Cut the branch from `origin/main` and name it for the issue's number and what's in it, like `12-edits-from-outside`. It gets a worktree of its own, so that nobody else's half-finished work is in your folder.
+
+```powershell
+git fetch origin
+git worktree add .worktrees/12-edits-from-outside -b 12-edits-from-outside origin/main
+cd .worktrees/12-edits-from-outside
+```
+
+## Commits
+
+Keep them small, and add files by path with `git add <paths>`.
+
+The subject is an instruction in sentence case, such as "Refuse to put an object under its own child", in 72 characters or fewer, with no full stop and no `fix:` in front. Leave out any line naming an AI tool as co-author. [how-we-write](.claude/skills/how-we-write/SKILL.md) has more on what a message says, and [how-we-write-code](.claude/skills/how-we-write-code/SKILL.md) covers the code.
+
+A hook in `.githooks` checks the message as you commit. Turn it on once after cloning:
+
+```powershell
+git config core.hooksPath .githooks
+```
+
+Every worktree of a clone shares that setting.
+
+## Pull request
+
+When the job is done and `tools/dev.ps1 test` passes, the department head pushes the branch and opens the pull request.
+
+```powershell
+git push -u origin HEAD
+gh pr create --base main --title "Pick up edits made outside the hub" --body-file <file>
+```
+
+Write the body in the file under the headings from the [template](.github/PULL_REQUEST_TEMPLATE.md). It needs one of these at the start of a line: `Closes #12`, `Part of #12`, or `No issue:` and the reason.
+
+Your branch has to be up to date with `main` before it merges, because merging runs nothing again. To catch up, merge `main` into it. Never rebase or force-push a branch that has a pull request open.
+
+## What has to pass
+
+A merge needs the check called `gate`. It passes when `rules` has passed, and `build` has either passed or had nothing to do.
+
+`rules` runs on Linux. It checks that only `engine/core/windows.cpp` includes `<windows.h>`, that includes between the engine's folders point one way, that every library in `cmake/deps.cmake` is pinned to a commit with its tag beside it, that the commit messages follow the rule above, and that the pull request has its issue line. If the issue line is all that's missing, fix the description and re-run the failed job.
+
+`build` runs `tools/dev.ps1 test` on Windows from a clean build. It starts after `rules` passes, and it's skipped when a pull request only changes documents, pages or prototypes.
+
+`tools/dev.ps1 test rules` tests the checks themselves, for when you change `.github/scripts/rules.ps1`.
+
+Windows minutes count double while the repo is private, so test on your own machine first and push once.
+
+## Merge
+
+The chief engineer reads and runs the work, and merges it with a merge commit once `gate` is green and the director has said so. Nobody else merges.
