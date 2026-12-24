@@ -1059,3 +1059,58 @@ TEST_CASE_FIXTURE(Desk, "nothing goes back under an object that another maker ha
     CHECK(call("kit", "undo").ok());
     CHECK(files::exists(file(box)));
 }
+
+namespace {
+
+struct Described {
+    orrery::Schema schema;
+    orrery::Migrations migrations;
+    Described() { orrery::builtin(schema); }
+
+    orrery::Result<Json> describe(const std::string& params) {
+        return Hub::describe(orrery::Commands(schema, migrations), orrery::parse(params).value());
+    }
+};
+
+} // namespace
+
+TEST_CASE_FIXTURE(Described, "describe lists the hub's methods beside the world's") {
+    auto all = describe("{}").value();
+    for (auto name : {"changes", "notices", "redo", "scene.create", "scene.list", "status", "undo", "object.set"})
+        CHECK_MESSAGE(all["methods"][name].isText(), name);
+    CHECK(all["components"] == Json(Json::List{"light", "transform"}));
+}
+
+TEST_CASE_FIXTURE(Described, "describe gives a method's params, the scene one included") {
+    CHECK(describe(R"({"method": "object.create"})").value()["scene"].isText());
+    CHECK(describe(R"({"method": "object.create"})").value()["name"].isText());
+    CHECK(describe(R"({"method": "object.list"})").value()["scene"].isText());
+    CHECK(describe(R"({"method": "changes"})").value()["since"].isText());
+    CHECK(describe(R"({"method": "status"})").value() == Json(Json::Map()));
+    CHECK(!describe(R"({"method": "object.set"})").value().has("scene"));
+    CHECK(describe(R"({"component": "light"})").value()["fields"].isMap());
+}
+
+TEST_CASE_FIXTURE(Described, "describe says where to ask changes from to get no stale notices") {
+    auto note = describe("{}").value()["methods"]["changes"].asText();
+    CHECK(note.find("from 0") != std::string::npos);
+}
+
+TEST_CASE_FIXTURE(Described, "describe refuses a name it doesn't know") {
+    for (auto [params, path] : {std::pair{R"({"method": "object.fly"})", "method"}, std::pair{R"({"component": "wings"})", "component"},
+                                std::pair{R"({"metod": "status"})", "metod"}}) {
+        auto refused = describe(params);
+        REQUIRE(!refused.ok());
+        CHECK(refused.error().code == "unknown");
+        CHECK(refused.error().path == path);
+    }
+    CHECK(describe(R"({"method": "status", "component": "light"})").error().code == "invalid");
+}
+
+TEST_CASE_FIXTURE(Described, "the methods that change the project are told from the ones that only read it") {
+    orrery::Commands commands(schema, migrations);
+    for (auto name : {"object.create", "object.delete", "object.set", "object.add", "object.remove", "scene.create", "undo", "redo"})
+        CHECK_MESSAGE(Hub::writes(commands, name), name);
+    for (auto name : {"object.get", "object.list", "scene.list", "status", "changes", "notices", "object.fly"})
+        CHECK_MESSAGE(!Hub::writes(commands, name), name);
+}

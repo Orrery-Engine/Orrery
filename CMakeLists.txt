@@ -24,6 +24,10 @@ add_executable(orrery-hub apps/hub/main.cpp)
 target_link_libraries(orrery-hub PRIVATE engine)
 target_sources(orrery-hub PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 
+add_executable(orrery apps/cli/main.cpp)
+target_link_libraries(orrery PRIVATE engine)
+target_sources(orrery PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
+
 file(GLOB_RECURSE testFiles CONFIGURE_DEPENDS tests/*.cpp)
 add_executable(tests ${testFiles})
 target_link_libraries(tests PRIVATE engine doctest::doctest)

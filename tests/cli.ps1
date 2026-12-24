@@ -1,4 +1,4 @@
-# Runs orrery-hub as somebody would, on copies of samples/minimal. tools/dev.ps1 test cli runs it, after a build.
+# Runs orrery-hub and orrery as somebody would, on copies of samples/minimal. tools/dev.ps1 test cli runs it, after a build.
 # A hub's token is never printed, so a failed check says what was wrong without showing what it read.
 
 $ErrorActionPreference = 'Stop'
@@ -66,6 +66,14 @@ function Send-Status($address, $headers) {
         -ContentType 'application/json' -Body '{"jsonrpc":"2.0","id":1,"method":"status","params":{"maker":"cli"}}'
 }
 
+# The object as the hub itself holds it, asked without going through orrery.
+function Get-Held($address, $object) {
+    $body = "{`"jsonrpc`":`"2.0`",`"id`":1,`"method`":`"object.get`",`"params`":{`"maker`":`"cli`",`"id`":`"$object`"}}"
+    $reply = Invoke-WebRequest -UseBasicParsing -Method Post -Uri "http://127.0.0.1:$($address.port)/rpc" `
+        -Headers @{ Authorization = "Bearer $($address.token)" } -ContentType 'application/json' -Body $body
+    ($reply.Content | ConvertFrom-Json).result
+}
+
 function Confirm-Answers($address) {
     $answer = (Send-Status $address @{ Authorization = "Bearer $($address.token)" }).Content | ConvertFrom-Json
     Confirm-That ($null -ne $answer.result.seq) "status didn't come back with a seq"
@@ -111,6 +119,114 @@ public static class Keys {
     $sender = Start-Process (Get-Process -Id $PID).Path -ArgumentList "-NoProfile -EncodedCommand $encoded" -PassThru -WindowStyle Hidden
     $started.Add($sender)
     Confirm-That ($sender.WaitForExit(20000)) "the process sending the key didn't end"
+}
+
+# ---- orrery, the command line ----
+
+$orrery = "$PSScriptRoot\..\build\dev\orrery.exe"
+$door = 'e_ddykaf3a78p6'
+$lamp = 'e_kk91haf11gg0'
+# Outside plain English, and no single code page spells it.
+$foreign = "Zo$([char]0xEB) $([char]0x706F)"
+
+# ProcessStartInfo takes one line, which the program splits again by the C runtime's rules.
+function Format-Argument($argument) {
+    '"' + ($argument -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"'
+}
+
+# Starts it in a folder, with ORRERY_MAKER set to $maker or not set at all.
+function Start-Orrery($folder, [string[]]$arguments, $maker) {
+    $start = [Diagnostics.ProcessStartInfo]::new($orrery)
+    $start.Arguments = @($arguments | ForEach-Object { Format-Argument $_ }) -join ' '
+    $start.WorkingDirectory = $folder
+    # It shares this console. A new one for each cost up to a second, and the writes meant to start together didn't.
+    $start.UseShellExecute = $false
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $start.StandardOutputEncoding = [Text.UTF8Encoding]::new()
+    $start.StandardErrorEncoding = [Text.UTF8Encoding]::new()
+    $start.EnvironmentVariables.Remove('ORRERY_MAKER')
+    if ($maker) { $start.EnvironmentVariables['ORRERY_MAKER'] = $maker }
+    $process = [Diagnostics.Process]::Start($start)
+    $started.Add($process)
+    $process | Add-Member -PassThru -NotePropertyMembers @{
+        out = $process.StandardOutput.ReadToEndAsync()
+        err = $process.StandardError.ReadToEndAsync()
+    }
+}
+
+function Wait-Orrery($process) {
+    Confirm-That ($process.WaitForExit(30000)) "an orrery command didn't end"
+    $ran = [pscustomobject]@{ code = $process.ExitCode; out = $process.out.Result; err = $process.err.Result }
+    # Nothing it prints has 32 hex digits in a row but a hub's token.
+    Confirm-That ("$($ran.out)$($ran.err)" -cnotmatch '[0-9a-f]{32}') "orrery printed what looks like a token"
+    $ran
+}
+
+function Invoke-Orrery($folder, [string[]]$arguments, $maker) {
+    Wait-Orrery (Start-Orrery $folder $arguments $maker)
+}
+
+# The result of a command that has to succeed.
+function Confirm-Ran($ran) {
+    Confirm-That ($ran.code -eq 0) "orrery ended with code $($ran.code): $($ran.err)$($ran.out)"
+    $ran.out | ConvertFrom-Json
+}
+
+# The error of a command that has to fail, which goes to stderr alone.
+function Confirm-Error($ran, $code, $path) {
+    Confirm-That ($ran.code -eq 1) "orrery ended with code $($ran.code) and not 1: $($ran.err)$($ran.out)"
+    Confirm-That ($ran.out -eq '') "an error came with output: $($ran.out)"
+    $failure = $ran.err | ConvertFrom-Json
+    Confirm-That ($failure.code -ceq $code -and $failure.path -ceq $path) "it wasn't $code at '$path' but: $($ran.err)"
+    $failure
+}
+
+function Read-Object($workspace, $object) {
+    Get-Content -LiteralPath "$workspace\scenes\s_8xshnvnfwaxp\objects\$object.json" -Raw -Encoding UTF8
+}
+
+# Sets eight different values on the lamp, each from its own process.
+function Start-Writes($workspace, $from, $to) {
+    $values = @(
+        @('name', 'Bright'), @('parent', $door), @('light.colour', '[0.5, 0.25, 0.125]'), @('light.kind', 'spot'),
+        @('light.lumens', '1234'), @('transform.position', '[1, 2, 3]'), @('transform.rotation', '[0, 1, 0, 0]'),
+        @('transform.scale', '[2, 2, 2]'))
+    foreach ($each in $values[$from..$to]) {
+        Start-Orrery $workspace @('object.set', "id=$lamp", "path=$($each[0])", "value=$($each[1])", '--maker', $each[0])
+    }
+}
+
+# The eight values as object.get gives them.
+function Confirm-Written($held, $where) {
+    # Windows PowerShell 5.1 reads 1.0 as a decimal and prints it that way, so every number is made a double first.
+    $numbers = { param($list) @($list | ForEach-Object { [double]$_ }) -join ' ' }
+    $got = "$($held.name)|$($held.parent)|$(& $numbers $held.light.colour)|$($held.light.kind)|$(& $numbers $held.light.lumens)|" +
+        "$(& $numbers $held.transform.position)|$(& $numbers $held.transform.rotation)|$(& $numbers $held.transform.scale)"
+    $want = "Bright|$door|0.5 0.25 0.125|spot|1234|1 2 3|0 1 0 0|2 2 2"
+    Confirm-That ($got -ceq $want) "$where holds $got and not $want"
+}
+
+# A port with nothing on it.
+function Find-Port {
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    $listener.LocalEndpoint.Port
+    $listener.Stop()
+}
+
+# A hub.json that names this script, which is running and is no hub.
+function Set-Address($workspace, $port) {
+    $null = New-Item -ItemType Directory -Force -Path "$workspace\.orrery"
+    [IO.File]::WriteAllText("$workspace\.orrery\hub.json", "{`"pid`": $PID, `"port`": $port, `"token`": `"$('0' * 32)`"}")
+}
+
+# Every file and folder under one, with sizes, times and contents.
+function Read-Tree($folder) {
+    @(Get-ChildItem -LiteralPath $folder -Recurse -Force | Sort-Object FullName | ForEach-Object {
+            $holds = if (-not $_.PSIsContainer) { "$([IO.File]::ReadAllText($_.FullName)) $($_.LastWriteTimeUtc.Ticks)" }
+            "$($_.FullName) $holds"
+        }) -join "`n"
 }
 
 try {
@@ -219,6 +335,226 @@ try {
         Confirm-That ($hub.WaitForExit(20000)) "the hub went on running"
         Confirm-That ($hub.ExitCode -eq 0) "it ended with code $($hub.ExitCode) and not 0: $(Read-Said $hub)"
         Confirm-That (-not (Test-Path -LiteralPath "$workspace\.orrery\hub.json")) "hub.json is still there"
+    }
+
+    $check = '6, a write with no hub goes into the file'
+    $workspace = New-Workspace 'alone'
+    $set = @('object.set', "id=$lamp", 'path=light.lumens', 'value=450')
+    $result = Confirm-Ran (Invoke-Orrery $workspace ($set + '--maker', 'remy'))
+    Confirm-That ($result.was -eq 800) "it said the value was $($result.was)"
+    Confirm-That ((Read-Object $workspace $lamp).Contains('"lumens": 450.0')) "the lamp's file doesn't have 450.0"
+    # From a folder inside the project.
+    $null = Confirm-Ran (Invoke-Orrery "$workspace\scenes" @('object.set', "id=$lamp", 'path=light.lumens', 'value=460') 'kit')
+    Confirm-That ((Read-Object $workspace $lamp).Contains('"lumens": 460.0')) "a write from a folder inside didn't reach the file"
+    $null = Confirm-Error (Invoke-Orrery $scratch @('status', '--maker', 'remy')) 'notFound' 'project.json'
+
+    $check = '6, what needs a running hub says so'
+    foreach ($each in @('undo'), @('redo'), @('notices'), @('changes', 'since=0')) {
+        $failure = Confirm-Error (Invoke-Orrery $workspace $each 'remy') 'busy' 'hub'
+        Confirm-That ($failure.detail -ceq 'needs a running hub') "$($each[0]) said: $($failure.detail)"
+    }
+
+    $check = '7, a command says who sent it'
+    foreach ($each in $set, @('status')) {
+        $failure = Confirm-Error (Invoke-Orrery $workspace $each) 'invalid' 'maker'
+        Confirm-That ($failure.detail.Contains('--maker') -and $failure.detail.Contains('ORRERY_MAKER')) "it said: $($failure.detail)"
+    }
+    $status = Confirm-Ran (Invoke-Orrery $workspace @('status') $foreign)
+    Confirm-That ("$($status.makers)" -ceq $foreign) "the maker from ORRERY_MAKER came out as $($status.makers)"
+    $status = Confirm-Ran (Invoke-Orrery $workspace @('status', '--maker', 'flag') 'variable')
+    Confirm-That ("$($status.makers)" -ceq 'flag') "--maker didn't win: $($status.makers)"
+
+    $check = '8, a typo is refused'
+    $before = Read-Object $workspace $lamp
+    $typos = @(
+        @(($set + 'now'), 'invalid', 'now'),
+        @(($set + 'value=1'), 'invalid', 'value'),
+        @(($set + '=1'), 'invalid', '=1'),
+        @(($set + '--force'), 'unknown', '--force'),
+        @(($set + '--maker=remy'), 'unknown', '--maker=remy'),
+        @(($set + 'maker=remy'), 'invalid', 'maker'),
+        @(($set + '--maker'), 'invalid', '--maker'),
+        @(($set + '--maker', 'kit', '--maker', 'kit'), 'invalid', '--maker'),
+        @(@('validate', 'now'), 'invalid', 'now'),
+        @(@('validate', 'deep=true'), 'unknown', 'deep'),
+        @(@('migrate', 'deep=true'), 'unknown', 'deep'))
+    foreach ($each in $typos) {
+        $failure = Confirm-Error (Invoke-Orrery $workspace $each[0] 'remy') $each[1] $each[2]
+        if ($each[2] -ceq 'maker') { Confirm-That ($failure.detail.Contains('--maker')) "maker=remy got: $($failure.detail)" }
+    }
+    Confirm-That ((Read-Object $workspace $lamp) -ceq $before) "a refused command changed the file"
+
+    $check = '9, a value is read as JSON where it can be'
+    $name = @('object.set', "id=$lamp", 'path=name', '--maker', 'remy')
+    $null = Confirm-Error (Invoke-Orrery $workspace ($name + 'value=123')) 'mismatch' 'name'
+    foreach ($each in @('"123"', '123'), @('a=b', 'a=b'), @("Lampe $foreign", "Lampe $foreign")) {
+        $null = Confirm-Ran (Invoke-Orrery $workspace ($name + "value=$($each[0])"))
+        $held = Confirm-Ran (Invoke-Orrery $workspace @('object.get', "id=$lamp") 'remy')
+        Confirm-That ($held.name -ceq $each[1]) "value=$($each[0]) came out as $($held.name)"
+    }
+    Confirm-That ((Read-Object $workspace $lamp).Contains("`"name`": `"Lampe $foreign`"")) "the name isn't in the file"
+
+    $check = '10, describe needs no project and no maker'
+    $all = Confirm-Ran (Invoke-Orrery $scratch @('describe'))
+    Confirm-That ($all.methods.'scene.create' -and $all.methods.'object.set') "describe doesn't list both kinds of method"
+    $create = Confirm-Ran (Invoke-Orrery $scratch @('describe', 'method=object.create'))
+    Confirm-That ($create.scene) "describe doesn't say object.create takes a scene"
+    $light = Confirm-Ran (Invoke-Orrery $scratch @('describe', 'component=light'))
+    Confirm-That ($light.fields.lumens) "describe doesn't give light's fields"
+    $null = Confirm-Error (Invoke-Orrery $scratch @('describe', 'method=object.fly')) 'unknown' 'method'
+    $null = Confirm-Error (Invoke-Orrery $scratch @('describe', 'component=wings')) 'unknown' 'component'
+
+    $check = '11, a new project can be filled'
+    $null = Confirm-Ran (Invoke-Orrery $scratch @('new', "made $foreign", "name=Game $foreign"))
+    $made = Join-Path $scratch "made $foreign"
+    $file = Get-Content -LiteralPath "$made\project.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+    Confirm-That ($file.name -ceq "Game $foreign") "project.json is named $($file.name)"
+    $null = Confirm-Error (Invoke-Orrery $scratch @('new', "made $foreign", 'name=Again')) 'taken' '.gitattributes'
+    $null = Confirm-Error (Invoke-Orrery $scratch @('new', 'unnamed')) 'invalid' 'name'
+    $null = Confirm-Error (Invoke-Orrery $scratch @('new', 'numbered', 'name=1')) 'mismatch' 'name'
+    $null = Confirm-Error (Invoke-Orrery $scratch @('new', 'name=Lost')) 'invalid' 'folder'
+    Confirm-That (-not (Test-Path -LiteralPath "$scratch\unnamed")) "a refused new left a folder"
+    $scene = Confirm-Ran (Invoke-Orrery $made @('scene.create', 'name=Hall') 'remy')
+    $null = Confirm-Ran (Invoke-Orrery $made @('object.create', 'name=Chair', 'scene=Hall') 'remy')
+    $listed = Confirm-Ran (Invoke-Orrery $made @('object.list', "scene=$($scene.id)") 'remy')
+    Confirm-That ($listed.objects.name -ceq 'Chair') "the new object isn't listed"
+
+    $check = '12, validate and migrate with no hub'
+    $ran = Invoke-Orrery $made @('validate')
+    Confirm-That ($ran.code -eq 0 -and $ran.out.Trim() -ceq 'no problems') "validate said $($ran.code): $($ran.out)$($ran.err)"
+    Confirm-That ((Confirm-Ran (Invoke-Orrery $made @('migrate'))).rewritten -eq 0) "migrate rewrote a new project"
+    [IO.File]::WriteAllText("$made\settings\simulation.json", '{')
+    $ran = Invoke-Orrery $made @('validate')
+    Confirm-That ($ran.code -eq 1) "validate ended with $($ran.code) over a broken file"
+    Confirm-That (($ran.out | ConvertFrom-Json).problems[0].file -ceq 'settings/simulation.json') "validate said: $($ran.out)"
+
+    $check = '13, a read with no hub leaves the folder as it was'
+    $workspace = New-Workspace 'read'
+    Set-Content -LiteralPath "$workspace\scenes\s_8xshnvnfwaxp\objects\$lamp.json.tmp" 'half'
+    $tree = Read-Tree $workspace
+    $reads = @(@('status'), @('scene.list'), @('object.list'), @('object.get', "id=$lamp"), @('validate'), @('describe'))
+    foreach ($each in $reads) {
+        $ran = Invoke-Orrery $workspace $each 'remy'
+        Confirm-That ($ran.code -eq 0) "$($each[0]) ended with $($ran.code): $($ran.err)"
+    }
+    Confirm-That ((Read-Tree $workspace) -ceq $tree) "a read changed the project folder"
+
+    $check = '14, a read never waits and a write waits its turn'
+    $lock = Lock-Workspace $workspace
+    try {
+        $since = Get-Date
+        $null = Confirm-Ran (Invoke-Orrery $workspace @('object.get', "id=$lamp") 'remy')
+        Confirm-That (((Get-Date) - $since).TotalSeconds -lt 5) "a read waited for the claim"
+        $writes = @(
+            (Start-Orrery $workspace ($set + '--maker', 'remy')),
+            (Start-Orrery $workspace @('scene.create', 'name=Attic', '--maker', 'remy')))
+        Start-Sleep -Milliseconds 700
+        foreach ($each in $writes) { Confirm-That (-not $each.HasExited) "a write didn't wait for the claim" }
+    } finally {
+        $lock.Close()
+    }
+    foreach ($each in $writes) { $null = Confirm-Ran (Wait-Orrery $each) }
+
+    $check = '14, a write gives up on a claim that stays held'
+    $before = Read-Object $workspace $lamp
+    $lock = Lock-Workspace $workspace
+    try {
+        $since = Get-Date
+        $failure = Confirm-Error (Invoke-Orrery $workspace @('object.set', "id=$lamp", 'path=name', 'value=Late') 'remy') 'busy' '.orrery/lock'
+        $waited = ((Get-Date) - $since).TotalSeconds
+        Confirm-That ($waited -gt 9 -and $waited -lt 20) "it gave up after $waited s"
+        Confirm-That ($failure.detail.Contains('again')) "it doesn't say what to do: $($failure.detail)"
+    } finally {
+        $lock.Close()
+    }
+    Confirm-That ((Read-Object $workspace $lamp) -ceq $before) "a write that gave up changed the file"
+
+    $check = '15, eight writes at once with no hub all land'
+    foreach ($round in 1..3) {
+        $workspace = New-Workspace "eight $round"
+        foreach ($each in @(Start-Writes $workspace 0 7)) { $null = Confirm-Ran (Wait-Orrery $each) }
+        Confirm-Written (Confirm-Ran (Invoke-Orrery $workspace @('object.get', "id=$lamp") 'remy')) 'the file'
+    }
+
+    $check = '16, writes and a hub that start together lose nothing'
+    foreach ($round in 1..3) {
+        $workspace = New-Workspace "together $round"
+        $writes = @(Start-Writes $workspace 0 2)
+        $hub = Start-Hub $workspace
+        $writes += @(Start-Writes $workspace 3 7)
+        foreach ($each in $writes) { $null = Confirm-Ran (Wait-Orrery $each) }
+        # orrery-hub waits 2 s for the claim, and on a busy machine the writes ahead of it can take longer.
+        Wait-Until { $hub.HasExited -or (Read-Address $workspace).pid -eq $hub.Id } "the hub neither started nor ended"
+        if ($hub.HasExited) {
+            Confirm-Refused $hub 'Something else has the project'
+            Write-Host 'cli: a hub gave up behind the writes and was started again'
+            $hub = Start-Hub $workspace
+        }
+        $address = Wait-Address $hub $workspace
+        # A file leaves defaults out, and none of the eight values is one.
+        Confirm-Written (Read-Object $workspace $lamp | ConvertFrom-Json) 'the file'
+        Confirm-Written (Get-Held $address $lamp) 'the hub'
+        Stop-Outright $hub
+    }
+
+    $check = '17, a command goes to the hub that is running'
+    $workspace = New-Workspace 'served'
+    $hub = Start-Hub $workspace
+    $address = Wait-Address $hub $workspace
+    $null = Confirm-Ran (Invoke-Orrery $workspace @('object.set', "id=$lamp", 'path=light.lumens', 'value=300', '--maker', 'remy'))
+    Confirm-That ((Read-Object $workspace $lamp).Contains('"lumens": 300.0')) "the lamp's file doesn't have 300.0"
+    $null = Confirm-Ran (Invoke-Orrery $workspace @('object.set', "id=$lamp", 'path=name', "value=$foreign") $foreign)
+    $status = Confirm-Ran (Invoke-Orrery $workspace @('status') 'remy')
+    Confirm-That ($status.seq -eq 2) "the hub counts $($status.seq) changes, so a write went round it"
+    Confirm-That ($status.makers -ccontains $foreign) "the hub has no maker $foreign but $($status.makers)"
+    $failure = Confirm-Error (Invoke-Orrery $workspace ($set[0..2] + 'value=-1') 'remy') 'range' 'light.lumens'
+    Confirm-That ($failure.want -and $failure.got) "the hub's error lost its want or got"
+    $null = Confirm-Ran (Invoke-Orrery $workspace @('undo') $foreign)
+    Confirm-That (-not (Read-Object $workspace $lamp).Contains($foreign)) "undo didn't go to the hub"
+
+    $check = '18, validate runs beside a hub and migrate does not'
+    $ran = Invoke-Orrery $workspace @('validate')
+    Confirm-That ($ran.code -eq 0) "validate ended with $($ran.code): $($ran.out)$($ran.err)"
+    $since = Get-Date
+    $failure = Confirm-Error (Invoke-Orrery $workspace @('migrate')) 'busy' 'hub'
+    Confirm-That (((Get-Date) - $since).TotalSeconds -lt 5) "migrate waited on a hub that is running"
+    Confirm-That ($failure.detail.Contains('Stop')) "it doesn't say what to do: $($failure.detail)"
+
+    $check = '19, a hub.json that names a live process and no hub locks nobody out'
+    $other = New-Workspace 'stale'
+    Set-Address $other (Find-Port)
+    $null = Confirm-Ran (Invoke-Orrery $other @('object.get', "id=$lamp") 'remy')
+    $null = Confirm-Ran (Invoke-Orrery $other ($set + '--maker', 'remy'))
+    Confirm-That ((Read-Object $other $lamp).Contains('"lumens": 450.0')) "the write didn't reach the file"
+    Confirm-That (-not (Test-Path -LiteralPath "$other\.orrery\hub.json")) "the dead hub.json is still there"
+    [IO.File]::WriteAllText("$other\.orrery\hub.json", 'junk')
+    $null = Confirm-Ran (Invoke-Orrery $other @('object.set', "id=$lamp", 'path=name', 'value=Junked') 'remy')
+    # Another project's hub on the port, which turns the token away.
+    Set-Address $other $address.port
+    $null = Confirm-Ran (Invoke-Orrery $other @('object.set', "id=$lamp", 'path=name', 'value=Turned') 'remy')
+    Confirm-That ((Read-Object $other $lamp).Contains('"name": "Turned"')) "the write didn't reach its own file"
+    Confirm-That (-not (Read-Object $workspace $lamp).Contains('Turned')) "the write reached another project"
+
+    $check = '20, a command that may have gone in is not sent or made again'
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    try {
+        Set-Address $other $listener.LocalEndpoint.Port
+        $before = Read-Object $other $lamp
+        $accepted = $listener.AcceptTcpClientAsync()
+        $write = Start-Orrery $other @('object.set', "id=$lamp", 'path=name', 'value=Twice') 'remy'
+        Confirm-That ($accepted.Wait(20000)) "orrery never connected"
+        # Takes the whole request, then hangs up without an answer.
+        Start-Sleep -Milliseconds 500
+        $stream = $accepted.Result.GetStream()
+        $buffer = [byte[]]::new(65536)
+        while ($stream.DataAvailable) { $null = $stream.Read($buffer, 0, $buffer.Length) }
+        $accepted.Result.Close()
+        $null = Confirm-Error (Wait-Orrery $write) 'busy' 'hub'
+        Confirm-That (-not $listener.Pending()) "it connected again"
+        Confirm-That ((Read-Object $other $lamp) -ceq $before) "it wrote the file itself"
+    } finally {
+        $listener.Stop()
     }
 
     Write-Host 'cli: every check passed'
