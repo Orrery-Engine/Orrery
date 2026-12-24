@@ -32,6 +32,7 @@ runtime:
                 - engine/sim/**
                 - apps/runner/**
                 - tests/unit/sim.cpp
+                - tests/together/{link,runner}.cpp
 quality:
     - changed-files:
           - any-glob-to-any-file:

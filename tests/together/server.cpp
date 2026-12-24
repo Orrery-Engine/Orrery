@@ -2,6 +2,7 @@
 
 #include "core/platform.h"
 #include "describe/builtin.h"
+#include "link/ask.h"
 #include "project/files.h"
 #include "project/project.h"
 
