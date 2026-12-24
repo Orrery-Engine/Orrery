@@ -37,6 +37,8 @@ The first editor prototype was dark and flat, and offered three layouts in three
 
 They called the second prototype really good, and still asked for more: a "woah, that is amazing" impression, from the visuals and the animation both. `editor` describes the look that came out of it.
 
+The first design of the studio's dashboard had the editor's greys, type and icons, and came back on 25 December: "it looks like AI slop design, it is supposed to have that apple / modern design to the application". It had the prototype's candlelit room as a photograph across the top, a headline in two colours reading "Seven jobs running. One is late.", and thick coloured bars with a glow on the late one. The director didn't say which part did it. We think it was laid out like a landing page, and it had none of what makes the editor an application: a toolbar, a dense list, something to select and a detail that follows it. The room belongs in the editor because it's the game being made. On another page it's only decoration.
+
 The icons were Lucide's until the director dropped the set and chose Phosphor.
 
 ## Code
