@@ -727,6 +727,214 @@ TEST_CASE_FIXTURE(Desk, "every value replaced among eight makers gives one notic
     CHECK(replaced == told);
 }
 
+TEST_CASE_FIXTURE(Desk, "a delete tells the maker whose value went, with the old value") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    auto deleted = call("otis", "object.delete", idOnly(lamp)).value();
+    CHECK_FALSE(deleted.has("replaced"));
+    auto told = call("remy", "notices").value()["notices"].asList();
+    REQUIRE(told.size() == 1);
+    CHECK(told[0] ==
+          Json(Json::Map{{"object", lamp}, {"path", "light.lumens"}, {"yours", 450.0}, {"gone", true}, {"by", "otis"}, {"seq", 2}}));
+}
+
+TEST_CASE_FIXTURE(Desk, "a remove tells the maker of a value in the component") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    REQUIRE(call("otis", "object.remove", "{\"id\": \"" + lamp + "\", \"component\": \"light\"}").ok());
+    auto told = call("remy", "notices").value()["notices"].asList();
+    REQUIRE(told.size() == 1);
+    CHECK(told[0]["path"] == Json("light.lumens"));
+    CHECK(told[0]["yours"] == Json(450.0));
+    CHECK(told[0]["gone"] == Json(true));
+    CHECK_FALSE(told[0].has("theirs"));
+}
+
+TEST_CASE_FIXTURE(Desk, "a remove tells whoever created the component about it once") {
+    open();
+    auto made = call("remy", "object.create", R"({"name": "Torch", "scene": "Room", "components": {"light": {"lumens": 450}}})");
+    auto torch = made.value()["id"].asText();
+    call("remy", "object.set", setting(torch, "light.lumens", "500"));
+    REQUIRE(call("otis", "object.remove", "{\"id\": \"" + torch + "\", \"component\": \"light\"}").ok());
+    auto told = call("remy", "notices").value()["notices"].asList();
+    REQUIRE(told.size() == 1);
+    CHECK(told[0]["path"] == Json("light"));
+    CHECK(told[0]["yours"] == Json(Json::Map{{"lumens", 500.0}}));
+    CHECK(told[0]["gone"] == Json(true));
+}
+
+TEST_CASE_FIXTURE(Desk, "removing light says nothing about a component called lighting") {
+    schema.add<Lighting>("lighting", "", {orrery::field("level", &Lighting::level)});
+    spill(file(door), "{\n  \"id\": \"" + door + "\",\n  \"light\": {},\n  \"lighting\": {},\n  \"name\": \"Door\",\n  \"v\": 1\n}\n");
+    open();
+    call("remy", "object.set", setting(door, "lighting.level", "2"));
+    REQUIRE(call("otis", "object.remove", "{\"id\": \"" + door + "\", \"component\": \"light\"}").ok());
+    CHECK(call("remy", "notices").value()["notices"].asList().empty());
+}
+
+TEST_CASE_FIXTURE(Desk, "a maker who had seen a value takes it away without a notice") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    REQUIRE(call("otis", "object.get", idOnly(lamp)).ok());
+    SUBCASE("by removing") { REQUIRE(call("otis", "object.remove", "{\"id\": \"" + lamp + "\", \"component\": \"light\"}").ok()); }
+    SUBCASE("by deleting") { REQUIRE(call("otis", "object.delete", idOnly(lamp)).ok()); }
+    CHECK(call("remy", "notices").value()["notices"].asList().empty());
+}
+
+TEST_CASE_FIXTURE(Desk, "a creator who set a value later gets one notice for the whole object") {
+    open();
+    auto made = call("remy", "object.create", R"({"name": "Torch", "scene": "Room", "components": {"light": {}}})");
+    auto torch = made.value()["id"].asText();
+    call("remy", "object.set", setting(torch, "light.lumens", "450"));
+    const auto whole = call("remy", "object.get", idOnly(torch)).value();
+    REQUIRE(call("otis", "object.delete", idOnly(torch)).ok());
+    auto told = call("remy", "notices").value()["notices"].asList();
+    REQUIRE(told.size() == 1);
+    CHECK(told[0]["path"] == Json(""));
+    CHECK(told[0]["yours"] == whole);
+    CHECK(told[0]["gone"] == Json(true));
+}
+
+TEST_CASE_FIXTURE(Desk, "a delete by a maker who saw the create tells of the later set alone") {
+    open();
+    auto made = call("remy", "object.create", R"({"name": "Torch", "scene": "Room", "components": {"light": {}}})");
+    auto torch = made.value()["id"].asText();
+    REQUIRE(call("otis", "object.get", idOnly(torch)).ok());
+    call("remy", "object.set", setting(torch, "light.lumens", "450"));
+    REQUIRE(call("otis", "object.delete", idOnly(torch)).ok());
+    auto told = call("remy", "notices").value()["notices"].asList();
+    REQUIRE(told.size() == 1);
+    CHECK(told[0]["path"] == Json("light.lumens"));
+}
+
+TEST_CASE_FIXTURE(Desk, "two makers with writes in one deleted object each hear about their own") {
+    open();
+    auto made = call("remy", "object.create", R"({"name": "Torch", "scene": "Room", "components": {"light": {}}})");
+    auto torch = made.value()["id"].asText();
+    call("kit", "object.set", setting(torch, "light.lumens", "450"));
+    // Kit's set took Remy's lumens, and that notice is read here so that only the delete's are left.
+    REQUIRE(call("remy", "notices").value()["notices"].asList().size() == 1);
+    REQUIRE(call("otis", "object.delete", idOnly(torch)).ok());
+    auto remy = call("remy", "notices").value()["notices"].asList();
+    REQUIRE(remy.size() == 1);
+    CHECK(remy[0]["path"] == Json(""));
+    auto kit = call("kit", "notices").value()["notices"].asList();
+    REQUIRE(kit.size() == 1);
+    CHECK(kit[0]["path"] == Json("light.lumens"));
+    CHECK(kit[0]["yours"] == Json(450.0));
+}
+
+TEST_CASE_FIXTURE(Desk, "a delete tells the writers of objects further down") {
+    open();
+    auto under = [&](const std::string& parent) {
+        return call("kit", "object.create", "{\"name\": \"Box\", \"parent\": \"" + parent + "\"}").value()["id"].asText();
+    };
+    auto deepest = under(under(lamp));
+    call("remy", "object.set", setting(deepest, "name", "\"Coin\""));
+    REQUIRE(call("kit", "object.delete", idOnly(lamp)).ok());
+    auto told = call("remy", "notices").value()["notices"].asList();
+    REQUIRE(told.size() == 1);
+    CHECK(told[0]["object"] == Json(deepest));
+    CHECK(told[0]["path"] == Json("name"));
+    CHECK(told[0]["yours"] == Json("Coin"));
+}
+
+TEST_CASE_FIXTURE(Desk, "deleting an object says nothing about a component removed from it earlier") {
+    open();
+    REQUIRE(call("otis", "object.remove", "{\"id\": \"" + lamp + "\", \"component\": \"light\"}").ok());
+    REQUIRE(call("kit", "object.delete", idOnly(lamp)).ok());
+    CHECK(call("otis", "notices").value()["notices"].asList().empty());
+}
+
+TEST_CASE_FIXTURE(Desk, "a refused delete tells nobody") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    {
+        Hold held(file(lamp));
+        REQUIRE_FALSE(call("otis", "object.delete", idOnly(lamp)).ok());
+    }
+    CHECK(call("remy", "notices").value()["notices"].asList().empty());
+}
+
+TEST_CASE_FIXTURE(Desk, "each value taken among eight makers is told once to the one who wrote it") {
+    open();
+    constexpr int makers = 8, turns = 60;
+    const auto light = "{\"id\": \"" + lamp + "\", \"component\": \"light\"}";
+
+    std::vector<std::future<std::vector<Json>>> running;
+    for (int maker = 0; maker < makers; maker++)
+        running.push_back(std::async(std::launch::async, [&, maker] {
+            std::mt19937 random(maker);
+            auto name = "maker" + std::to_string(maker);
+            std::vector<Json> told;
+            for (int turn = 0; turn < turns; turn++) {
+                const auto lumens = std::to_string(1000 + maker * 100 + turn); // no two writes alike
+                orrery::Result<Json> done = Json();
+                switch (random() % 7) {
+                case 0:
+                    done = call(name, "object.remove", light);
+                    break;
+                case 1:
+                    done = call(name, "object.add", light);
+                    break;
+                case 2:
+                    done = call(name, "object.delete", idOnly(lamp));
+                    break;
+                case 3:
+                    done = call(name, "object.create",
+                                "{\"name\": \"Lamp\", \"scene\": \"Room\", \"id\": \"" + lamp +
+                                    "\", \"components\": {\"light\": {\"lumens\": " + lumens + "}}}");
+                    break;
+                default:
+                    done = call(name, "object.set", setting(lamp, "light.lumens", lumens));
+                }
+                if (done.ok())
+                    for (const auto& notice : done.value()["notices"].asList()) told.push_back(notice);
+            }
+            return told;
+        }));
+
+    std::map<std::string, std::vector<Json>> told; // by who was told
+    for (int maker = 0; maker < makers; maker++) told["maker" + std::to_string(maker)] = running[maker].get();
+    for (auto& [name, notices] : told) {
+        const auto last = call(name, "notices").value();
+        for (const auto& notice : last["notices"].asList()) notices.push_back(notice);
+    }
+
+    // Nobody has read anything, so a value another maker took is owed one notice, on its own or inside a wider one.
+    int owed = 0;
+    std::string writer; // of the lumens now there, if a maker wrote them
+    double lumens = 0;
+    const auto log = call("kit", "changes", R"({"since": 0})").value();
+    for (const auto& change : log["changes"].asList()) {
+        const auto maker = change["maker"].asText(), method = change["method"].asText();
+        // An add is refused while the lamp has its light, so one in the log takes nothing.
+        if (!writer.empty() && method != "object.add") {
+            const Json value(lumens);
+            int heard = 0;
+            for (const auto& notice : told[writer]) {
+                const Json& yours = notice["yours"];
+                heard += yours == value || (yours.isMap() && (yours["lumens"] == value || yours["light"]["lumens"] == value));
+            }
+            CAPTURE(writer);
+            CAPTURE(lumens);
+            CAPTURE(method);
+            CHECK(heard == (maker == writer ? 0 : 1));
+            owed += maker != writer;
+        }
+        writer.clear();
+        if (method == "object.set") {
+            writer = maker;
+            lumens = change["params"]["value"].asNumber();
+        }
+        if (method == "object.create") {
+            writer = maker;
+            lumens = change["params"]["components"]["light"]["lumens"].asNumber();
+        }
+    }
+    CHECK(owed > 0);
+}
+
 TEST_CASE_FIXTURE(Desk, "undo puts back a maker's own change and refuses when someone else wrote since") {
     open();
     call("remy", "object.set", setting(lamp, "light.lumens", "450"));
@@ -960,7 +1168,11 @@ TEST_CASE_FIXTURE(Desk, "after an undo the earlier writer is told when their val
     CHECK(second["replaced"]["by"] == Json("otis"));
     // Nobody had written the name, so it's down to whoever undid.
     CHECK(call("remy", "object.set", setting(lamp, "name", "\"Torch\"")).value()["replaced"]["by"] == Json("kit"));
-    CHECK(call("otis", "notices").value()["notices"].asList().size() == 1);
+    // Once for the delete, and once for the value the undo brought back being replaced.
+    auto told = call("otis", "notices").value()["notices"].asList();
+    REQUIRE(told.size() == 2);
+    CHECK(told[0]["gone"] == Json(true));
+    CHECK(told[1]["theirs"] == Json(450.0));
 }
 
 TEST_CASE_FIXTURE(Desk, "a value seen before an undo put it back hasn't been seen since") {

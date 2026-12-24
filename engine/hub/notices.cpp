@@ -70,18 +70,27 @@ const Notices::Write* Notices::over(const std::map<std::string, Write>& paths, c
     return latest;
 }
 
-std::string Notices::unseen(Id object, const std::string& path, const std::string& maker) const {
+std::vector<Loser> Notices::losers(Id object, const std::string& path, const std::string& maker) const {
+    std::vector<Loser> found;
     auto paths = writes.find(object);
-    if (paths == writes.end()) return "";
-
-    const Write* latest = over(paths->second, path);
-    // A maker's own write shows it nothing else, so it isn't recorded as seen. There's nothing to tell while it's the latest.
-    if (!latest || latest->maker == maker) return "";
+    if (paths == writes.end()) return found;
 
     const auto& shown = seen.at(maker);
-    if (latest->seq > shown.from && latest->seq <= shown.to) return "";
-    auto one = shown.objects.find(object);
-    return one != shown.objects.end() && latest->seq <= one->second ? "" : latest->maker;
+    auto add = [&](const std::string& at, const Write& write) {
+        // A maker's own write shows it nothing else, so it isn't recorded as seen. There's nothing to tell while it's the latest.
+        if (write.maker == maker) return;
+        if (write.seq > shown.from && write.seq <= shown.to) return;
+        auto one = shown.objects.find(object);
+        if (one != shown.objects.end() && write.seq <= one->second) return;
+        for (const auto& each : found)
+            if (each.maker == write.maker && inside(at, each.path)) return;
+        found.push_back({write.maker, at});
+    };
+    if (const Write* latest = over(paths->second, path)) add(path, *latest);
+    // The map is in path order, which puts a wider path ahead of everything inside it.
+    for (const auto& [at, write] : paths->second)
+        if (inside(at, path)) add(at, write);
+    return found;
 }
 
 void Notices::saw(const std::string& maker, uint64_t since, uint64_t seq) {

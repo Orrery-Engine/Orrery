@@ -56,6 +56,14 @@ private:
         Undo::Entry reverse;
     };
 
+    // A value of one maker's that another's command is about to take away.
+    struct Loss {
+        std::string maker;
+        Id object;
+        std::string path; // a Touch's path
+        Json yours;
+    };
+
     Hub(Project project, const Schema& schema, const Migrations& migrations);
 
     // All of these are called with the lock held.
@@ -70,6 +78,10 @@ private:
     Result<Json> changes(const Json& params, std::unique_lock<std::mutex>& lock, std::vector<std::shared_ptr<const Change>>& found);
     Result<Committed> commit(Id scene, const std::vector<Command>& wanted);
     Result<Ok> store(Id scene, Id object);
+    // What an object.set, object.remove or object.delete would take from other makers. Ask before commit, which changes both
+    // the values and the record of who wrote them.
+    std::vector<Loss> losses(const World& world, const Command& command) const;
+    void tell(Id scene, const std::vector<Loss>& lost, const std::string& by); // once the command has been committed
     void append(const Command& command, Id scene);
     Result<Id> named(const Json& scene) const;
     Id holding(Id object) const; // the scene whose world has it, or empty

@@ -23,6 +23,11 @@ struct Held {
     std::vector<std::pair<std::string, std::string>> narrower; // each path written inside it, and by whom
 };
 
+// A maker whose write hasn't been seen by whoever is about to take it away, and the path of that write.
+struct Loser {
+    std::string maker, path;
+};
+
 // Who wrote what, what each maker has been shown, and who is waiting to be told. Nothing here locks, so the caller has to.
 class Notices {
 public:
@@ -34,9 +39,9 @@ public:
     void forget(Id object);                                             // one that's been deleted
     std::vector<Held> holders(const std::vector<Touch>& touched) const; // ask before recording the write
     void restore(const std::vector<Held>& held, uint64_t seq);          // under the seq of the undo
-    // Who wrote last over the value at path, if that's somebody else and maker hasn't seen the write, and otherwise empty.
-    // Ask before recording the write that replaces it. path is as object.set takes it.
-    std::string unseen(Id object, const std::string& path, const std::string& maker) const;
+    // Who loses something maker hasn't seen if maker replaces or removes what's at path, a Touch's path. Nobody is named for
+    // a path inside one they're already named for. Ask before recording the write.
+    std::vector<Loser> losers(Id object, const std::string& path, const std::string& maker) const;
 
     // Every object, as changes shows them: the writes after since and no later than seq.
     void saw(const std::string& maker, uint64_t since, uint64_t seq);

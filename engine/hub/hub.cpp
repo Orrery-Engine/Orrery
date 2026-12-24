@@ -1,9 +1,11 @@
 #include "hub/hub.h"
 
 #include "core/platform.h"
+#include "project/files.h"
 
 #include <algorithm>
 #include <chrono>
+#include <optional>
 #include <set>
 #include <system_error>
 #include <utility>
@@ -30,7 +32,11 @@ static const std::map<std::string, Own, std::less<>> own = {
       "may be sent a notice about a value it already knew. Ask from 0 to avoid that.",
       {{"since", "A seq, 0 or more."}, {"wait", "Optional. Milliseconds to wait for a change, 30000 at most."}},
       false}},
-    {"notices", {"Gives your notices. Each is a value of yours that another maker replaced before seeing it.", {}, false}},
+    {"notices",
+     {"Gives your notices. Each is a value of yours that another maker replaced or deleted before seeing it. theirs is what's "
+      "there now. When nothing is, because the object or component went, gone is true and there's no theirs.",
+      {},
+      false}},
     {"redo", {"Puts back what your last undo took away.", {}, true}},
     {"scene.create", {"Makes a scene.", {{"name", "Text."}}, true}},
     {"scene.list", {"Lists the scenes, each with its ID, name and number of objects.", {}, false}},
@@ -38,15 +44,27 @@ static const std::map<std::string, Own, std::less<>> own = {
     {"undo", {"Takes back your last change.", {}, true}},
 };
 
-// A value as the world holds it. path is one that object.set has just taken.
-static Json held(const World& world, Id object, const std::string& path) {
-    if (path == "name") return world.name(object);
+// What the world holds at a Touch's path, with a component or a whole object laid out as its file has it. Nothing if there's
+// no value there, as after a remove, which leaves a record of who removed it.
+static std::optional<Json> held(const World& world, Id object, const std::string& path, const Migrations& migrations) {
+    if (!world.has(object)) return {};
+    if (path == "name") return Json(world.name(object));
     if (path == "parent") {
         auto parent = world.parent(object);
         return parent ? Json(parent.text()) : Json();
     }
-    auto dot = path.find('.');
-    return world.get(object, path.substr(0, dot), path.substr(dot + 1)).value();
+    if (auto dot = path.find('.'); dot != std::string::npos) {
+        auto value = world.get(object, path.substr(0, dot), path.substr(dot + 1));
+        if (!value.ok()) return {};
+        return value.value();
+    }
+    auto record = take(world, object, migrations);
+    if (!record.ok()) return {};
+    auto file = parse(writeObject(record.value()));
+    if (!file.ok()) return {};
+    if (path.empty()) return file.value();
+    if (!file.value().has(path)) return {};
+    return std::as_const(file.value())[path];
 }
 
 static Error invalid(std::string path, std::string want) {
@@ -224,26 +242,49 @@ Result<Json> Hub::object(const Command& command) {
         return std::move(read.value().result);
     }
 
-    // Asked before the write is recorded, or its own maker would be the last to have written there.
-    const auto& path = std::as_const(sent.params)["path"].asText();
-    auto loser = sent.method == "object.set" ? notices.unseen(target.value(), path, sent.maker) : "";
-
+    auto lost = losses(*scenes.at(scene).world, sent);
     auto done = commit(scene, {sent});
     if (!done.ok()) return done.error();
     stacks.did(sent.maker, std::move(done.value().reverse));
+    tell(scene, lost, sent.maker);
+
     Json result = std::move(done.value().result);
     result["seq"] = latest;
-    if (!loser.empty()) {
-        const Json& was = std::as_const(result)["was"];
-        result["replaced"] = Json::Map{{"by", loser}, {"value", was}};
-        notices.tell(loser, Json::Map{{"object", target.value().text()},
-                                      {"path", path},
-                                      {"yours", was},
-                                      {"theirs", held(*scenes.at(scene).world, target.value(), path)},
-                                      {"by", sent.maker},
-                                      {"seq", latest}});
-    }
+    // A set takes one value, so it has one loser at most.
+    if (sent.method == "object.set" && !lost.empty())
+        result["replaced"] = Json::Map{{"by", lost.front().maker}, {"value", lost.front().yours}};
     return result;
+}
+
+std::vector<Hub::Loss> Hub::losses(const World& world, const Command& command) const {
+    const bool deleting = command.method == "object.delete";
+    std::string path;
+    if (command.method == "object.set")
+        path = command.params["path"].asText();
+    else if (command.method == "object.remove")
+        path = command.params["component"].asText();
+    else if (!deleting)
+        return {};
+
+    const Id target = Id::parse(command.params["id"].asText()).value();
+    std::vector<Loss> lost;
+    for (auto object : deleting ? subtree(world, target) : std::set<Id>{target})
+        for (auto& loser : notices.losers(object, path, command.maker))
+            if (auto yours = held(world, object, loser.path, migrations))
+                lost.push_back({std::move(loser.maker), object, std::move(loser.path), std::move(*yours)});
+    return lost;
+}
+
+void Hub::tell(Id scene, const std::vector<Loss>& lost, const std::string& by) {
+    for (const auto& loss : lost) {
+        Json notice = Json::Map{
+            {"object", loss.object.text()}, {"path", loss.path}, {"yours", loss.yours}, {"by", by}, {"seq", latest}};
+        if (auto theirs = held(*scenes.at(scene).world, loss.object, loss.path, migrations))
+            notice["theirs"] = std::move(*theirs);
+        else
+            notice["gone"] = true;
+        notices.tell(loss.maker, std::move(notice));
+    }
 }
 
 Result<Json> Hub::listAll(const Command& command) {
