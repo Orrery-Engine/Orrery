@@ -4,13 +4,11 @@
 # wc counts bytes unless the locale is UTF-8, and the laptop and the runner have to agree on an accented subject.
 export LC_ALL=C.UTF-8
 
-# Comes before the exit for merges, since a merge commit can carry the line too. A tool is known by its whole name or
-# its address, so that somebody called Claude Martin can still be a co-author.
-tool='(claude|chatgpt|codex|cursor|gemini|copilot|github copilot|aider|windsurf|devin ai)'
-model='( +(code|agent|cli|opus|sonnet|haiku|fable|mythos|gpt[-0-9.a-z]*|[0-9][0-9.]*|\([^)<]*\)))*'
-address='<(noreply@(anthropic\.com|openai\.com|aider\.chat)|cursoragent@cursor\.com|[0-9]+\+copilot@users\.noreply\.github\.com)>'
-bot='(devin-ai-integration|gemini-code-assist|copilot-swe-agent)\[bot\]'
-if grep -i -E -q "^co-authored-by: *($tool$model *(<|\r?$)|.*$address|.*$bot)" "$1"; then
+# Comes before the exit for merges, since a merge commit can carry the line too. An AI tool's line nearly always has the
+# tool's address. A name is refused only when it stands alone, so that somebody called Claude Martin can be a co-author.
+address='(@(anthropic\.com|openai\.com|cursor\.com|aider\.chat)|copilot@users\.noreply\.github\.com|(devin-ai-integration|copilot-swe-agent|gemini-code-assist)\[bot\])'
+name='(claude( code| (opus|sonnet|haiku|fable|mythos) [0-9.]+)?|cursor|copilot|codex|chatgpt|gemini)'
+if grep -i -E -q "^co-authored-by:(.*$address| *$name[[:space:]]*(<|$))" "$1"; then
     echo "A commit names no AI tool as co-author. Take that Co-authored-by line out of the message."
     exit 1
 fi

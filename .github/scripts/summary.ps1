@@ -36,15 +36,9 @@ if (-not $count) {
 }
 $ran = [int]$count[1] - $skipped.Count
 
-# doctest only counts the cases it was told to skip. Their names are what listing with them adds.
-if ([int]$count[2]) {
-    $program = (Resolve-Path "$build/tests.exe").ProviderPath
-    $listed = & $program --list-test-cases
-    foreach ($each in & $program --list-test-cases --no-skip) {
-        if ($each -notin $listed -and $each -notmatch '^\[doctest\]|^=+$') { $skipped.Add("$each (marked to be skipped)") }
-    }
-}
-
+# doctest doesn't name the cases marked skip(), so those are only counted.
+$marked = [int]$count[2]
 ''
-"Test cases run: $ran. Skipped: $($skipped.Count)."
+"Test cases run: $ran. Skipped: $($skipped.Count + $marked)."
 foreach ($each in $skipped) { "- $each" }
+if ($marked) { "- $marked marked skip() in the code" }

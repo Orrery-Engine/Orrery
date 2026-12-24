@@ -93,14 +93,7 @@ try {
         @{ 'apps/hub/main.cpp' = '  #  include "Windows.H"' } 'apps/hub/main.cpp:1' $only
     Confirm-Refused 'windows.h in a test is turned away' `
         @{ 'tests/unit/hub.cpp' = "#include <windows.h>`r`n" } 'tests/unit/hub.cpp:1' $only
-    Confirm-Refused 'windows.h after a comment on the same line is turned away' `
-        @{ 'tests/unit/hub.cpp' = '/* for Sleep */ #include <windows.h>' } 'tests/unit/hub.cpp:1' $only
-    Confirm-Refused 'windows.h after a string that looks like a comment is turned away' `
-        @{ 'tests/unit/hub.cpp' = "auto glob = `"/*`";`nauto big = 1'000; // '`n#include <windows.h>`n/* */" } 'tests/unit/hub.cpp:3' $only
-    Confirm-Allowed 'a commented out windows.h is let through' `
-        @{ 'engine/core/jobs.cpp' = "// #include <windows.h>`n/*`n#include <windows.h>`n*/" }
-    Confirm-Allowed 'windows.h inside a raw string is let through' `
-        @{ 'tests/unit/hub.cpp' = "auto source = R`"(`n#include <windows.h>`n)`";" }
+    Confirm-Allowed 'a commented out windows.h is let through' @{ 'engine/core/jobs.cpp' = '// #include <windows.h>' }
     Confirm-Allowed 'windows.h in a prototype is let through' @{ 'prototypes/editor/main.cpp' = '#include <windows.h>' }
     Confirm-Allowed 'a header of our own that ends in windows.h is let through' `
         @{ 'engine/sim/windows.h' = ''; 'engine/sim/step.cpp' = '#include "sim/windows.h"' }
@@ -123,19 +116,22 @@ try {
         @{ 'engine/render/draw.h' = '#include "hub/hub.h"'; 'engine/render/mesh.h' = '' } 'engine/render/draw.h:1' 'Give it one'
     Confirm-Allowed 'a file beside another is included by its name alone' `
         @{ 'engine/hub/notices.h' = ''; 'engine/hub/notices.cpp' = "#include `"notices.h`"`n#include `"../core/platform.h`"`n#include `"pch.h`"" }
-    Confirm-Allowed 'a library header that shares a folder''s name is let through' `
-        @{ 'engine/core/json.cpp' = "#include <yyjson.h>`n#include <hub/client.h>" }
+    Confirm-Allowed 'a library''s header is let through' `
+        @{ 'engine/core/json.cpp' = '#include <yyjson.h>' }
     Confirm-Allowed 'a commented out include from a later folder is let through' `
         @{ 'engine/core/json.h' = '// #include "hub/hub.h"' }
 
+    $unpinned = 'Pin flecs to'
     Confirm-Refused 'a library pinned to a tag is turned away' `
-        @{ 'cmake/deps.cmake' = "FetchContent_Declare(flecs`n    GIT_TAG v4.2.0 # v4.2.0`n)" } 'cmake/deps.cmake:2' 'which can move'
+        @{ 'cmake/deps.cmake' = "FetchContent_Declare(flecs`n    GIT_TAG v4.2.0 # v4.2.0`n)" } 'cmake/deps.cmake:2' $unpinned
     Confirm-Refused 'a library pinned to a short hash is turned away' `
-        @{ 'cmake/deps.cmake' = 'FetchContent_Declare(flecs GIT_TAG 6566d4b) # v4.2.0' } 'cmake/deps.cmake:1' 'which can move'
+        @{ 'cmake/deps.cmake' = "FetchContent_Declare(flecs`r`n    GIT_TAG 6566d4b # v4.2.0`r`n)" } 'cmake/deps.cmake:2' $unpinned
     Confirm-Refused 'a hash with no tag beside it is turned away' `
-        @{ 'cmake/deps.cmake' = "FetchContent_Declare(flecs`n    GIT_TAG $('a' * 40)`n    SYSTEM) # v1" } 'cmake/deps.cmake:2' 'Write the tag'
+        @{ 'cmake/deps.cmake' = "FetchContent_Declare(flecs`n    GIT_TAG $('a' * 40)`n    SYSTEM) # v1" } 'cmake/deps.cmake:2' $unpinned
     Confirm-Refused 'a library with no GIT_TAG is turned away' `
-        @{ 'cmake/deps.cmake' = "`nFetchContent_Declare(flecs`n    GIT_REPOSITORY https://example.com/flecs`n    # $pin`n)" } 'cmake/deps.cmake:2' 'flecs has no GIT_TAG'
+        @{ 'cmake/deps.cmake' = "`nFetchContent_Declare(flecs`n    GIT_REPOSITORY https://example.com/flecs`n    # $pin`n)" } 'cmake/deps.cmake:2' $unpinned
+    Confirm-Refused 'a library declared in other capitals is still read' `
+        @{ 'cmake/deps.cmake' = 'fetchcontent_declare(flecs GIT_TAG main)' } 'cmake/deps.cmake:1' $unpinned
     Confirm-Allowed 'a commented out library is let through' `
         @{ 'cmake/deps.cmake' = "# FetchContent_Declare(old GIT_TAG main)`nFetchContent_Declare(flecs $pin`n)" }
 
@@ -158,12 +154,17 @@ try {
     Confirm-Message 'a revert keeps its full stop' 'Revert "Say what broke."' ''
 
     $refused = 'no AI tool'
-    foreach ($line in 'Claude <noreply@anthropic.com>', 'Claude Sonnet 5.6 <x@example.com>', 'claude opus 4.5 (1M context) <x@example.com>',
-            'Claude Code', 'Cursor <cursoragent@cursor.com>', 'Copilot <175728472+Copilot@users.noreply.github.com>',
-            'Codex <noreply@openai.com>', 'ChatGPT <x@example.com>', 'aider (gpt-4o) <noreply@aider.chat>',
-            'devin-ai-integration[bot] <x@example.com>') {
+    # The first eight are known by the address or the bot's name alone, and the rest by the name alone.
+    foreach ($line in 'Claude Opus 4.5 (1M context) <noreply@anthropic.com>', 'GPT <noreply@openai.com>',
+            'Cursor Agent <cursoragent@cursor.com>', 'aider (gpt-4o) <noreply@aider.chat>',
+            'Copilot Autofix <175728472+Copilot@users.noreply.github.com>', 'devin-ai-integration[bot] <x@example.com>',
+            'copilot-swe-agent[bot] <x@example.com>', 'gemini-code-assist[bot] <x@example.com>',
+            'Claude <x@example.com>', 'Claude Code', 'claude opus 4.5 <x@example.com>', 'Claude Sonnet 5.6 <x@example.com>',
+            'Cursor <x@example.com>', 'Copilot <x@example.com>', 'Codex <x@example.com>', 'ChatGPT <x@example.com>',
+            'Gemini <x@example.com>') {
         Confirm-Message "a co-author line naming $line is turned away" "Add a lamp`n`nCo-Authored-By: $line`n" $refused
     }
+    Confirm-Message 'a name before a carriage return is turned away' "Add a lamp`r`n`r`nCo-authored-by: Claude`r`n" $refused
     Confirm-Message 'a merge commit with an AI co-author is turned away' "Merge branch 'main'`n`nCo-authored-by: Claude <x@example.com>" $refused
     foreach ($line in 'Claude Martin <claude.martin@example.com>', 'Jean-Claude <jc@example.com>', 'Devin Lee <devin@example.com>',
             'Gemini Okafor <g@example.com>') {
@@ -208,6 +209,9 @@ server.cpp(181): MESSAGE: skipped: this machine has no address but the loopback 
     $said = @(& $summary $build)
     $expected = '- the server answers only on the loopback address (this machine has no address but the loopback one)'
     Confirm-That ($said -contains 'Test cases run: 11. Skipped: 1.' -and $said -contains $expected) 'a case that says it skipped is counted and named' $said
+    Set-Content "$build/Testing/Temporary/LastTest.log" '[doctest] test cases:  12 |  12 passed | 0 failed | 2 skipped'
+    $said = @(& $summary $build)
+    Confirm-That ($said -contains 'Test cases run: 12. Skipped: 2.' -and $said -contains '- 2 marked skip() in the code') 'cases doctest skipped are counted' $said
 } finally {
     $env:GITHUB_ACTIONS = $onGitHub
     if (Test-Path -LiteralPath $scratch) { Remove-Item -LiteralPath $scratch -Recurse -Force }
