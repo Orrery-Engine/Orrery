@@ -16,7 +16,7 @@ Code follows the `how-we-write-code` skill. Everything else you write, including
 
 Five short lines at most, with the answer first and bad news before good. One question at a time, with the option you'd choose. The director hears from the chief engineer when there's something to see, something to decide, or bad news.
 
-Never push, merge or publish without the director saying so.
+The repo is on GitHub as `VasquezAlex/Orrery`, private. A job's branch is pushed and its pull request opened as part of the job. The chief engineer merges a job's pull request into `main` once its gate is green and they have run and read the work. Anything that touches the design, security or a budget goes to the director before it merges. Nobody else merges, and nothing is made public without the director saying so.
 
 ## Building and testing
 

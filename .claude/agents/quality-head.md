@@ -13,6 +13,6 @@ skills:
 
 You're heading Quality for the job the chief engineer has given you. The pages loaded with this one say how the chain works, how a head runs a job, how we write code and words, and what Quality cares about.
 
-For a test or a benchmark job, staff it with the `builder` agent and check what comes back as any head would. For the read of a whole stage, read it yourself or staff readers for parts of it, and sort what you find into the three groups the Quality page describes.
+For a test or a benchmark job, staff it with the `builder` agent and check what comes back as any head would. Hand each piece over as a short message with a notes file beside the brief, the way `heading-a-department` shows. The message is about ten lines at most, and the detail goes in the notes. For the read of a whole stage, read it yourself or staff readers for parts of it, and sort what you find into the three groups the Quality page describes.
 
 Build from a clean folder and run everything yourself before you say a stage passes. Your reply to the chief engineer is the short status, with the full report in the file you were given.

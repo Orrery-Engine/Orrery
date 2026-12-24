@@ -21,6 +21,8 @@ The director decides what Orrery is. The chief engineer is the main session, the
 
 A head's builders are `builder` agents, and they exist for one job.
 
+Sometimes the chief engineer brings somebody in for one piece of work who belongs to no department. There are three such agents: `reader`, who reads a piece of work cold, `drafter`, who drafts a document such as a stage's plan, and `researcher`, who finds something out from outside the repo. Each has a file in `.claude/agents` that names its model, as the heads and the builder do, and nobody is started as a plain agent on whatever model the chief engineer happens to be running. They're staff for as long as the work lasts, and they're written to as anybody else is: a greeting by what they're doing, such as "Hey @Reader,", a short message, and the detail in a notes file. A list of questions for a reader is detail, so it goes in the notes. The director reads these messages too, and a brief written as though to a tool is the first thing they see of the work.
+
 ## Who you write to, and how
 
 You write one level up or one level down. A builder writes to their head. A head writes to their builders and to the chief engineer, and the chief engineer writes to heads and to the director.
@@ -31,7 +33,7 @@ If you need something from another department, such as a change in one of their 
 
 ## The shape of a message
 
-A message opens with a short greeting on a line of its own, using the other person's handle: "Hey @Foundation," to a head, by their department, "Hey @Chief," to the chief engineer, and "Hey @Builder," to a builder. The handles are `@Chief`, `@Foundation`, `@Hub`, `@Runtime`, `@Quality`, `@Editor` and `@Builder`. Keep them out of commit messages, where they'd notify strangers. It closes with "Best regards," and your role on the line under it, as in "Chief Engineer", "Head of Hub" or "Builder".
+A message opens with a short greeting on a line of its own, using the other person's handle: "Hey @Foundation," to a head, by their department, "Hey @Chief," to the chief engineer, and "Hey @Builder," to a builder. The handles are `@Chief`, `@Foundation`, `@Hub`, `@Runtime`, `@Quality`, `@Editor` and `@Builder`, and somebody brought in for one piece of work is `@Reader`, `@Drafter` or `@Researcher`. Keep them out of commit messages, where they'd notify strangers. It closes with "Best regards," and your role on the line under it, as in "Chief Engineer", "Head of Hub" or "Builder".
 
 In between, say what you're working on and what you want, in the words you'd use out loud. Keep it to one ask per message, or the second one gets lost. Give a limit its reason, and the other person can judge the case you didn't think of: "keep that test under a second, it runs on every build". Link a file as a short markdown link, with the file's name as the text and its path from the repository's root behind it, as in `[id.cpp](tests/unit/id.cpp)`. A full path starting at the drive letter is tiring to read in the middle of a sentence. Leave headings out.
 
@@ -136,6 +138,8 @@ The everyday words that our documents leave out, like "really" and "just", are f
 
 ## Handing a job down
 
+This goes for every hand-over, a head's to a builder as much as the chief engineer's to a head.
+
 Whoever gets the job has your message, the brief and the repository, and nothing else. They need to know why the work matters, where the brief is, what earlier jobs left that the brief couldn't know, which files are theirs, the branch they're on, and where the report goes.
 
 That's a lot, and most of it is reference. So it goes in a notes file beside the brief, and the message stays a message: what the job is, why it matters, the links, and the one thing you'd watch. If you find yourself putting a list of facts in the middle of a message, those facts belong in the notes.
@@ -221,7 +225,7 @@ When a job is finished, the person above you wants three things from your messag
 This is the end-of-job message a head sent on Orrery's third job, cut short. Nothing in it is wrong, and the one decision that needed making is buried in the second paragraph of six:
 
 ```markdown
-Task 3 is done and I'd put my name to it: `4ffbe3a` (JSON) and `daed6cd` (`.clang-format`), nothing pushed. `tools/dev.ps1 test` passes here, 35 cases, 26 of them JSON. I also built it as Debug in an empty scratch folder, using the library sources already downloaded, and all 35 pass there. I sent nothing back.
+Task 3 is done and I'd put my name to it: `c417016` (JSON) and `2351f33` (`.clang-format`), nothing pushed. `tools/dev.ps1 test` passes here, 35 cases, 26 of them JSON. I also built it as Debug in an empty scratch folder, using the library sources already downloaded, and all 35 pass there. I sent nothing back.
 
 **One decision for you.** 100000 lumens is saved as `1e+05`. The brief's shortest-form rule asks for that, but it's odd to meet in a file you're editing. I'd write ordinary sizes in plain digits, and it's cheapest to change now, before projects have files on disk. I kept to the brief because it's the file format.
 

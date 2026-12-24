@@ -37,7 +37,7 @@ try {
 
     if ($command -eq 'test') {
         if (-not $name) {
-            ctest --preset dev --output-on-failure
+            ctest --preset dev --output-on-failure --no-tests=error
         } elseif (Test-Path "tests\$name.ps1") {
             & "tests\$name.ps1"
         } else {

@@ -1,0 +1,14 @@
+version: 2
+updates:
+    - package-ecosystem: github-actions
+      directory: /
+      # Monthly, as a change to ci-build.yml costs a Windows build.
+      schedule:
+          interval: monthly
+      cooldown:
+          default-days: 7
+      # Dependabot puts the group's name in its subject, and a longer one can take it past 72 characters.
+      groups:
+          ci:
+              patterns: ['*']
+      labels: [ci]

@@ -32,4 +32,4 @@ A task is finished only when `tools/dev.ps1 test` passes.
 - Every task's review reads the change against the "Reading it back" list in that page, and sends back a class that only passes calls along, an interface or template with one user, an option nobody asked for, or a file doing two jobs.
 - Tests are named after what happens, for example `"setting a light's colour writes one line in its file"`.
 - Positions and all simulation maths use `double`.
-- Commit after each task with a plain-sentence message, and end it with the attribution line the session requires.
+- Commit after each task with a plain-sentence message of 72 characters or fewer, with no full stop at the end and no prefix such as `fix:`. A commit names no AI tool as its co-author.
