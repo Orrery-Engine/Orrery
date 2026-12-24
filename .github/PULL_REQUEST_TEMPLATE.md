@@ -5,10 +5,11 @@ sentences with the headings deleted, as long as the issue line stays. CONTRIBUTI
 
 <!-- What goes wrong today, or what's missing. For a bug, how to see it. -->
 
-Closes #
+Part of #
 
-<!-- Put the issue's number after Closes, and merging closes the issue. If this is only some of it, write Part of #
-and the number. With no issue at all, write No issue: and the reason. CI looks for one of these at the start of a
+<!-- Put the issue's number after Part of. A job from a stage's plan always says Part of, because its issue is the
+whole stage's and Closes would close it. If this finishes an issue, such as a bug, write Closes # and the number, and
+merging closes it. With no issue at all, write No issue: and the reason. CI looks for one of these at the start of a
 line, outside comments like this one. -->
 
 ## Change

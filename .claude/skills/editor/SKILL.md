@@ -34,8 +34,24 @@ The reviewers don't overlap. A cramped row is the UI reviewer's, and a row that 
 The join is the head's. Before either builder starts, settle what passes between them: the function's name, what it takes and what it gives back. Take it from the brief where the brief has it. For the tree it's this:
 
 ```cpp
-struct Row { Id id; std::string name, icon; int depth = 0; bool holds = false, shut = false; };
-std::vector<Row> rows(const World& world, const std::set<Id>& shut, std::string_view find);
+// One line of the tree.
+struct Row {
+    Id id;
+    std::string name;
+    std::string icon;
+    int depth = 0;
+    bool holds = false;
+    bool shut = false;
+};
+
+
+// The scene's rows in tree order, without what's under a shut one.
+// Given text to find, it keeps the rows whose name holds it, in any case, and their parents.
+std::vector<Row> rows(
+    const World& world,
+    const std::set<Id>& shut,
+    std::string_view find
+);
 ```
 
 Put the same lines in both sets of notes, with who owns which files, and say what comes back when there's nothing to show. The two can then work at once. If one of them finds the join is wrong, both hear it from the head. That still means waiting for a builder to hand back, which is a good reason to spend ten minutes on the join first.

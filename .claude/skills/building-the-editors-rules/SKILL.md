@@ -17,7 +17,7 @@ Your files sit straight inside `editor`: the tree's rows, the inspector's entrie
 
 They include nothing from `render`, `window` or `editor/ui`. The need for one usually means the function has started to draw. `gizmo.cpp` is the example to follow: it gives back the strokes, as an `Overlay`, and the renderer draws them. Text, sizes in pixels and icon names can all be returned as values.
 
-`editor/ui` and `editor/panels` belong to the frontend builder. Leave them alone even for a one-line call to your own function.
+`editor/ui` and `editor/panels` belong to the frontend builder. Leave them alone even for a one-line call to your own function, since the frontend builder may have the same file open and one of you would write over the other.
 
 ## A function that can be asked twice
 
