@@ -16,6 +16,8 @@ Code follows the `how-we-write-code` skill. Everything else you write, including
 
 Five short lines at most, with the answer first and bad news before good. One question at a time, with the option you'd choose. The director hears from the chief engineer when there's something to see, something to decide, or bad news.
 
+Anything the director is asked to read or approve is written for them. A plan, a report or a piece of research comes as one page they can take in over five minutes, with a board, a small table or a picture where one helps, and with no file name, function name or version number on it. The detail builders need lives in a file of its own, and the director is never handed that file to read.
+
 The repo is on GitHub as `VasquezAlex/Orrery`, private. A job's branch is pushed and its pull request opened as part of the job. The chief engineer merges a job's pull request into `main` once its gate is green and they have run and read the work. Anything that touches the design, security or a budget goes to the director before it merges. Nobody else merges, and nothing is made public without the director saying so.
 
 ## Building and testing
