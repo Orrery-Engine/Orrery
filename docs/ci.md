@@ -24,7 +24,7 @@ A change in a new folder at the top of the repo gets built, unless it's only Mar
 
 A new version of an action arrives as a pull request from Dependabot, once a month and at least a week after the release. It doesn't have to name an issue. If it changes `ci-build.yml`, it costs a Windows build.
 
-A new runner image is the `runs-on` line in `ci-build.yml`, and the cache key a few lines below it. The compiler may change with the image. CMake prints its version in the log of the `tools/dev.ps1 test` step, and the job summary has it too.
+A new runner image is the `runs-on` line in `ci-build.yml`, and the cache key a few lines below it. The compiler may change with the image. CMake prints its version in the log of the `tools/dev.ps1 test` step, and the job summary has it too. The Linux jobs name `ubuntu-24.04` in `ci.yml`, `ci-rules.yml`, `ci-lint.yml` and `labels.yml`, and that image will be retired too. Dependabot doesn't change either image.
 
 Nothing runs on a schedule yet. When a suite does, have it open an issue when it fails, because nobody watches a red run. It'll need `issues: write` for that.
 
