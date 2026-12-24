@@ -3,6 +3,7 @@
 #include "world/pose.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace orrery {
@@ -26,15 +27,14 @@ static double snapped(double value) {
     double rounded = std::round(value * steps) / steps;
     bool close = std::abs(value - rounded) <= noise * std::max(1.0, std::abs(value));
 
-    // Adding 0 turns -0, which a file would spell differently, into 0.
-    return (close ? rounded : value) + 0.0;
+    return close ? rounded : value;
 }
 
 
-// Three axes of length 1, square to each other and right handed, that follow the columns as far as
-// they can. A column of zeros has no direction, and the axis is filled from the others.
-static void square(Vec3 (&axes)[3], const Vec3 (&columns)[3]) {
-    const Vec3 world[3]{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+// Gives back three axes of length 1, square to each other and right handed, that follow the columns
+// as far as they can. A column of zeros has no direction, and its axis is filled from the others.
+static std::array<Vec3, 3> square(const Vec3 (&columns)[3]) {
+    const std::array<Vec3, 3> world{Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, 0, 1}};
 
     int first = 0;
     while (first < 3 && columns[first] == Vec3{}) {
@@ -43,41 +43,38 @@ static void square(Vec3 (&axes)[3], const Vec3 (&columns)[3]) {
 
     // Nothing to go on, which is no rotation.
     if (first == 3) {
-        std::copy_n(world, 3, axes);
-        return;
+        return world;
     }
 
     int next = (first + 1) % 3;
     int last = (first + 2) % 3;
+    std::array<Vec3, 3> axes;
     axes[first] = unit(columns[first]);
 
-    // The next column says where the next axis points. Failing that the last one does, and failing
-    // both, the world's own axes, which leave an unturned object unturned.
-    Vec3 toNext = cross(axes[first], unit(columns[next]));
-    Vec3 toLast = cross(unit(columns[last]), axes[first]);
+    // What could say where the next axis points, best first. The world's own axes are at the end, and
+    // leave an unturned object unturned.
+    const Vec3 pointers[]{
+        unit(columns[next]),
+        cross(unit(columns[last]), axes[first]),
+        world[next],
+        cross(world[last], axes[first]),
+    };
 
-    if (length(toNext) > parallel) {
-        axes[last] = unit(toNext);
-        axes[next] = cross(axes[last], axes[first]);
-    } else if (length(toLast) > parallel) {
-        axes[next] = unit(toLast);
-        axes[last] = cross(axes[first], axes[next]);
-    } else {
-        Vec3 spare = cross(axes[first], world[next]);
-        if (length(spare) <= parallel) {
-            spare = cross(world[last], axes[first]);
-            axes[next] = unit(spare);
-            axes[last] = cross(axes[first], axes[next]);
-        } else {
-            axes[last] = unit(spare);
+    for (Vec3 pointer : pointers) {
+        Vec3 across = cross(axes[first], pointer);
+        if (length(across) > parallel) {
+            axes[last] = unit(across);
             axes[next] = cross(axes[last], axes[first]);
+            break;
         }
     }
+
+    return axes;
 }
 
 
 // The rotation that takes X, Y and Z to these three axes, with w at 0 or above.
-static Quat facing(const Vec3 (&axes)[3]) {
+static Quat facing(const std::array<Vec3, 3>& axes) {
     auto [right, up, back] = axes;
 
     // Four times each part squared.
@@ -173,9 +170,7 @@ Transform under(const World& world, Id parent, const Mat4& wanted) {
         columns[0] = columns[0] * -1;
     }
 
-    Vec3 axes[3];
-    square(axes, columns);
-    Quat turn = facing(axes);
+    Quat turn = facing(square(columns));
 
     return {
         {snapped(cell[12]), snapped(cell[13]), snapped(cell[14])},

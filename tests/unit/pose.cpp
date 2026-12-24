@@ -227,6 +227,23 @@ TEST_CASE_FIXTURE(Scene, "moving an object under a parent and back leaves its fi
 }
 
 
+TEST_CASE_FIXTURE(Scene, "skew is dropped, and the position and a whole rotation are kept") {
+    World world(schema);
+    Id parent = placed(world, transform({1, 2, 3}, {0, 30, 0}, {3, 1, 0.5}));
+    Id child = placed(world, transform({4, 5, 6}, {20, 40, 60}), parent);
+    Mat4 wanted = pose(world, child);
+
+    Transform read = under(world, Id{}, wanted);
+
+    auto [x, y, z, w] = read.rotation;
+    CHECK(finite(read));
+    CHECK(std::abs(std::hypot(std::hypot(x, y), std::hypot(z, w)) - 1) < tripSlack);
+    CHECK(length(local(read) * Vec3{} - wanted * Vec3{}) < tripSlack);
+    // A transform that could hold the skew would give the same matrix, and there'd be none to drop.
+    CHECK(apart(local(read), wanted) > 0.1);
+}
+
+
 TEST_CASE_FIXTURE(Scene, "an object a hundred levels deep poses without running out of stack") {
     World world(schema);
     Id last;
