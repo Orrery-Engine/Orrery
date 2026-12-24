@@ -21,8 +21,6 @@ Window::Window(SIZE size, float wanted, bool shown) : forced(wanted > 0) {
     RegisterClassExW(&about);
     handle = CreateWindowExW(0, about.lpszClassName, L"Orrery, front-room", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 800, 600, nullptr, nullptr, about.hInstance, nullptr);
     if (!handle) throw std::runtime_error("Windows didn't give us a window.");
-    BOOL dark = TRUE;
-    DwmSetWindowAttribute(handle, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof dark);
     scale = forced ? wanted : ImGui_ImplWin32_GetDpiScaleForHwnd(handle);
 
     check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, &context), "Direct3D 11 didn't start.");
@@ -73,6 +71,11 @@ void Window::run(const std::function<void()>& draw) {
         frame();
         due--;
     }
+}
+
+void Window::dress(bool light) {
+    BOOL dark = !light;
+    DwmSetWindowAttribute(handle, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof dark);
 }
 
 void Window::clear(const float colour[4]) {

@@ -10,12 +10,15 @@
 
 using Microsoft::WRL::ComPtr;
 
-// Copied unchanged from prototypes/editor/icons.js. Their licence is lucide-licence.txt beside it.
-static const std::map<std::string, const char*> lucide = {
-    {"chevron-down", R"(<path d="m6 9 6 6 6-6" />)"},
-    {"copy", R"(<rect width="14" height="14" x="8" y="8" rx="2" ry="2" /> <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />)"},
-    {"link-2", R"(<path d="M9 17H7A5 5 0 0 1 7 7h2" /> <path d="M15 7h2a5 5 0 1 1 0 10h-2" /> <line x1="8" x2="16" y1="12" y2="12" />)"},
-    {"plus", R"(<path d="M5 12h14" /> <path d="M12 5v14" />)"},
+// Copied unchanged from `regular` in prototypes/editor/icons.js. Their licence is phosphor-licence.txt beside this file.
+static const std::map<std::string, const char*> phosphor = {
+    {"caret-down", R"(<path d="M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z"/>)"},
+    {"copy", R"(<path d="M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z"/>)"},
+    {"folder-simple", R"(<path d="M216,72H130.67L102.93,51.2a16.12,16.12,0,0,0-9.6-3.2H40A16,16,0,0,0,24,64V200a16,16,0,0,0,16,16H216.89A15.13,15.13,0,0,0,232,200.89V88A16,16,0,0,0,216,72Zm0,128H40V64H93.33l27.74,20.8a16.12,16.12,0,0,0,9.6,3.2H216Z"/>)"},
+    {"link-simple-horizontal", R"(<path d="M80,120h96a8,8,0,0,1,0,16H80a8,8,0,0,1,0-16Zm24,48H64a40,40,0,0,1,0-80h40a8,8,0,0,0,0-16H64a56,56,0,0,0,0,112h40a8,8,0,0,0,0-16Zm88-96H152a8,8,0,0,0,0,16h40a40,40,0,0,1,0,80H152a8,8,0,0,0,0,16h40a56,56,0,0,0,0-112Z"/>)"},
+    {"magnifying-glass", R"(<path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"/>)"},
+    {"play", R"(<path d="M232.4,114.49,88.32,26.35a16,16,0,0,0-16.2-.3A15.86,15.86,0,0,0,64,39.87V216.13A15.94,15.94,0,0,0,80,232a16.07,16.07,0,0,0,8.36-2.35L232.4,141.51a15.81,15.81,0,0,0,0-27ZM80,215.94V40l143.83,88Z"/>)"},
+    {"plus", R"(<path d="M224,128a8,8,0,0,1-8,8H136v80a8,8,0,0,1-16,0V136H40a8,8,0,0,1,0-16h80V40a8,8,0,0,1,16,0v80h80A8,8,0,0,1,224,128Z"/>)"},
 };
 
 static void check(HRESULT code) {
@@ -35,8 +38,7 @@ static ImFontAtlasRectId bake(const std::string& name, UINT pixels) {
     check(factory->CreateWicBitmapRenderTarget(bitmap.Get(), D2D1::RenderTargetProperties(), &target));
     check(target.As(&context));
 
-    // look.css thins Lucide's stroke of 2, so a 16 pixel icon keeps a line of about one pixel.
-    auto markup = R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">)" + std::string(lucide.at(name)) + "</svg>";
+    auto markup = R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="#fff">)" + std::string(phosphor.at(name)) + "</svg>";
     ComPtr<IStream> stream;
     stream.Attach(SHCreateMemStream(reinterpret_cast<const BYTE*>(markup.data()), UINT(markup.size())));
     ComPtr<ID2D1SvgDocument> drawing;

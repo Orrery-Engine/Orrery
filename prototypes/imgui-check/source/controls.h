@@ -17,5 +17,7 @@ namespace controls {
     void slider(const Pen& pen, const Box& box, float at);
     void swatch(const Pen& pen, const Box& box, ImU32 colour);
     void dot(const Pen& pen, float x, float y, float size, ImU32 colour);
+    // A key's name in its own small box, held against `end`. Returns where it starts.
+    float key(const Pen& pen, float end, float y, ImU32 line, ImU32 colour, Style style, const std::string& words);
     void button(const Pen& pen, const Box& box, const char* mark, const std::string& words);
 }

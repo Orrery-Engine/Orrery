@@ -10,11 +10,11 @@
 enum class Way { plain, loader, shaped };
 
 // look.css calls `fine` small, which is a macro in the Windows headers.
-enum Style { fine, fineStrong, fineBold, body, strong, title };
+enum Style { fine, fineStrong, fineBold, symbol, body, strong, typed, title };
 
 namespace text {
-    // Called again when the scale changes.
-    void load(Way way, float scale);
+    // Called again when the scale changes, or `heavy`, the weight of the strong styles, which is higher in light mode.
+    void load(Way way, float scale, int heavy);
     // In the page's pixels.
     float width(Style style, const std::string& words);
     // `line` is the line height, and `y` the top of the line.

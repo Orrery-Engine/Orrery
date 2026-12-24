@@ -30,9 +30,13 @@ static IDWriteFactory6* writer() {
 // light adds up, then works out how much colour gives the same answer where colours are mixed as they're written.
 static std::array<unsigned char, 256> weigh(float light) {
     // What Windows is set to for text, which Chrome follows as well.
-    ComPtr<IDWriteRenderingParams> settings;
-    check(writer()->CreateRenderingParams(&settings));
-    float gamma = settings->GetGamma(), contrast = settings->GetEnhancedContrast();
+    ComPtr<IDWriteRenderingParams> all;
+    ComPtr<IDWriteRenderingParams1> settings;
+    check(writer()->CreateRenderingParams(&all));
+    check(all.As(&settings));
+    // Windows keeps a contrast of its own for grey edges, which is what these letters have. It hardly touches pale letters, and with
+    // the one for coloured edges dark letters come out too thin.
+    float gamma = settings->GetGamma(), contrast = settings->GetGrayscaleEnhancedContrast();
     float behind = 1 - light, lightSum = std::pow(light, gamma), behindSum = std::pow(behind, gamma);
     std::array<unsigned char, 256> weight;
     for (int index = 0; index < 256; index++) {

@@ -28,7 +28,7 @@ Shader::Shader(ID3D11Device* device, const char* source, unsigned size) : size(s
     device->CreateBuffer(&about, nullptr, &buffer);
 }
 
-void Shader::draw(const Pen& pen, const Box& area, ImU32 colour, const void* constants) const {
+void Shader::draw(const Pen& pen, const Box& area, ImU32 colour, const void* constants, ImTextureID picture) const {
     // Dear ImGui draws later, so the shader and its constants travel together in the bytes it copies.
     const Shader* self = this;
     std::vector<char> packed(sizeof self + size);
@@ -36,7 +36,8 @@ void Shader::draw(const Pen& pen, const Box& area, ImU32 colour, const void* con
     std::memcpy(packed.data() + sizeof self, constants, size);
 
     pen.list->AddCallback(bind, packed.data(), packed.size());
-    pen.list->AddRectFilled(pen.low(area), pen.high(area), colour);
+    if (picture == ImTextureID_Invalid) pen.list->AddRectFilled(pen.low(area), pen.high(area), colour);
+    else pen.list->AddImage(picture, pen.low(area), pen.high(area), {0, 0}, {1, 1}, colour);
     pen.list->AddCallback(ImGui::GetPlatformIO().DrawCallback_ResetRenderState);
 }
 

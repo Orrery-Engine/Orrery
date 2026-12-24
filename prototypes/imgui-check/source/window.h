@@ -13,6 +13,8 @@ public:
 
     // Draws when something has happened and sleeps until something does, until the window is closed.
     void run(const std::function<void()>& frame);
+    // A dark or a light title bar.
+    void dress(bool light);
     void clear(const float colour[4]);
     void present();
     Microsoft::WRL::ComPtr<ID3D11Texture2D> pixels() const;
