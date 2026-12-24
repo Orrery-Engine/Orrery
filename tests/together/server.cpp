@@ -2,6 +2,7 @@
 
 #include "core/platform.h"
 #include "describe/builtin.h"
+#include "link/ask.h"
 #include "project/files.h"
 #include "project/project.h"
 
@@ -28,6 +29,13 @@ namespace {
 const std::string token = "these-words-stand-in-for-a-token";
 const std::string door = "e_ddykaf3a78p6", lamp = "e_kk91haf11gg0";
 const std::string listing = R"({"jsonrpc":"2.0","id":1,"method":"scene.list","params":{"maker":"remy"}})";
+
+// The server's own waiterLimit, private to hub/server.cpp: how many calls to changes may wait at once.
+constexpr int waiterLimit = 16;
+
+// Seconds for stopping to answer everyone. A call left behind sits out its 30, and a laptop with
+// every core busy has taken 1.5.
+constexpr double stopLimit = 10;
 
 struct Trap {
     int value = 0;
@@ -310,23 +318,42 @@ TEST_CASE_FIXTURE(Served, "connections that say nothing don't hold up a command"
     CHECK(since(start) < 1);
 }
 
-// Sixteen calls to changes that wait for something after seq 0.
-static std::vector<std::future<orrery::Result<Json>>> waiters(const Served& served) {
-    std::vector<std::future<orrery::Result<Json>>> waiting;
-    for (int each = 0; each < 16; each++)
-        waiting.push_back(std::async(std::launch::async, [&served, each] {
+// Calls to changes sent at once, one more than there are places: the first answered, and the rest.
+struct Waiters {
+    orrery::Result<Json> first;
+    std::vector<std::future<orrery::Result<Json>>> others;
+};
+
+
+// Sends the calls and gives back as soon as one of them is answered.
+static Waiters waiters(const Served& served) {
+    std::vector<std::future<orrery::Result<Json>>> calls;
+
+    for (int each = 0; each <= waiterLimit; each++) {
+        calls.push_back(std::async(std::launch::async, [&served, each] {
             return served.send("waiter " + std::to_string(each), "changes", R"({"since": 0, "wait": 30000})");
         }));
-    // Long enough for all of them to have arrived, which the next call being busy then shows.
-    std::this_thread::sleep_for(std::chrono::milliseconds(500));
-    return waiting;
+    }
+
+    // Nothing is written while we look, so an early answer is a refusal, and by then every place
+    // is taken. If none is refused, the first answer comes when its wait ends and the test fails.
+    while (true) {
+        for (auto call = calls.begin(); call != calls.end(); call++) {
+            if (call->wait_for(std::chrono::milliseconds(1)) == std::future_status::ready) {
+                auto first = call->get();
+                calls.erase(call);
+
+                return {std::move(first), std::move(calls)};
+            }
+        }
+    }
 }
+
 
 TEST_CASE_FIXTURE(Served, "a seventeenth waiting call is busy while a write goes through") {
     serve();
-    auto waiting = waiters(*this);
+    auto [refused, waiting] = waiters(*this);
     auto start = orrery::platform::now();
-    auto refused = send("otis", "changes", R"({"since": 0, "wait": 30000})");
     REQUIRE_FALSE(refused.ok());
     CHECK(refused.error().code == "busy");
     CHECK(refused.error().path == "wait");
@@ -334,15 +361,19 @@ TEST_CASE_FIXTURE(Served, "a seventeenth waiting call is busy while a write goes
     CHECK(send("otis", "changes", R"({"since": 0})").ok());
     CHECK(send("remy", "object.set", setting(lamp, "light.lumens", "450")).ok());
     CHECK(since(start) < 1);
-    for (auto& each : waiting) CHECK(each.get().value()["changes"].asList().size() == 1);
+    for (auto& each : waiting) {
+        auto got = each.get();
+        REQUIRE(got.ok());
+        CHECK(got.value()["changes"].asList().size() == 1);
+    }
     // The places are free again.
     CHECK(send("otis", "changes", R"({"since": 1, "wait": 10})").ok());
 }
 
-TEST_CASE_FIXTURE(Served, "stopping answers every waiting call in well under a second") {
+TEST_CASE_FIXTURE(Served, "stopping answers every waiting call long before its wait is up") {
     serve();
-    auto waiting = waiters(*this);
-    REQUIRE_FALSE(send("otis", "changes", R"({"since": 0, "wait": 30000})").ok());
+    auto [refused, waiting] = waiters(*this);
+    REQUIRE_FALSE(refused.ok());
 
     auto start = orrery::platform::now();
     server->stop();
@@ -351,11 +382,11 @@ TEST_CASE_FIXTURE(Served, "stopping answers every waiting call in well under a s
         REQUIRE(got.ok());
         CHECK(got.value()["changes"].asList().empty());
     }
-    CHECK(since(start) < 0.5);
+    CHECK(since(start) < stopLimit);
 
     start = orrery::platform::now();
     CHECK(hub->run({"changes", orrery::parse(R"({"since": 0, "wait": 30000})").value(), "otis"}).ok());
-    CHECK(since(start) < 0.5);
+    CHECK(since(start) < stopLimit);
 }
 
 TEST_CASE_FIXTURE(Served, "a server can be stopped twice and right after listening") {

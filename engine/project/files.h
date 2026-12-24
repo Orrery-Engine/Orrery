@@ -8,6 +8,7 @@
 #include "world/world.h"
 
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -33,17 +34,33 @@ struct Reading {
     std::vector<Error> faults;
 };
 
+// The parts of examine that a prefab's file is checked with too. path is what a fault calls the value.
+Result<Id> identify(const Json& given, Id::Kind kind, const std::string& path);
+Result<std::string> named(const Json& given);
+// An object's map, already at the latest version. version is left for the caller to set.
+Reading assemble(const Json& file, const Schema& schema);
+
 Reading examine(std::string_view text, const Schema& schema, const Migrations& migrations);
 // What a file holds, with every value checked, or the first fault in it. An old file is brought up to date in memory.
 Result<Record> readObject(std::string_view text, const Schema& schema, const Migrations& migrations);
 std::string writeObject(const Record& record);
 
-// The record is at the latest version for "object", as a world only holds objects in today's shape.
-// Refuses with invalid whatever a file couldn't carry back, such as a NaN a system left in a component.
+// What the object's file holds. The record is at the latest version for "object", as a world only holds objects in today's
+// shape. An instance's own object gives prefab and overrides in place of components. Refuses with invalid whatever a file
+// couldn't carry back, such as a NaN a system left in a component.
 Result<Record> take(const World& world, Id id, const Migrations& migrations);
-// The record's parent has to be in the world already. A refusal leaves the world as it was. A record with a prefab is
-// refused, because the world has nowhere to keep the link and the next save would drop it from the file.
+// The object with its values, whatever its file holds.
+Result<Record> plain(const World& world, Id id, const Migrations& migrations);
+// The record's parent has to be in the world already. A refusal leaves the world as it was. Only a prefab puts
+// objects under its instance's inner ones. A record with a prefab is refused, and goes in with the put in prefab.h.
 Result<Ok> put(World& world, const Record& record);
+// Each ID's level, counting from 1 at the top, or 0 for one in a loop or under one. A parent that isn't a key is the top.
+struct Levels {
+    std::map<Id, int> level;
+    std::set<Id> looped; // the ones in a loop itself
+};
+Levels levels(const std::map<Id, Id>& parents);
+
 // Parents before children, for putting one at a time. The ones at the top come first with everything under them, then the ones
 // whose parent is not among the records (put may find it in the world) with everything under them. Loops come last.
 std::vector<Record> ordered(std::vector<Record> records);

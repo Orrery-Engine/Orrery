@@ -149,6 +149,30 @@ TEST_CASE_FIXTURE(Desk, "a prefab's instance and its child are both listed as pr
     CHECK(named == std::vector<std::string>{"e_222222222222", "e_333333333333"});
 }
 
+TEST_CASE_FIXTURE(Desk, "an instance of a prefab that is there loads with its child") {
+    spill(folder / "prefabs" / "p_222222222222.json", cratePrefab());
+    spill(file("e_222222222222"), prefabbed("e_222222222222"));
+    spill(file("e_333333333333"), child("e_333333333333", "e_222222222222"));
+    open();
+    CHECK(hub->problems().empty());
+    // The sample's three, the instance, the prefab's lid and the child.
+    CHECK(call("kit", "object.list").value()["objects"].asList().size() == 6);
+}
+
+TEST_CASE_FIXTURE(Desk, "an instance whose derived ID an earlier scene has isn't loaded") {
+    const auto later = Id::parse("s_zzzzzzzzzzzz").value();
+    const auto lid = orrery::derive(Id::parse("e_222222222222").value(), Id::parse("e_555555555555").value()).text();
+    spill(folder / "scenes" / later.text() / "scene.json",
+          "{\n  \"id\": \"" + later.text() + "\",\n  \"name\": \"Yard\",\n  \"v\": 1\n}\n");
+    spill(folder / "prefabs" / "p_222222222222.json", cratePrefab());
+    spill(file(lid), "{\n  \"id\": \"" + lid + "\",\n  \"name\": \"First\",\n  \"v\": 1\n}\n");
+    spill(file("e_222222222222", later), prefabbed("e_222222222222"));
+    open();
+    CHECK(call("kit", "object.list", R"({"scene": "Yard"})").value()["objects"].asList().empty());
+    CHECK(call("kit", "object.get", idOnly(lid)).value()["name"] == Json("First"));
+    CHECK(hub->problems().size() == 2);
+}
+
 TEST_CASE_FIXTURE(Desk, "an ID used in two scenes loads from the earlier one only") {
     const auto later = Id::parse("s_zzzzzzzzzzzz").value();
     spill(folder / "scenes" / later.text() / "scene.json",
@@ -1070,48 +1094,255 @@ TEST_CASE_FIXTURE(Desk, "a value seen before an undo put it back hasn't been see
     CHECK(call("remy", "object.set", setting(lamp, "light.lumens", "450")).value()["replaced"]["by"] == Json("otis"));
 }
 
+TEST_CASE_FIXTURE(Desk, "an undone set on an inner object takes out its override or puts the old one back") {
+    const std::string box = "e_222222222222";
+    auto lid = crate(box);
+    const auto plain = slurp(file(box));
+    REQUIRE(call("remy", "object.set", setting(lid, "light.lumens", "300")).ok());
+    const auto dimmed = slurp(file(box));
+    REQUIRE(call("remy", "object.set", setting(lid, "light.lumens", "200")).ok());
+    REQUIRE(call("remy", "undo").ok());
+    CHECK(slurp(file(box)) == dimmed);
+    REQUIRE(call("remy", "undo").ok());
+    CHECK(slurp(file(box)) == plain);
+    CHECK(reloaded(scene) == hub->hash(scene));
+}
+
+TEST_CASE_FIXTURE(Desk, "an undone delete of an instance brings back its overrides with the same bytes") {
+    const std::string box = "e_222222222222";
+    auto lid = crate(box);
+    REQUIRE(call("remy", "object.set", setting(lid, "light.lumens", "300")).ok());
+    REQUIRE(call("remy", "object.create", "{\"name\": \"Moth\", \"parent\": \"" + box + "\"}").ok());
+    const auto before = snapshot(folder);
+    const auto held = hub->hash(scene);
+    auto deleted = call("remy", "object.delete", idOnly(box)).value();
+    CHECK(deleted["deleted"].asList().size() == 3);
+    CHECK_FALSE(files::exists(file(box)));
+    REQUIRE(call("remy", "undo").ok());
+    CHECK(snapshot(folder) == before);
+    CHECK(hub->hash(scene) == held);
+}
+
+TEST_CASE_FIXTURE(Desk, "an undone prefab.create leaves the scene's files as they were, and redo places it again") {
+    open();
+    REQUIRE(call("kit", "object.set", setting(door, "parent", "\"" + lamp + "\"")).ok());
+    const auto before = snapshot(folder / "scenes");
+    const auto held = hub->hash(scene);
+    auto made = call("remy", "prefab.create", "{\"from\": \"" + lamp + "\"}").value();
+    const auto prefab = folder / "prefabs" / (made["prefab"].asText() + ".json");
+    const auto after = snapshot(folder);
+    const auto placed = hub->hash(scene);
+    CHECK(files::exists(prefab));
+    CHECK_FALSE(files::exists(file(door)));
+    CHECK(reloaded(scene) == placed);
+
+    REQUIRE(call("remy", "undo").ok());
+    CHECK(snapshot(folder / "scenes") == before);
+    CHECK(hub->hash(scene) == held);
+    // Another maker may have placed it by now.
+    CHECK(files::exists(prefab));
+    REQUIRE(call("remy", "redo").ok());
+    CHECK(snapshot(folder) == after);
+    CHECK(hub->hash(scene) == placed);
+    auto logged = call("kit", "changes", R"({"since": 1})").value()["changes"][0];
+    CHECK(logged["params"]["id"] == made["prefab"]);
+}
+
+TEST_CASE_FIXTURE(Desk, "a maker who replaces another's value on an inner object tells them") {
+    auto lid = crate();
+    call("remy", "object.set", setting(lid, "light.lumens", "450"));
+    auto second = call("otis", "object.set", setting(lid, "light.lumens", "300")).value();
+    CHECK(second["replaced"]["by"] == Json("remy"));
+    auto told = call("remy", "notices").value()["notices"].asList();
+    REQUIRE(told.size() == 1);
+    CHECK(told[0]["object"] == Json(lid));
+}
+
+TEST_CASE_FIXTURE(Desk, "a set on an inner object stops another maker undoing the create of its instance") {
+    const std::string box = "e_222222222222";
+    auto lid = crate(box);
+    REQUIRE(call("otis", "object.set", setting(lid, "light.lumens", "300")).ok());
+    auto refused = call("kit", "undo");
+    CHECK(refused.error().code == "conflict");
+    CHECK(refused.error().got == lid);
+    CHECK(files::exists(file(box)));
+}
+
+TEST_CASE_FIXTURE(Desk, "an instance can't take a derived ID that another scene has") {
+    const std::string box = "e_222222222222";
+    spill(folder / "prefabs" / "p_222222222222.json", cratePrefab());
+    open();
+    addScene("Yard");
+    REQUIRE(call("kit", "object.create", "{\"name\": \"First\", \"scene\": \"Yard\", \"id\": \"" + lid(box) + "\"}").ok());
+    const auto before = snapshot(folder);
+    const auto held = hub->hash(scene);
+    auto made = call("remy", "object.create",
+                     "{\"name\": \"Crate\", \"scene\": \"Room\", \"prefab\": \"p_222222222222\", \"id\": \"" + box + "\"}");
+    REQUIRE_FALSE(made.ok());
+    CHECK(made.error().code == "taken");
+    CHECK(made.error().got == lid(box));
+    CHECK(snapshot(folder) == before);
+    CHECK(hub->hash(scene) == held);
+    CHECK(hub->seq() == 2);
+}
+
+TEST_CASE_FIXTURE(Desk, "a prefab can't be made when a file has an ID the instance would give out") {
+    open();
+    REQUIRE(call("kit", "object.set", setting(door, "parent", "\"" + lamp + "\"")).ok());
+    const auto copy = orrery::derive(Id::parse(lamp).value(), Id::parse(door).value()).text();
+    spill(file(copy), "somebody's own file");
+    const auto before = snapshot(folder);
+    const auto held = hub->hash(scene);
+    CHECK(call("remy", "prefab.create", "{\"from\": \"" + lamp + "\"}").error().code == "taken");
+    CHECK(snapshot(folder) == before);
+    CHECK(hub->hash(scene) == held);
+}
+
+TEST_CASE_FIXTURE(Desk, "a prefab's ID that a broken file has is taken and the file keeps its bytes") {
+    const auto broken = folder / "prefabs" / "p_222222222222.json";
+    spill(broken, "{ not json");
+    open();
+    auto made = call("remy", "prefab.create", "{\"from\": \"" + lamp + "\", \"id\": \"p_222222222222\"}");
+    REQUIRE_FALSE(made.ok());
+    CHECK(made.error().code == "taken");
+    CHECK(made.error().path == "id");
+    CHECK(slurp(broken) == "{ not json");
+}
+
+TEST_CASE_FIXTURE(Desk, "a prefab too big for its file is refused and nothing changes") {
+    open();
+    // Each name fits in its object's own file, and the two together don't fit in the prefab's.
+    for (const auto& object : {lamp, door}) {
+        Json params = Json::Map{{"id", object}, {"path", "name"}, {"value", std::string(orrery::textLimit * 6 / 10, 'x')}};
+        REQUIRE(hub->run({"object.set", params, "kit"}).ok());
+    }
+    REQUIRE(call("kit", "object.set", setting(door, "parent", "\"" + lamp + "\"")).ok());
+    const auto held = hub->hash(scene);
+    const auto before = snapshot(folder);
+    CHECK(call("remy", "prefab.create", "{\"from\": \"" + lamp + "\"}").error().code == "invalid");
+    CHECK(hub->hash(scene) == held);
+    CHECK(snapshot(folder) == before);
+}
+
+TEST_CASE_FIXTURE(Desk, "a refused save during prefab.create leaves no prefab file and nothing changed") {
+    open();
+    REQUIRE(call("kit", "object.set", setting(door, "parent", "\"" + lamp + "\"")).ok());
+    const auto before = snapshot(folder);
+    const auto held = hub->hash(scene);
+    {
+        Pin hold(file(lamp));
+        CHECK(call("remy", "prefab.create", "{\"from\": \"" + lamp + "\", \"id\": \"p_222222222222\"}").error().code == "busy");
+    }
+    CHECK(snapshot(folder) == before);
+    CHECK(hub->hash(scene) == held);
+    CHECK(hub->seq() == 1);
+    CHECK(hub->problems().empty());
+    // The hub didn't keep it either.
+    CHECK(call("remy", "object.create", R"({"name": "X", "scene": "Room", "prefab": "p_222222222222"})").error().code == "notFound");
+}
+
+TEST_CASE_FIXTURE(Desk, "a save refused on an inner object changes nothing and takes no number") {
+    const std::string box = "e_222222222222";
+    auto lid = crate(box);
+    const auto before = snapshot(folder);
+    const auto held = hub->hash(scene);
+    {
+        Pin hold(file(box));
+        CHECK(call("remy", "object.set", setting(lid, "light.lumens", "300")).error().code == "busy");
+    }
+    CHECK(snapshot(folder) == before);
+    CHECK(hub->hash(scene) == held);
+    CHECK(hub->seq() == 1);
+}
+
+TEST_CASE_FIXTURE(Desk, "an instance's file that can't be put back is listed as a problem") {
+    const std::string box = "e_222222222222";
+    crate(box);
+    // As for an ordinary object, the instance can be erased and not written again.
+    auto blocked = file(box);
+    blocked += ".tmp";
+    files::create_directory(blocked);
+    {
+        // The lamp's file is erased after the crate's.
+        Pin hold(file(lamp));
+        CHECK_FALSE(call("remy", "object.delete", idOnly(room)).ok());
+    }
+    REQUIRE(hub->problems().size() == 1);
+    CHECK(hub->problems()[0].file == "scenes/" + scene.text() + "/objects/" + box + ".json");
+}
+
 TEST_CASE_FIXTURE(Desk, "several makers undoing and redoing at once keep the disk and the log right") {
     bool moves = false;
     SUBCASE("with parents moving") { moves = true; }
     // Moving can leave a loop for an undo to run into, so only this half is undone all the way back.
     SUBCASE("with nothing moving") {}
 
+    spill(folder / "prefabs" / "p_222222222222.json", cratePrefab());
     remember();
     open();
     const auto before = hub->hash(scene);
     constexpr int makers = 5, turns = 60;
     const std::vector<std::string> pool = {room, door, lamp, "e_222222222222", "e_333333333333", "e_444444444444"};
+    // The IDs instances give out: of the crate's lid, and of whatever is made into a prefab here.
+    std::vector<std::string> lids, copies;
+    for (const auto& instance : pool) {
+        lids.push_back(lid(instance));
+        for (const auto& inner : pool) copies.push_back(orrery::derive(Id::parse(instance).value(), Id::parse(inner).value()).text());
+    }
 
     std::vector<std::future<void>> running;
     for (int maker = 0; maker < makers; maker++)
         running.push_back(std::async(std::launch::async, [&, maker] {
             std::mt19937 random(maker);
             auto name = "maker" + std::to_string(maker);
-            auto any = [&] { return pool[random() % pool.size()]; };
+            auto from = [&](const std::vector<std::string>& some) { return some[random() % some.size()]; };
+            auto any = [&] {
+                // Half the picks are from the pool, and a quarter each are a crate's lid and an inner object made here.
+                const auto which = random() % 4;
+                return from(which == 0 ? lids : which == 1 ? copies : pool);
+            };
+            // One that's there now, as few of the IDs above are at any moment and an inner object has to be hit too.
+            auto present = [&] {
+                const auto listed = call(name, "object.list").value()["objects"].asList();
+                return listed.empty() ? any() : listed[random() % listed.size()]["id"].asText();
+            };
+            std::vector<std::string> prefabs{"p_222222222222"}; // the crate, and each this maker makes
             for (int turn = 0; turn < turns; turn++) {
                 const auto id = any();
                 const auto light = "{\"id\": \"" + id + "\", \"component\": \"light\"}";
-                switch (random() % (moves ? 8 : 7)) {
+                // Only an ID from the pool is asked for, so that what it gives out is in copies.
+                const auto made = "{\"name\": \"Box\", \"id\": \"" + from(pool) + "\", \"parent\": \"" + any() + "\"";
+                // One share for each kind of change, three for undo and one for redo, as undos that meet others' work find faults.
+                switch (random() % (moves ? 11 : 10)) {
                 case 0:
-                    call(name, "object.set", setting(id, "light.lumens", std::to_string(random() % 1000)));
+                    call(name, "object.set", setting(random() % 3 ? present() : id, "light.lumens", std::to_string(random() % 1000)));
                     break;
                 case 1:
-                    call(name, "object.create", "{\"name\": \"Box\", \"id\": \"" + id + "\", \"parent\": \"" + any() + "\"}");
+                    call(name, "object.create", made + "}");
                     break;
                 case 2:
-                    call(name, random() % 2 ? "object.add" : "object.remove", light);
+                    call(name, "object.create", made + ", \"prefab\": \"" + from(prefabs) + "\"}");
                     break;
                 case 3:
-                    call(name, "object.delete", idOnly(id));
+                    call(name, random() % 2 ? "object.add" : "object.remove", light);
                     break;
                 case 4:
-                case 5:
+                    call(name, "object.delete", idOnly(id));
+                    break;
+                case 5: {
+                    auto done = call(name, "prefab.create", "{\"from\": \"" + from(pool) + "\"}");
+                    if (done.ok()) prefabs.push_back(done.value()["prefab"].asText());
+                    break;
+                }
+                case 6:
+                case 7:
                     call(name, "undo");
                     break;
-                case 6:
-                    call(name, "redo");
+                case 8:
+                case 9:
+                    call(name, random() % 2 ? "redo" : "undo");
                     break;
-                case 7:
+                case 10:
                     call(name, "object.set", setting(id, "parent", "\"" + any() + "\""));
                     break;
                 }

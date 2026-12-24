@@ -38,9 +38,9 @@ public:
     Result<Json> run(const Command& command); // safe to call from any thread
     // Brings the world into line with these files, given in full or from the root. Safe to call from any thread.
     void outside(const std::vector<std::filesystem::path>& changed);
-    void rescan(); // the same for every file, for when nobody can say which changed. Takes at least 50 ms.
-    uint64_t seq() const;                     // goes up by one for each applied writing command
-    uint64_t hash(Id scene) const;            // throws for a scene the hub doesn't have
+    void rescan();                 // the same for every file, for when nobody can say which changed. Takes at least 50 ms.
+    uint64_t seq() const;          // goes up by one for each applied writing command
+    uint64_t hash(Id scene) const; // throws for a scene the hub doesn't have
     std::vector<Problem> problems() const;
     // Ends every wait in changes, and no later call waits. For whoever serves the hub, before it lets go of it.
     void release();
@@ -94,11 +94,9 @@ private:
     // Lets go of the lock while it waits, and leaves what it found in found, to be laid out without it.
     Result<Json> changes(const Json& params, std::unique_lock<std::mutex>& lock, std::vector<std::shared_ptr<const Change>>& found);
     Result<Committed> commit(Id scene, const std::vector<Command>& wanted);
-    // All of the commands or, with the world as it was, none. unapply takes back what apply did.
-    Result<std::vector<Applied>> apply(World& world, const std::vector<Command>& wanted);
-    void unapply(World& world, const std::vector<Applied>& done);
+    void unapply(World& world, const std::vector<Applied>& done);          // takes back what went into the world, last first
     void record(Id scene, const Command& command, const Applied& applied); // takes the next seq
-    Result<Ok> unchanged(Id scene, Id object); // busy when the object's file isn't what the world agrees with
+    Result<Ok> unchanged(Id scene, Id object);                             // busy when the object's file isn't what the world agrees with
     Result<Ok> store(Id scene, Id object);
     // What an object.set, object.remove or object.delete would take from other makers. Ask before commit, which changes both
     // the values and the record of who wrote them.
@@ -107,7 +105,8 @@ private:
     void append(const Command& command, Id scene);
     Result<Id> named(const Json& scene) const;
     Id holding(Id object) const; // the scene whose world has it, or empty
-    bool taken(Id object) const;
+    // Whether a file has the ID, or a world other than that of the scene besides.
+    bool taken(Id object, Id besides = {}) const;
     std::string place(Id scene, Id object) const; // an object's file as a Problem names it
 
     // These are in outside.cpp. reconcile takes the lock itself, and the rest are called with it held.
@@ -116,6 +115,8 @@ private:
     // Each takes in what one object file now says, and says whether that changed anything. again gets the files to look at.
     bool accept(const std::filesystem::path& path, const Entry& entry, std::set<std::filesystem::path>& again);
     bool drop(const std::filesystem::path& path, const Entry& entry, std::set<std::filesystem::path>& again);
+    // All of the commands or, with the world as it was, none.
+    Result<std::vector<Applied>> apply(World& world, const std::vector<Command>& wanted);
     Result<Ok> adopt(Id scene, const std::vector<Command>& wanted, std::set<std::filesystem::path>& again);
     void list(const std::string& file, std::vector<Problem> found);   // in place of what was listed for the file
     void refuse(const std::string& file, std::vector<Problem> found); // lists it as one the world couldn't take
@@ -123,9 +124,10 @@ private:
     Project project;
     const Schema& schema;
     const Migrations& migrations;
+    Prefabs prefabs; // read once, at open, and each that's made since
     Commands commands;
 
-    std::mutex reconciling; // one outside or rescan at a time, so that an older read never lands on a newer one
+    std::mutex reconciling;   // one outside or rescan at a time, so that an older read never lands on a newer one
     mutable std::mutex guard; // over everything below
     std::condition_variable arrived;
     Random ids = Random::fresh();

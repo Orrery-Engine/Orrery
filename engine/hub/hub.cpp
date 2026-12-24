@@ -72,8 +72,14 @@ static Error invalid(std::string path, std::string want) {
     return {"invalid", std::move(path), "A param is missing or isn't what goes there.", std::move(want), ""};
 }
 
+// Whether there's something on disk there, or the disk couldn't say.
+static bool occupied(const disk::path& file) {
+    std::error_code failed;
+    return disk::status(file, failed).type() != disk::file_type::not_found;
+}
+
 Hub::Hub(Project project, const Schema& schema, const Migrations& migrations)
-    : project(std::move(project)), schema(schema), migrations(migrations), commands(schema, migrations), nowhere(schema) {}
+    : project(std::move(project)), schema(schema), migrations(migrations), commands(schema, migrations, prefabs), nowhere(schema) {}
 
 Result<std::unique_ptr<Hub>> Hub::open(const disk::path& workspace, const Schema& schema, const Migrations& migrations) {
     auto project = Project::open(workspace);
@@ -86,13 +92,17 @@ Result<std::unique_ptr<Hub>> Hub::open(const disk::path& workspace, const Schema
     for (const auto& document : files.contents().documents)
         if (document.kind == "scene") hub->folders.push_back(document.scene);
 
+    hub->prefabs = readPrefabs(files, schema, migrations);
     for (const auto& scene : files.scenes(migrations)) {
         auto world = std::make_unique<World>(schema);
-        auto gathered = gather(files, scene.id, schema, migrations);
+        auto gathered = gather(files, scene.id, schema, migrations, hub->prefabs);
         for (const auto& record : ordered(std::move(gathered.records))) {
             // An object's scene is found from its ID alone, so the later of two loses. validate has listed both.
             if (hub->holding(record.id)) continue;
-            auto loaded = put(*world, record);
+            // An instance's inner objects take IDs too. gather only gives an instance whose prefab it has.
+            auto elsewhere = [&](Id inner) { return static_cast<bool>(hub->holding(inner)); };
+            if (record.prefab && std::ranges::any_of(derived(hub->prefabs.at(record.prefab), record.id), elsewhere)) continue;
+            auto loaded = put(*world, record, hub->prefabs);
             if (loaded.ok()) {
                 hub->known[hub->place(scene.id, record.id)].hash = gathered.hashes.at(record.id);
                 continue;
@@ -212,11 +222,12 @@ std::vector<Problem> Hub::problems() const {
 
 Result<Json> Hub::object(const Command& command) {
     const bool creating = command.method == "object.create", listing = command.method == "object.list";
+    const bool extracting = command.method == "prefab.create";
     const Json& params = command.params;
     Command sent = command;
 
     // The object a command names decides its scene.
-    const std::string key = creating ? "parent" : listing ? "under" : "id";
+    const std::string key = creating ? "parent" : listing ? "under" : extracting ? "from" : "id";
     const bool pointed = creating ? !params[key].isNull() : params.has(key);
     auto target = Id::parse(params[key].asText());
     Id scene = target.ok() ? holding(target.value()) : Id{};
@@ -237,6 +248,7 @@ Result<Json> Hub::object(const Command& command) {
         // Written in before apply, so that the log holds the ID the object got.
         if (sent.params.isMap() && !sent.params.has("id")) sent.params["id"] = Id::make(Id::Kind::object, ids).text();
     }
+    if (extracting && sent.params.isMap() && !sent.params.has("id")) sent.params["id"] = Id::make(Id::Kind::prefab, ids).text();
 
     if (listing && !scene && !pointed) return listAll(sent);
     if (!scene) {
@@ -288,8 +300,7 @@ std::vector<Hub::Loss> Hub::losses(const World& world, const Command& command) c
 void Hub::tell(Id scene, const std::vector<Loss>& lost, const std::string& by) {
     for (const auto& loss : lost) {
         if (loss.maker == outsideMaker) continue; // nobody collects its notices
-        Json notice = Json::Map{
-            {"object", loss.object.text()}, {"path", loss.path}, {"yours", loss.yours}, {"by", by}, {"seq", latest}};
+        Json notice = Json::Map{{"object", loss.object.text()}, {"path", loss.path}, {"yours", loss.yours}, {"by", by}, {"seq", latest}};
         if (auto theirs = held(*scenes.at(scene).world, loss.object, loss.path, migrations))
             notice["theirs"] = std::move(*theirs);
         else
@@ -330,19 +341,61 @@ Result<Json> Hub::revert(const Command& command) {
 
 Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted) {
     World& world = *scenes.at(scene).world;
-    // Looked for before anything is applied, as no list of commands both deletes an ID and creates it.
+    std::vector<Applied> done;
+    auto back = [&] { unapply(world, done); };
+
+    // IDs whose files an earlier command of this list will remove. Their files are still there, as none is touched until
+    // every command has gone in.
+    std::set<Id> freed;
+    auto refuse = [&](const char* path, Id id, const char* detail) {
+        back();
+        return Error{"taken", path, detail, "", id.text()};
+    };
     for (const auto& command : wanted) {
-        if (command.method != "object.create") continue;
-        auto id = Id::parse(command.params["id"].asText());
-        if (id.ok() && taken(id.value()))
-            return Error{"taken", "id", "An object or a file already has that ID, or the disk couldn't say. Leave id out to get a new one.",
-                         "", id.value().text()};
+        const bool creating = command.method == "object.create", extracting = command.method == "prefab.create";
+        if (creating) {
+            auto id = Id::parse(command.params["id"].asText());
+            if (id.ok() && !freed.contains(id.value()) && taken(id.value()))
+                return refuse("id", id.value(),
+                              "An object or a file already has that ID, or the disk couldn't say. Leave id out to get a new one.");
+        }
+
+        if (extracting) {
+            auto id = Id::parse(command.params["id"].asText());
+            if (id.ok() && occupied(project.root() / Project::prefabFile(id.value())))
+                return refuse("id", id.value(), "A file already has that ID, or the disk couldn't say. Leave id out to get a new one.");
+        }
+
+        auto step = commands.apply(world, command, ids);
+        if (!step.ok()) {
+            back();
+            return step.error();
+        }
+        done.push_back(std::move(step.value()));
+        freed.insert(done.back().erased.begin(), done.back().erased.end());
+
+        // An instance's inner objects take IDs too. apply has seen to this scene's world, and not to the others or the disk.
+        if (!creating && !extracting) continue;
+        const Id instance = done.back().saved.front();
+        const auto origin = world.origin(instance);
+        if (!origin) continue;
+        const auto& prefab = done.back().prefab ? *done.back().prefab : prefabs.at(origin->prefab);
+        for (auto each : derived(prefab, instance))
+            if (!freed.contains(each) && taken(each, scene))
+                return refuse(extracting ? "from" : "id", each,
+                              "An object or a file already has an ID that this instance would give one of its objects.");
     }
 
-    auto tried = apply(world, wanted);
-    if (!tried.ok()) return tried.error();
-    const auto& done = tried.value();
-    auto back = [&] { unapply(world, done); };
+    // Only prefab.create makes one, and it's never one of a list, which holds inverses.
+    const auto& prefab = done.front().prefab;
+    if (prefab) {
+        const auto size = writePrefab(*prefab).size();
+        if (size > textLimit) {
+            back();
+            return Error{"invalid", "", "The prefab's file would be too big to load again. Make it of less.",
+                         "at most " + std::to_string(textLimit) + " bytes", std::to_string(size) + " bytes"};
+        }
+    }
 
     std::set<Id> changed;
     for (const auto& step : done) {
@@ -373,6 +426,15 @@ Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted)
         return same.error();
     }
 
+    // Before the object files, so that no instance is on disk whose prefab never arrived.
+    if (prefab) {
+        auto saved = project.savePrefab(*prefab);
+        if (!saved.ok()) {
+            back();
+            return saved.error();
+        }
+    }
+
     std::vector<Id> written;
     for (auto object : changed) {
         auto stored = store(scene, object);
@@ -388,10 +450,19 @@ Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted)
             faults.push_back({place(scene, each), 0, error.code, "",
                               "It couldn't be put back after a command failed, so it no longer matches the hub. " + error.detail});
         }
+        if (prefab) {
+            auto erased = project.erasePrefab(prefab->id);
+            if (!erased.ok())
+                faults.push_back({platform::spell(Project::prefabFile(prefab->id).generic_wstring()), 0, erased.error().code, "",
+                                  "It was written for a command that then failed, and couldn't be taken away. " + erased.error().detail});
+        }
         return stored.error();
     }
 
-    Committed made{done.front().result, {}};
+    // Kept from now on, an undo too, as another maker may place it.
+    if (prefab) prefabs.emplace(prefab->id, *prefab);
+
+    Committed made{std::move(done.front().result), {}};
     auto& reverse = made.reverse;
     reverse.scene = scene;
     for (auto step = done.rbegin(); step != done.rend(); ++step)
@@ -404,19 +475,6 @@ Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted)
     return made;
 }
 
-Result<std::vector<Applied>> Hub::apply(World& world, const std::vector<Command>& wanted) {
-    std::vector<Applied> done;
-    for (const auto& command : wanted) {
-        auto step = commands.apply(world, command, ids);
-        if (!step.ok()) {
-            unapply(world, done);
-            return step.error();
-        }
-        done.push_back(std::move(step.value()));
-    }
-    return done;
-}
-
 void Hub::unapply(World& world, const std::vector<Applied>& done) {
     // An inverse of what just went in can't be refused, and value() throws if one ever is.
     for (auto step = done.rbegin(); step != done.rend(); ++step)
@@ -427,6 +485,7 @@ void Hub::record(Id scene, const Command& command, const Applied& applied) {
     append(command, scene);
     notices.wrote(applied.touched, command.maker, latest);
     for (auto object : applied.erased) notices.forget(object);
+    for (auto object : applied.unfiled) notices.forget(object);
 }
 
 Result<Ok> Hub::unchanged(Id scene, Id object) {
@@ -545,13 +604,10 @@ Id Hub::holding(Id object) const {
     return {};
 }
 
-bool Hub::taken(Id object) const {
-    if (holding(object)) return true;
+bool Hub::taken(Id object, Id besides) const {
+    if (auto scene = holding(object); scene && scene != besides) return true;
     // A file that didn't load is in no world, and saving over it would destroy what somebody could still repair.
-    return std::ranges::any_of(folders, [&](Id scene) {
-        std::error_code failed;
-        return disk::status(project.file(scene, object), failed).type() != disk::file_type::not_found;
-    });
+    return std::ranges::any_of(folders, [&](Id scene) { return occupied(project.file(scene, object)); });
 }
 
 Json listed(const std::vector<Problem>& problems) {

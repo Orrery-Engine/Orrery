@@ -49,8 +49,7 @@ static std::vector<Command> difference(const Record& was, const Record& now, con
     if (was.parent != now.parent) set("parent", now.parent ? Json(now.parent.text()) : Json());
 
     for (const auto& [name, values] : was.components)
-        if (!now.components.contains(name))
-            commands.push_back({"object.remove", Json::Map{{"id", id}, {"component", name}}, outsideMaker});
+        if (!now.components.contains(name)) commands.push_back({"object.remove", Json::Map{{"id", id}, {"component", name}}, outsideMaker});
     for (const auto& [name, values] : now.components) {
         const auto before = was.components.find(name);
         const bool added = before == was.components.end();
@@ -199,6 +198,9 @@ void Hub::reconcile(const std::vector<Project::Document>& documents, std::set<di
 
 void Hub::review(const Project::Document& document) {
     std::error_code failed;
+    // validate has its own checks for a prefab's file, and what it listed when the hub opened stays listed.
+    if (document.kind == "prefab") return;
+
     const auto full = project.root() / document.file;
     const bool present = disk::is_regular_file(full, failed), scened = document.kind == "scene";
 
@@ -232,16 +234,15 @@ bool Hub::accept(const disk::path& path, const Entry& entry, std::set<disk::path
         return moved;
     };
 
-    if (!scenes.contains(scene))
-        return refused({"notFound", "", "There's no scene.json for this scene, so it isn't listed.", "", ""});
+    if (!scenes.contains(scene)) return refused({"notFound", "", "There's no scene.json for this scene, so it isn't listed.", "", ""});
     // put has the words for why. Commands would drop the prefab without saying anything.
     if (record.prefab) return refused(put(nowhere, record).error());
 
     if (const Id holder = holding(record.id); holder && holder != scene) {
         std::error_code failed;
         if (disk::status(project.file(holder, record.id), failed).type() != disk::file_type::not_found)
-            return refused({"taken", "id", place(holder, record.id) + " in another scene has this ID too. Give one of them a new ID.",
-                            "", ""});
+            return refused(
+                {"taken", "id", place(holder, record.id) + " in another scene has this ID too. Give one of them a new ID.", "", ""});
         // Its file has gone from there, so it has moved here.
         auto left = adopt(holder, {{"object.delete", Json::Map{{"id", record.id.text()}}, outsideMaker}}, again);
         if (!left.ok()) return refused(left.error());
@@ -292,6 +293,19 @@ bool Hub::drop(const disk::path& path, const Entry& entry, std::set<disk::path>&
     file.broken = false;
     list(entry.file, {});
     return here;
+}
+
+Result<std::vector<Applied>> Hub::apply(World& world, const std::vector<Command>& wanted) {
+    std::vector<Applied> done;
+    for (const auto& command : wanted) {
+        auto step = commands.apply(world, command, ids);
+        if (!step.ok()) {
+            unapply(world, done);
+            return step.error();
+        }
+        done.push_back(std::move(step.value()));
+    }
+    return done;
 }
 
 Result<Ok> Hub::adopt(Id scene, const std::vector<Command>& wanted, std::set<disk::path>& again) {

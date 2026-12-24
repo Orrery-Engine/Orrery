@@ -60,22 +60,37 @@ struct Hold {
     ~Hold() { fclose(held); }
 };
 
-// Lets go of a file a moment after taking it, as a reader or a virus scanner does.
-static std::jthread briefly(const files::path& file) {
-    return std::jthread([held = std::make_unique<Hold>(file)]() mutable {
+// How long the engine says it tries a busy file for before it refuses, in seconds. It's patience in project.cpp.
+constexpr double patience = 0.05;
+
+// Lets go of a file a moment after taking it, as a reader or a virus scanner does, and notes when it had.
+static std::jthread briefly(const files::path& file, double& letGo) {
+    return std::jthread([held = std::make_unique<Hold>(file), &letGo]() mutable {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
         held.reset();
+        letGo = orrery::platform::now();
     });
 }
 
 // Whether something gets through although the file is held as it starts. A loaded machine can be slow to wake the thread
-// that lets go, so it has a few goes. Without a wait none of them gets through.
+// that lets go, and a refusal is then true, so the file is taken again. False as soon as a refusal isn't true.
 template <class Attempt> static bool outlasts(const files::path& file, const Attempt& attempt) {
-    for (int go = 0; go < 5; go++) {
-        auto holder = briefly(file);
-        if (attempt()) return true;
+    while (true) {
+        double letGo = 0;
+        auto holder = briefly(file, letGo);
+
+        double start = orrery::platform::now();
+        auto outcome = attempt();
+        holder.join();
+
+        if (outcome.ok()) {
+            return true;
+        }
+
+        if (outcome.error().code != "busy" || letGo - start < patience) {
+            return false;
+        }
     }
-    return false;
 }
 
 struct Folders {
@@ -357,9 +372,9 @@ TEST_CASE_FIXTURE(Folders, "a read, a save and an erase wait for a file that is 
     auto [project, scene] = lit(folder);
     auto lamp = id("e_7f3k2m9q4d1x");
     auto target = project.file(scene, lamp);
-    CHECK(outlasts(target, [&] { return project.read(scene, schema, migrations).ok(); }));
-    CHECK(outlasts(target, [&] { return project.save(scene, record("e_7f3k2m9q4d1x", "Lantern")).ok(); }));
-    CHECK(outlasts(target, [&] { return project.erase(scene, lamp).ok(); }));
+    CHECK(outlasts(target, [&] { return project.read(scene, schema, migrations); }));
+    CHECK(outlasts(target, [&] { return project.save(scene, record("e_7f3k2m9q4d1x", "Lantern")); }));
+    CHECK(outlasts(target, [&] { return project.erase(scene, lamp); }));
     CHECK_FALSE(files::exists(target));
 }
 
@@ -413,6 +428,26 @@ TEST_CASE_FIXTURE(Folders, "a setting the file lacks reads as its default, and s
     for (auto broken : {"{ not json", "[1]"}) {
         spill(folder / "settings/simulation.json", broken);
         CHECK(project.settings("simulation", migrations)["tickRate"] == orrery::Json(60));
+    }
+}
+
+TEST_CASE_FIXTURE(Folders, "a setting the engine refuses reads as its default and the others are kept") {
+    auto project = Project::create(folder, "Test", migrations).value();
+    struct Case {
+        const char* held;
+        int seed, tickRate;
+    };
+    const Case cases[] = {
+        {R"("seed": 7, "tickRate": 0)", 7, 60},      {R"("seed": 7, "tickRate": -5)", 7, 60},   {R"("seed": 7, "tickRate": 1001)", 7, 60},
+        {R"("seed": 7, "tickRate": 30.0)", 7, 60},   {R"("seed": "x", "tickRate": 30)", 1, 30}, {R"("seed": -7, "tickRate": 1)", -7, 1},
+        {R"("seed": 0, "tickRate": 1000)", 0, 1000},
+    };
+    for (const auto& each : cases) {
+        CAPTURE(each.held);
+        spill(folder / "settings/simulation.json", "{" + std::string(each.held) + ", \"v\": 1}");
+        auto read = project.settings("simulation", migrations);
+        CHECK(read["seed"] == orrery::Json(each.seed));
+        CHECK(read["tickRate"] == orrery::Json(each.tickRate));
     }
 }
 

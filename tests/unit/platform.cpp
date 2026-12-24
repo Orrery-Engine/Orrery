@@ -44,15 +44,10 @@ static void spill(const files::path& file, const std::string& text) { std::ofstr
 // Windows only calls a file read-only once all three are taken away.
 static constexpr auto writable = files::perms::owner_write | files::perms::group_write | files::perms::others_write;
 
-static std::u8string number(uint32_t value) {
-    auto digits = std::to_string(value);
-    return {digits.begin(), digits.end()};
-}
-
 // A fresh folder whose name no single code page can spell.
 struct Folder {
-    // Named for the process, so that tests running from another worktree don't delete it from under a watcher.
-    files::path root = files::temp_directory_path() / (u8"orrery platform 灯 é مصباح " + number(platform::pid()));
+    // The process ID keeps two worktrees testing at once out of each other's folder.
+    files::path root = files::temp_directory_path() / (files::path(u8"orrery platform 灯 é مصباح ") += std::to_string(platform::pid()));
     files::path from = root / u8"Lámpara.json.tmp", to = root / u8"Lámpara.json";
 
     Folder() {

@@ -66,10 +66,10 @@ TEST_CASE("a description lists every field with its kind and default") {
                                                                     "  \"v\": 1\n"
                                                                     "}\n");
 }
-TEST_CASE("a component can't take a name the object file already uses") {
+TEST_CASE("a component can't take a name an object already uses") {
     orrery::Schema schema;
     struct Empty {};
-    for (auto name : {"id", "name", "parent", "prefab", "overrides", "v"}) CHECK_THROWS(schema.add<Empty>(name, "", {}));
+    for (auto name : {"id", "name", "parent", "prefab", "overrides", "v", "notices"}) CHECK_THROWS(schema.add<Empty>(name, "", {}));
 }
 
 // The kinds that transform and light don't use.

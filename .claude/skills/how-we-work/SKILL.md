@@ -7,7 +7,7 @@ description: The chain of command on Orrery. Who answers to whom, how a job trav
 
 Everybody who works on Orrery reads this first, whatever they build. It says who you answer to, who answers to you, and how a job gets from being asked for to being finished. If you can see why something here is done a certain way and that reason doesn't hold for the job in front of you, do the sensible thing and say what you did.
 
-Orrery is at the start of stage 0, and most of what these pages describe isn't built yet. They say how each part is meant to work, and they get corrected as the parts arrive.
+Stage 0 is on its last jobs and stage 1 has started, and some of what these pages describe isn't built yet. For those parts they say how it's meant to work, and they get corrected as the parts arrive.
 
 ## Who's who
 
@@ -19,6 +19,8 @@ Each job has a department head. The head decides who builds it, reads what comes
 
 Builders do the building. A builder has one job and one head at a time.
 
+Editor has a team of five in place of the general builder: a frontend builder, a backend builder, a tester who uses what was built, a UI reviewer who judges how it looks, and a UX reviewer who judges how it behaves. All five answer to the head of Editor. The `editor` page says how a piece of work goes round them.
+
 ## Words you'll meet
 
 The design is `docs/2026-12-24-engine-vision-and-design.md`. Its first section defines the engine's own words, such as maker, hub, runner, command, check and capture, and the rest of our pages use them the same way.
@@ -27,7 +29,15 @@ The design splits the work into stages, and each stage has a plan in `docs/super
 
 The ledger is the chief engineer's running record of which jobs are finished and what was decided along the way. It's `progress.md` in a folder named after the plan, under `.superpowers/sdd`, and the report files for each job sit beside it. A report file is where a builder or a head writes up a job in full.
 
-Each job has an issue on GitHub, a branch named for that issue and what's in it, such as `12-edits-from-outside`, and a worktree of its own under `.worktrees`. The message that hands you a job says which. A head pushes the job's branch and opens its pull request when the job is done, and the pull request says `Closes` or `Part of` with the issue's number. The chief engineer runs and reads the work, and merges it once the gate is green. Nobody else merges. Merges are merge commits, and a branch with a pull request open is never rebased or force-pushed.
+A job from a stage's plan is a line on that stage's issue on GitHub. A new issue needs a reason, such as a bug, a change to the design, or work of more than a day that no open issue covers.
+
+Each job has a branch named for the issue's number and what's in it, such as `12-edits-from-outside`. It also has a worktree of its own under `.worktrees`, which keeps other people's half-finished work out of your folder. The message that hands you the job says which.
+
+The head pushes the branch and opens its pull request, as a draft until the job is done. For a job from a stage's plan, the pull request says `Part of` and the issue's number, even when the job is finished. That issue is the whole stage's, and `Closes` would close it on merging. `Closes` is for an issue the pull request finishes, such as a bug.
+
+The chief engineer runs and reads the work, and merges it once the gate is green. Nobody else merges. It goes in as a merge commit, since the director reads the history as a graph, where a pull request is a line of small commits that leaves `main` and joins it again.
+
+Once a pull request is open, its branch is never rebased or force-pushed, whether or not `main` has moved on. Somebody has read those commits and CI has run on them, and rewriting them leaves a reader unable to tell what changed since they looked. The one way to catch up with `main` is to merge it into the branch. `CONTRIBUTING.md` has the commands and what has to pass.
 
 ## Why work goes through a head
 
@@ -43,7 +53,9 @@ The head reads the brief and decides how to staff it. That's usually one builder
 
 The builder builds it, commits, and tells the head. The head reads the whole change and runs the tests. When something is wrong it goes back to the same builder, with the line and what's wrong with it, and that happens inside the department for as many rounds as it takes.
 
-Once the head is satisfied, one report goes up. The chief engineer runs the full test suite, reads the report beside the brief, writes the job into the ledger and hands out the next one. The chief engineer doesn't read the code line by line. A second full read at the top would mean everything is read twice, and the whole stage gets a read from Quality at the end.
+In Editor, anything a person will see goes past the tester and both reviewers as well, before the head is done with it. The head's report says what each of them found.
+
+Once the head is satisfied, one report goes up. The chief engineer runs the full test suite, reads the report beside the brief, writes the job into the ledger and hands out the next one. The line-by-line read is the head's. The chief engineer reads the code where the report points: a choice somebody might question, a risk, a fault that was sent back. A job that sets what every other job is judged by, such as the checks CI runs, gets read in full. A second full read of every job at the top would mean everything is read twice, and the whole stage gets a read from Quality at the end.
 
 ## When to stop and ask
 
@@ -51,7 +63,7 @@ Ask one level up, and ask early. A builder who isn't sure what the brief means a
 
 When the same fix has failed twice, a third try at it rarely works. Go back and question the step before it, or say that this way may not get there. Saying that early is good work. The same goes for a head. When a finding has gone back twice and come back unfixed, the builder can't see the problem. The head gives the job to a fresh builder on a stronger model, and if that builder can't settle it either, reports the job as stuck.
 
-Some decisions are the director's alone, and work on them stops until there's an answer:
+Some decisions are the director's alone, and work on them stops until there's an answer. Each line of this list stands by itself, and anything that fits one goes to the director:
 
 - anything that can't be undone
 - anything that touches security
@@ -59,6 +71,10 @@ Some decisions are the director's alone, and work on them stops until there's an
 - a merge of anything that touches the design, security or a budget
 - a performance budget that was measured and missed
 - a change to the approved design
+
+That holds however small your case is and however easy it would be to undo. A one-line change that touches security is still the director's. Most of these are hard to take back, or change what Orrery is or what it costs, and the director is the one who lives with the result. That's why we have the list, and nobody gets to use it to argue a case off the list.
+
+If you can't tell whether your case is one of these, ask one level up before you go on.
 
 ## The departments
 
@@ -70,16 +86,18 @@ A department owns folders, and a job goes to whichever department owns most of t
 | Hub | `engine/command`, `engine/hub`, `apps/hub`, `apps/cli` | Stage 0 |
 | Runtime | `engine/sim`, `apps/runner` | Stage 0 |
 | Quality | `tests/together`, the test scripts, `bench`, `docs/budgets.md`, and the read of a whole stage | Stage 0 |
-| Graphics | The renderer | Opens in stage 1 |
+| Graphics | `engine/render`, `shaders`, and the renderer's tests in `tests/gpu` | Stage 1 |
 | Editor | The editor program, its panels, `prototypes/editor` and the look of the application | Stage 0, for design |
 | Interface | The HUD system and the HUD designer | Opens in stage 3 |
 | Audio | Sound events and mixing | Opens in stage 3 |
 
-The five that are open each have a page named after the department: `foundation`, `hub`, `runtime`, `quality` and `editor`. A head reads `heading-a-department` and a builder reads `building-a-job`. Anybody writing code reads `how-we-write-code`, and anybody writing words reads `how-we-write`. `team-messages` covers how we brief, ask and answer each other.
+The six that are open each have a page named after the department: `foundation`, `hub`, `runtime`, `quality`, `graphics` and `editor`. A head reads `heading-a-department` and a builder reads `building-a-job`. Editor's five have a page each, which the `editor` page lists. Anybody writing code reads `how-we-write-code`, and anybody writing words reads `how-we-write`. `team-messages` covers how we brief, ask and answer each other.
 
-All of these pages are skills in `.claude/skills`. The agents in `.claude/agents` are the department heads and the builder, and each one starts with the pages it needs already loaded.
+All of these pages are skills in `.claude/skills`. The agents in `.claude/agents` are the department heads, the builder, Editor's team and the three who are brought in for one piece of work, and each one starts with the pages it needs already loaded.
 
 When a job teaches a department something, its head adds it to the department's page under a heading called Lessons, with what happened and what we do now.
+
+What the director has sent back is on a page for the whole team, `what-gets-sent-back`, sorted by kind. Read the part that fits before you hand work up. The chief engineer adds to it the day something new is sent back.
 
 ## What gets said on the way up
 

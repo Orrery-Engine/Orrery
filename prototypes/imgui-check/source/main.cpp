@@ -79,7 +79,7 @@ static Options read(int count, char** words) {
             options.time = value == "drawn" ? Timed::drawn : value == "blurred" ? Timed::blurred : Timed::opening;
             continue;
         }
-        if (name == "--text" &&(value == "plain" || value == "loader" || value == "shaped")) {
+        if (name == "--text" && (value == "plain" || value == "loader" || value == "shaped")) {
             options.way = value == "plain" ? Way::plain : value == "loader" ? Way::loader : Way::shaped;
             continue;
         }

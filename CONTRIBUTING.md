@@ -4,7 +4,7 @@ Orrery is a C++ game engine. This page is how a job gets from an issue to a merg
 
 ## Start with an issue
 
-Every job gets an issue before any code. Something as small as a typo can go without one, as long as its pull request says why. There are forms for a job from a stage's plan, a bug, and a change to the [design](docs/2026-12-24-engine-vision-and-design.md). The director decides design changes, so nothing gets built for one until there's an answer on its issue.
+A job from a stage's plan is a line on that stage's issue, and the line is there before any code. A new issue needs a reason: work of more than a day that no open issue covers, a bug, or a change to the [design](docs/2026-12-24-engine-vision-and-design.md). Look for an issue that already covers the work first, and add a line to it. Something as small as a typo goes without one, as long as its pull request says why. There are forms for a bug, a change to the design, and a job big enough to stand alone. The director decides design changes, so nothing gets built for one until there's an answer on its issue.
 
 `gh issue create` doesn't show the forms. If you open one that way, write the same headings and add the labels yourself.
 
@@ -49,7 +49,7 @@ gh pr ready
 
 The build waits because Windows minutes are paid for, and they count double while the repo is private. Every push to a ready pull request builds again.
 
-Write the body in the file under the headings from the [template](.github/PULL_REQUEST_TEMPLATE.md). It needs one of these at the start of a line: `Closes #12`, `Part of #12`, or `No issue:` and the reason.
+Write the body in the file under the headings from the [template](.github/PULL_REQUEST_TEMPLATE.md). It needs one of these at the start of a line: `Closes #12`, `Part of #12`, or `No issue:` and the reason. A job from a stage's plan says `Part of`, even when the job is finished, because its issue is the whole stage's and `Closes` would close it. `Closes` is for an issue the pull request finishes, such as a bug.
 
 Your branch has to be up to date with `main` before it merges, because merging runs nothing again. To catch up, merge `main` into it. Never rebase or force-push a branch that has a pull request open.
 
@@ -57,7 +57,9 @@ Your branch has to be up to date with `main` before it merges, because merging r
 
 A merge needs the check called `gate`. It passes when `rules` and `lint` have passed, and `build` has either passed or had nothing to do. On a draft that needs a build, `gate` fails and says the build hasn't run.
 
-`rules` runs on Linux. It checks that only `engine/core/windows.cpp` includes `<windows.h>`, that includes between the engine's folders point one way, that every library in `cmake/deps.cmake` is pinned to a commit with its tag beside it, that the commit messages follow the rule above, and that the pull request has its issue line. If the issue line is all that's missing, fix the description and re-run the failed job. If CI refuses a commit on an open pull request, make the branch again with that message fixed and open a new one.
+`rules` runs on Linux, and part of it reads the code. Each folder in `engine` may include only the folders on its line in `.github/scripts/rules.ps1`. Nothing in `engine` includes from `editor`, and the files straight in `editor` include nothing from `render`, `window` or `editor/ui`. Windows' headers appear only in `engine/core/windows.cpp`, `engine/render/direct3d.cpp` and `editor/ui/directwrite.cpp`, and NVRHI's only under `engine/render` and `editor/ui`. Every library in a CMake file is pinned: to a commit with its tag beside it, or for a download to its SHA256 with the release beside it. NVRHI has no tags, so its commit is enough.
+
+It also checks that the commit messages follow the rule above and that the pull request has its issue line. If the issue line is all that's missing, fix the description and re-run the failed job. If CI refuses a commit on an open pull request, make the branch again with that message fixed and open a new one.
 
 `lint` runs Super-Linter on the files the pull request changes.
 

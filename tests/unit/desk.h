@@ -48,6 +48,27 @@ struct Pin {
     ~Pin() { fclose(held); }
 };
 
+// A crate with a lid.
+inline std::string cratePrefab() {
+    return R"({
+  "id": "p_222222222222",
+  "name": "Crate",
+  "objects": {
+    "e_444444444444": {
+      "name": "Crate"
+    },
+    "e_555555555555": {
+      "light": {},
+      "name": "Lid",
+      "parent": "e_444444444444"
+    }
+  },
+  "root": "e_444444444444",
+  "v": 1
+}
+)";
+}
+
 struct Desk {
     files::path folder = files::temp_directory_path() / ("orrery hub " + std::to_string(orrery::platform::pid()));
     orrery::Schema schema;
@@ -81,28 +102,48 @@ struct Desk {
     uint64_t reloaded(Id in) const {
         auto project = orrery::Project::open(folder).value();
         orrery::World world(schema);
-        for (const auto& record : orrery::ordered(project.read(in, schema, migrations).value())) REQUIRE(orrery::put(world, record).ok());
+        const auto prefabs = orrery::readPrefabs(project, schema, migrations);
+        for (const auto& record : orrery::ordered(project.read(in, schema, migrations).value()))
+            REQUIRE(orrery::put(world, record, prefabs).ok());
         return orrery::hash(world);
     }
 
     // The scene as it is now, to replay the log into later. Call it before open.
     orrery::World replay{schema};
+    orrery::Prefabs known; // the project's, and then each the log makes
     void remember() {
         auto project = orrery::Project::open(folder).value();
+        known = orrery::readPrefabs(project, schema, migrations);
         for (const auto& record : orrery::ordered(project.read(scene, schema, migrations).value()))
-            REQUIRE(orrery::put(replay, record).ok());
+            REQUIRE(orrery::put(replay, record, known).ok());
     }
 
     // The hash after every logged command for the scene has gone into what was remembered. Once only.
     uint64_t replayed() {
-        orrery::Commands commands(schema, migrations);
+        orrery::Commands commands(schema, migrations, known);
         orrery::Random ids(1);
         const auto log = call("kit", "changes", R"({"since": 0})").value();
         for (const auto& change : log["changes"].asList()) {
             if (change["scene"] != Json(scene.text())) continue;
-            CHECK(commands.apply(replay, {change["method"].asText(), change["params"], change["maker"].asText()}, ids).ok());
+            auto done = commands.apply(replay, {change["method"].asText(), change["params"], change["maker"].asText()}, ids);
+            CHECK(done.ok());
+            if (done.ok() && done.value().prefab) known.emplace(done.value().prefab->id, *done.value().prefab);
         }
         return orrery::hash(replay);
+    }
+
+    // The crate prefab, and an instance of it under the room. Gives the instance's lid.
+    std::string crate(const std::string& box = "e_222222222222") {
+        spill(folder / "prefabs" / "p_222222222222.json", cratePrefab());
+        open();
+        REQUIRE(call("kit", "object.create",
+                     "{\"name\": \"Crate\", \"id\": \"" + box + "\", \"prefab\": \"p_222222222222\", \"parent\": \"" + room + "\"}")
+                    .ok());
+        return lid(box);
+    }
+    // The ID an instance of the crate gives its lid.
+    static std::string lid(const std::string& box) {
+        return orrery::derive(Id::parse(box).value(), Id::parse("e_555555555555").value()).text();
     }
 
     Id addScene(const std::string& name) {
