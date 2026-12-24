@@ -21,8 +21,8 @@ namespace controls {
     bool press(const Pen& pen, const char* name, const Box& box);
     // The sunken box behind a value. What's in it is drawn by whoever asked.
     void field(const Pen& pen, const Box& box);
-    // A number that can be dragged, or clicked and typed over, with its text between `start` and `end`, held against the end. When somebody has finished changing it,
-    // returns what it was before.
+    // A number that can be dragged, or clicked and typed over, with its text between `start` and `end`, held against the end. When
+    // somebody has finished changing it, returns what it was before.
     std::optional<float> number(const Pen& pen, const char* name, const Box& box, float start, float end, float& value, const Range& range);
     // The same number as a slider. It glides to a value that comes from anywhere else, unless `travelling` says it's already on its way.
     std::optional<float> slider(const Pen& pen, const char* name, const Box& box, float& value, const Range& range, bool travelling);

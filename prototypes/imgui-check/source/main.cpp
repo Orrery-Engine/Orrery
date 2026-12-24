@@ -1,10 +1,11 @@
 // Draws the inspector beside a picture of the room, and the command box over both, to find out whether Dear ImGui can carry the
 // approved look.
 //   check [--size 1920x1080] [--scale 1.5] [--text plain|loader|shaped] [--light] [--open] [--no-blur] [--movement on|off]
-//         [--script "point 1700 187, press"] [--shot file.png] [--count]
+//         [--script "point 1700 187, press"] [--shot file.png] [--count] [--glow]
 // Ctrl+K opens and shuts the command box, Ctrl+L goes between dark and light, and O has Otis set the Lamp to 880. --light and --open
 // start that way. With --script it uses itself as script.h says, prints what came of it and exits, and with --shot it saves a picture of
-// its window and exits. --count prints how many frames each second took, for seconds that had any.
+// its window and exits. --count prints how many frames each second took, for seconds that had any. --glow lights the inspector's edge as
+// brightly as the page lights the scene list's.
 #include "inspector.h"
 #include "look.h"
 #include "motion.h"
@@ -36,7 +37,7 @@ struct Options {
     SIZE size{1920, 1080};
     float scale = 0;
     Way way = Way::shaped;
-    bool light = false, open = false, blur = true, count = false;
+    bool light = false, open = false, blur = true, count = false, glow = false;
     Movement movement = Movement::system;
     std::string script;
     std::wstring shot;
@@ -50,8 +51,8 @@ static Options read(int count, char** words) {
             (name == "--light" ? options.light : name == "--open" ? options.open : options.blur) = name != "--no-blur";
             continue;
         }
-        if (name == "--count") {
-            options.count = true;
+        if (name == "--count" || name == "--glow") {
+            (name == "--count" ? options.count : options.glow) = true;
             continue;
         }
         std::string value = ++index < count ? words[index] : "";
@@ -73,7 +74,7 @@ static Options read(int count, char** words) {
             options.way = value == "plain" ? Way::plain : value == "loader" ? Way::loader : Way::shaped;
             continue;
         }
-        throw std::runtime_error("I don't understand " + name + " " + value + ". Try --size 1920x1080, --scale 1.5, --text plain, loader or shaped, --light, --open, --no-blur, --movement on or off, --script \"key Ctrl+K, wait 80\", --shot file.png, --count.");
+        throw std::runtime_error("I don't understand " + name + " " + value + ". Try --size 1920x1080, --scale 1.5, --text plain, loader or shaped, --light, --open, --no-blur, --movement on or off, --script \"key Ctrl+K, wait 80\", --shot file.png, --count, --glow.");
     }
     return options;
 }
@@ -88,7 +89,7 @@ static void run(const Options& options) {
     ImGui_ImplDX11_Init(window.device.Get(), window.context.Get());
     shadow::load(window.device.Get());
     pool::load(window.device.Get());
-    surface::load(window.device.Get());
+    surface::load(window.device.Get(), options.glow);
     glass::load(window.device.Get());
     auto room = picture::read(window.device.Get(), std::filesystem::path(ROOM).wstring());
 
