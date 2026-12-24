@@ -32,9 +32,7 @@ struct Space {
         files::remove_all(root, ignored);
     }
 
-    void spill(const std::string& text) {
-        std::ofstream(json, std::ios::binary) << text;
-    }
+    void spill(const std::string& text) { std::ofstream(json, std::ios::binary) << text; }
 };
 
 } // namespace
@@ -58,7 +56,9 @@ TEST_CASE_FIXTURE(Space, "a workspace without hub.json has no address") {
 TEST_CASE_FIXTURE(Space, "a broken or half-sensible hub.json is invalid") {
     const std::string quoted = "\"" + token + "\"";
     for (const std::string& text : {
-             std::string(), std::string("{ \"pid\": 4"), std::string("[]"),
+             std::string(),
+             std::string("{ \"pid\": 4"),
+             std::string("[]"),
              "{\"pid\": 42, \"token\": " + quoted + "}",
              "{\"pid\": 42, \"port\": 0, \"token\": " + quoted + "}",
              "{\"pid\": 42, \"port\": 65536, \"token\": " + quoted + "}",

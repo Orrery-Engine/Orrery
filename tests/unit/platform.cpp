@@ -20,9 +20,7 @@ static std::string slurp(const files::path& file) {
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
-static void spill(const files::path& file, const std::string& text) {
-    std::ofstream(file, std::ios::binary) << text;
-}
+static void spill(const files::path& file, const std::string& text) { std::ofstream(file, std::ios::binary) << text; }
 
 // Windows only calls a file read-only once all three are taken away.
 static constexpr auto writable = files::perms::owner_write | files::perms::group_write | files::perms::others_write;
@@ -114,11 +112,13 @@ TEST_CASE_FIXTURE(Folder, "a process that ended with exit code 259 isn't alive")
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
         return std::chrono::steady_clock::now() < deadline;
     };
-    while (!slurp(note).ends_with('\n') && waiting()) {}
+    while (!slurp(note).ends_with('\n') && waiting()) {
+    }
     REQUIRE(slurp(note).ends_with('\n'));
     auto pid = static_cast<uint32_t>(std::stoul(slurp(note)));
 
-    while (platform::alive(pid) && waiting()) {}
+    while (platform::alive(pid) && waiting()) {
+    }
     CHECK_FALSE(platform::alive(pid));
 
     int status = 0;

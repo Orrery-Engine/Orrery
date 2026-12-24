@@ -43,9 +43,7 @@ Result<Ok> replace(const std::filesystem::path& from, const std::filesystem::pat
     return refuse("invalid", "The file couldn't be saved. Check that the disk has room and the folder is still there, then save again.");
 }
 
-uint32_t pid() {
-    return GetCurrentProcessId();
-}
+uint32_t pid() { return GetCurrentProcessId(); }
 
 bool alive(uint32_t pid) {
     // A wait, because GetExitCodeProcess gives 259 both for a running process and for one that ended with 259.
@@ -62,9 +60,7 @@ uint64_t memory() {
     return counters.WorkingSetSize;
 }
 
-double now() {
-    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
+double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 Result<Ok> random(std::span<uint8_t> bytes) {
     auto status = BCryptGenRandom(nullptr, bytes.data(), static_cast<ULONG>(bytes.size()), BCRYPT_USE_SYSTEM_PREFERRED_RNG);
@@ -73,9 +69,7 @@ Result<Ok> random(std::span<uint8_t> bytes) {
                  "Windows status " + std::to_string(status)};
 }
 
-void Unlock::operator()(void* file) const {
-    CloseHandle(file);
-}
+void Unlock::operator()(void* file) const { CloseHandle(file); }
 
 Result<Lock> lock(const std::filesystem::path& file) {
     // Sharing nothing is what makes it a lock. The handle isn't inherited, so no child process can keep holding it.

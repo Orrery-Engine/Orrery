@@ -323,11 +323,7 @@ static const Method methods[] = {
      true,
      remove},
     {"object.get", "Gives an object as its file holds it.", {{"id", "The object's ID."}}, false, get},
-    {"object.list",
-     "Lists objects by ID and name.",
-     {{"under", "Optional. An object's ID, to list only what's below it."}},
-     false,
-     list},
+    {"object.list", "Lists objects by ID and name.", {{"under", "Optional. An object's ID, to list only what's below it."}}, false, list},
 };
 
 static const Method* find(std::string_view name) {
