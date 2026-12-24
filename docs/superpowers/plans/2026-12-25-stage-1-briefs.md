@@ -630,7 +630,7 @@ The hub calls `touched` for every object a command names or makes, whether the c
 
 A `camera` says what the view turns round and from how far, as the editor's own `Orbit` does (job 32): `centre` in metres, `distance`, `turn` and `tilt` in degrees, and `angle`, the view's height. Somebody following can then take the same orbit. A camera's position can be worked out from these, and the centre can't be worked out from a position.
 
-Two editors opened under one name would share a camera and an undo stack. An editor calls `presence.join` once when it opens. If an editor by that name has joined or told a camera in the last `cameraLife`, the hub hands out the name with ` 2` after it, then ` 3`. It decides under its lock, and two that open together get different names.
+Two editors opened under one name would share a camera and an undo stack. An editor calls `presence.join` once when it opens. If an editor by that name has joined or told a camera in the last `cameraLife`, the hub hands out the name with a space and `2` after it, then a space and `3`. It decides under its lock, and two that open together get different names.
 
 `list` leaves out a camera not told for `cameraLife` (3 seconds) and a maker not heard from at all for `markerLife` (30 seconds). The design says "a few seconds" for a client that stops sending. An agent thinks for longer than that between commands, so its marker gets the longer figure, and that's my guess to confirm. `trail` holds 8. A `saying` is at most 120 characters and a `selection` at most 256 objects, and more is `range`. A selection that names an object somebody deleted a moment ago is kept without it. `makers` in a result is a map keyed by the maker's name.
 
