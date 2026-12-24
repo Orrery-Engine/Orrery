@@ -12,7 +12,7 @@ The scripts the jobs run are in `.github/scripts`, and `tests/rules.ps1` breaks 
 
 Write it as `.github/workflows/ci-<name>.yml` with `on: workflow_call`. In `ci.yml`, give it a job of two lines, its name and `uses:`, and add the name to `needs` on `gate`. A suite left out of `needs` can fail without stopping a merge.
 
-`gate` names any job that failed or was cancelled, and reads a skipped one as fine. The build is the one job it asks more of, since it passes a skipped build only when `rules` said none was needed. If your suite has an `if`, think about what a wrong condition would let through.
+`gate` passes a job only when it succeeded, so a skipped one fails it too. The one exception is a build that `rules` said wasn't needed. A suite with an `if` has to be let through by name in `gate`, so think about what a wrong condition would let through.
 
 A called workflow gets no more permission than the job calling it grants. If a suite's own files can change what gets built, add it to the pattern in `builds.ps1` beside `ci-build.yml`.
 

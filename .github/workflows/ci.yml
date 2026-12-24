@@ -34,7 +34,6 @@ jobs:
         if: needs.rules.outputs.build == 'true' && !github.event.pull_request.draft
         uses: ./.github/workflows/ci-build.yml
 
-    # Fails if a job did, or if a build was needed and didn't run.
     gate:
         # GitHub counts a skipped check as passed, so a gate that was skipped would let a merge through.
         if: always()
@@ -48,25 +47,18 @@ jobs:
                   DRAFT: ${{ github.event.pull_request.draft }}
               run: |
                   $needs = $env:NEEDS | ConvertFrom-Json -AsHashtable
+                  $answer = $needs.rules.outputs.build
                   $failed = $false
                   foreach ($job in $needs.Keys) {
                       $result = $needs[$job].result
-                      if ($result -notin 'success', 'skipped') {
-                          "::error::The $job job ended in $result. Its log says what to change."
-                          $failed = $true
-                      }
-                  }
-
-                  # A skipped build passes only when rules answered false. No answer at all isn't false.
-                  $answer = $needs.rules.outputs.build
-                  # A failed or cancelled rules skips the build by itself, and the loop above has already reported it.
-                  if ($needs.rules.result -notin 'failure', 'cancelled' -and
-                      $needs.build.result -eq 'skipped' -and $answer -ne 'false') {
+                      if ($result -eq 'success') { continue }
+                      # The one skip that passes is a build that rules said wasn't needed.
+                      if ($job -eq 'build' -and $result -eq 'skipped' -and $answer -eq 'false') { continue }
                       $failed = $true
-                      if ($env:DRAFT -eq 'true' -and $answer -eq 'true') {
-                          '::error::This pull request is a draft, so the build has not run. When the job is done and tools/dev.ps1 test passes on your own machine, mark it ready.'
+                      if ($job -eq 'build' -and $result -eq 'skipped' -and $answer -eq 'true' -and $env:DRAFT -eq 'true') {
+                          '::error::This pull request is a draft, so the build has not run. Mark it ready when the job is done.'
                       } else {
-                          "::error::The build was skipped, and rules didn't say it could be (its answer was '$answer'). Check the step 'does this need a build' in ci-rules.yml and the outputs that carry its answer here."
+                          "::error::The $job job ended in $result. Look at its log, or at the job it waits for if it was skipped."
                       }
                   }
                   exit [int]$failed
