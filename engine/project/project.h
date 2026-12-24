@@ -6,6 +6,7 @@
 #include "describe/describe.h"
 #include "project/files.h"
 #include "project/migrate.h"
+#include "project/prefab.h"
 
 #include <filesystem>
 #include <string>
@@ -36,7 +37,13 @@ public:
     Result<Ok> save(Id scene, const Record& record);
     Result<Ok> erase(Id scene, Id object);
     std::filesystem::path file(Id scene, Id object) const;
-    // A key the file lacks has its default, and so does every key when the file is absent or can't be used.
+    std::vector<Id> prefabs() const; // the IDs that have a file, sorted
+    // Refuses a file whose id isn't the one it's named by.
+    Result<Prefab> prefab(Id id, const Schema& schema, const Migrations& migrations) const;
+    Result<Ok> savePrefab(const Prefab& prefab);
+    Result<Ok> erasePrefab(Id id);
+    // A key the file lacks, or holds a refused value for, has its default. So does every key when the file is absent or can't
+    // be used.
     Json settings(std::string_view topic, const Migrations& migrations) const;
     // Removes the temporary files that killed writes left. Only orrery-hub calls this, once it holds the workspace. Anything
     // else can open a project while a hub is saving, and would delete the file that was about to be swapped in.
@@ -51,7 +58,7 @@ public:
         Id scene; // the folder's, for a scene.json
     };
     struct Contents {
-        // project.json, the settings, then a scene.json for every folder named by a scene ID, whether it's there or not.
+        // project.json, the settings, the prefabs, then a scene.json for every folder named by a scene ID, whether it's there or not.
         std::vector<Document> documents;
         // Folders that couldn't be listed, and ones with a scene.json that aren't named by a scene ID. Each path is the folder.
         std::vector<Error> faults;
@@ -60,6 +67,7 @@ public:
     // The object files of a scene, by name. None when there's no folder for them, as Git drops empty ones.
     Result<std::vector<std::filesystem::path>> objects(Id scene) const;
     static std::filesystem::path sceneFile(Id scene);                  // from the root
+    static std::filesystem::path prefabFile(Id prefab);                // from the root
     Result<std::string> text(const std::filesystem::path& file) const; // notFound when it isn't there
     // Writes over a file the way save does.
     Result<Ok> rewrite(const std::filesystem::path& file, const std::string& text);

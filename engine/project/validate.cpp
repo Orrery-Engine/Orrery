@@ -2,6 +2,7 @@
 
 #include "core/jobs.h"
 #include "core/platform.h"
+#include "project/settings.h"
 
 #include <algorithm>
 #include <charconv>
@@ -38,6 +39,10 @@ struct Entry {
     Id name; // the ID the file is named by, or empty
     std::optional<Reading> reading;
     bool gone = false, canonical = true;
+    // For an instance. Whether its prefab takes it, how many levels it then takes up, and the IDs its inner objects get.
+    bool placeable = true;
+    int height = 1;
+    std::vector<Id> derived;
     std::vector<Problem> problems;
 
     // The ID it says it has, or failing that the one it's named by.
@@ -71,13 +76,49 @@ static Entry open(const Project& project, const std::filesystem::path& path, con
     return object;
 }
 
+// What an instance says, held against its prefab.
+static void fit(const Project& project, Entry& object, const Prefabs& prefabs, const Schema& schema) {
+    if (!object.reading || !object.reading->record.prefab) return;
+    const Record& record = object.reading->record;
+    auto report = [&](const char* code, const std::string& path, std::string detail) {
+        object.problems.push_back({object.file, 0, code, path, std::move(detail)});
+    };
+
+    auto found = prefabs.find(record.prefab);
+    if (found == prefabs.end()) {
+        object.placeable = false;
+        std::error_code failed;
+        if (std::filesystem::exists(project.root() / Project::prefabFile(record.prefab), failed))
+            report("invalid", "prefab", "The file of its prefab, " + record.prefab.text() + ", is broken. Fix that file first.");
+        else
+            report("notFound", "prefab",
+                   "No prefab has the ID " + record.prefab.text() + ". Bring its file back, change prefab or delete this object.");
+        return;
+    }
+    const Prefab& prefab = found->second;
+    std::map<Id, Id> parents;
+    for (const auto& [inner, each] : prefab.objects) parents.emplace(inner, each.parent);
+    if (record.id) object.derived = derived(prefab, record.id);
+    for (const auto& [inner, level] : levels(parents).level) object.height = std::max(object.height, level);
+
+    // A file with faults of its own isn't held to more.
+    if (!object.reading->faults.empty()) return;
+    for (const auto& fault : unplaceable(prefab, record)) {
+        object.placeable = false;
+        report(fault.code.c_str(), fault.path, fault.detail);
+    }
+    if (object.placeable && record.id)
+        for (const auto& path : repeated(prefab, record, schema))
+            report("invalid", path, "That's the prefab's own value, so the next save takes this override out.");
+}
+
 // A scene's object files, and the ID each one claims.
 struct Scan {
     Loaded loaded;
     std::vector<std::pair<Id, std::string>> claims;
 };
 
-static Scan scan(const Project& project, Id scene, const Schema& schema, const Migrations& migrations) {
+static Scan scan(const Project& project, Id scene, const Schema& schema, const Migrations& migrations, const Prefabs& prefabs) {
     Scan found;
     auto& problems = found.loaded.problems;
     auto listed = project.objects(scene);
@@ -89,6 +130,7 @@ static Scan scan(const Project& project, Id scene, const Schema& schema, const M
     std::vector<Entry> objects(listed.value().size());
     each(objects.size(), [&](size_t index) { objects[index] = open(project, listed.value()[index], schema, migrations); });
     std::erase_if(objects, [](const Entry& object) { return object.gone; });
+    for (auto& object : objects) fit(project, object, prefabs, schema);
 
     // Which file stands for each ID: the one named by it, or else the first that claims it. names has the IDs of files that
     // claim something else, so that a parent whose file holds the wrong ID is still counted as there.
@@ -108,32 +150,31 @@ static Scan scan(const Project& project, Id scene, const Schema& schema, const M
         found.claims.emplace_back(claim, object.file);
     }
 
-    // Each ID's level, counting from 1 at the top, or 0 for one in a loop or under one. kept are the ones a world can take.
-    std::map<Id, int> level;
-    std::set<Id> looped, kept;
-    for (const auto& [start, first] : holder) {
-        // Up from here until the top, or an ID that's done, or one already passed. A list rather than recursion, as files
-        // can hold a chain of any length.
-        std::vector<Id> chain;
-        std::map<Id, size_t> passed;
-        Id above = start;
-        while (holder.contains(above) && !level.contains(above) && !passed.contains(above)) {
-            passed.emplace(above, chain.size());
-            chain.push_back(above);
-            above = objects[holder.at(above)].parent();
-        }
-        if (auto again = passed.find(above); again != passed.end()) looped.insert(chain.begin() + again->second, chain.end());
+    // The IDs instances give their inner objects, which have no files.
+    std::set<Id> inner;
+    for (const auto& object : objects) inner.insert(object.derived.begin(), object.derived.end());
+    // The first of an instance's that a file has too, or empty.
+    auto met = [&](const Entry& object) {
+        auto both = std::ranges::find_if(object.derived, [&](Id id) { return holder.contains(id) || names.contains(id); });
+        return both == object.derived.end() ? Id{} : *both;
+    };
 
-        // And back down, so that each one's parent is settled before it.
-        for (auto step = chain.rbegin(); step != chain.rend(); ++step) {
-            const auto& object = objects[holder.at(*step)];
-            auto parent = object.parent();
-            level[*step] = looped.contains(*step) ? 0 : !level.contains(parent) ? 1 : level[parent] ? level[parent] + 1 : 0;
+    std::map<Id, Id> parents;
+    for (const auto& [id, index] : holder) parents.emplace(id, objects[index].parent());
+    const auto [level, looped] = levels(parents);
 
-            bool sound = object.reading && object.reading->faults.empty() && object.name == *step;
-            bool fits = level[*step] >= 1 && level[*step] <= depthLimit;
-            if (sound && fits && (!parent || kept.contains(parent))) kept.insert(*step);
-        }
+    // The ones a world can take, a level at a time so that each one's parent is settled before it.
+    std::vector<std::pair<int, Id>> rows;
+    for (const auto& [id, row] : level)
+        if (row) rows.emplace_back(row, id);
+    std::ranges::sort(rows);
+    std::set<Id> kept;
+    for (const auto& [row, id] : rows) {
+        const auto& object = objects[holder.at(id)];
+        auto parent = object.parent();
+        bool sound = object.reading && object.reading->faults.empty() && object.name == id && object.placeable && !met(object);
+        bool fits = row + object.height - 1 <= depthLimit;
+        if (sound && fits && (!parent || kept.contains(parent))) kept.insert(id);
     }
 
     for (size_t index = 0; index < objects.size(); index++) {
@@ -154,13 +195,23 @@ static Scan scan(const Project& project, Id scene, const Schema& schema, const M
             }
         }
 
+        if (auto both = met(object)) {
+            auto other = holder.contains(both) ? objects[holder.at(both)].file : both.text() + ".json";
+            report("taken", "id",
+                   "Its prefab gives it an object with the ID " + both.text() + ", which " + other + " has. Give one of them a new ID.");
+        }
+
         if (parent) {
-            if (!holder.contains(parent) && !names.contains(parent))
+            if (!holder.contains(parent) && inner.contains(parent))
+                report("invalid", "parent",
+                       "The object " + parent.text() +
+                           " is part of a prefab's instance, and only its prefab puts objects under it. Change parent to the instance.");
+            else if (!holder.contains(parent) && !names.contains(parent))
                 report("notFound", "parent",
                        "No object in this scene has the ID " + parent.text() + ". It may have been deleted. Change parent or take it out.");
             else if (looped.contains(claim) && holder.at(claim) == index)
                 report("cycle", "parent", "Following parent from this object leads back to it. Take parent out of one in the loop.");
-            else if (level.contains(parent) && level.at(parent) >= depthLimit)
+            else if (level.contains(parent) && level.at(parent) + object.height > depthLimit)
                 report("range", "parent", "Objects can only sit " + std::to_string(depthLimit) + " levels deep. Put this one higher up.");
             else if (!kept.contains(parent))
                 report("invalid", "parent",
@@ -170,20 +221,37 @@ static Scan scan(const Project& project, Id scene, const Schema& schema, const M
         if (!object.canonical) object.problems.push_back(notCanonical(object.file));
         problems.insert(problems.end(), object.problems.begin(), object.problems.end());
 
-        if (kept.contains(claim) && holder.at(claim) == index) found.loaded.records.push_back(std::move(object.reading->record));
+        if (kept.contains(claim) && holder.at(claim) == index) {
+            // The hub finds a scene from an ID alone, so another scene's file mustn't have these either.
+            for (auto derived : object.derived) found.claims.emplace_back(derived, object.file);
+            found.loaded.records.push_back(std::move(object.reading->record));
+        }
     }
     std::ranges::sort(found.loaded.records, {}, &Record::id);
     return found;
 }
 
-// The kind of value, in the words a mismatch uses. 60 and 60.0 are different kinds, as their bytes differ.
-static const char* kind(const Json& value) {
-    if (value.isBool()) return "true or false";
-    if (value.isInt()) return "an integer with no decimal point";
-    if (value.isNumber()) return "a number with a decimal point";
-    if (value.isText()) return "text";
-    if (value.isList()) return "a list";
-    return value.isMap() ? "a map" : "null";
+// What's wrong with a prefab's file.
+static void inspectPrefab(const Project& project, const std::filesystem::path& path, const Schema& schema, const Migrations& migrations,
+                          std::vector<Problem>& problems) {
+    auto file = platform::spell(path.generic_wstring());
+    auto text = project.text(path);
+    if (!text.ok()) {
+        problems.push_back(problem(file, text.error()));
+        return;
+    }
+    auto reading = examinePrefab(text.value(), schema, migrations);
+    for (const auto& fault : reading.faults) problems.push_back(problem(file, fault));
+    if (auto id = reading.prefab.id; id && id.text() != platform::spell(path.stem()))
+        problems.push_back({file, 0, "invalid", "id", "The file's name and the ID inside it, " + id.text() + ", differ. Make them match."});
+
+    // Held against its own data laid out our way, as an object's file is.
+    if (const auto held = parse(text.value()); held.ok()) {
+        const Json& given = held.value();
+        bool current = given.isMap() && given["v"] == Json(migrations.latest("prefab"));
+        if (text.value() != (current && reading.faults.empty() ? writePrefab(reading.prefab) : write(given)))
+            problems.push_back(notCanonical(file));
+    }
 }
 
 // What's wrong with project.json, a scene.json or a settings file.
@@ -215,16 +283,16 @@ static void inspect(const Project& project, const Project::Document& document, c
     if (!current.ok()) {
         problems.push_back(problem(file, current.error()));
     } else if (document.kind == "settings") {
-        const Json standing = Project::defaults(platform::spell(document.file.stem()), migrations);
-        // A topic the engine doesn't know has no defaults to hold its keys against.
-        if (!standing.asMap().empty()) {
+        const auto known = fields(platform::spell(document.file.stem()));
+        // A topic the engine doesn't know has no fields to hold its keys against.
+        if (!known.empty()) {
             for (const auto& [key, value] : held.asMap()) {
                 if (key == "v") continue;
-                if (!standing.has(key))
+                auto field = std::ranges::find(known, key, &Field::name);
+                if (field == known.end())
                     report("unknown", key, "There's no setting by that name. Check the spelling, or take it out.");
-                else if (std::string_view(kind(value)) != kind(standing[key]))
-                    problems.push_back(problem(
-                        file, {"mismatch", key, "That isn't the kind of value this setting takes.", kind(standing[key]), kind(value)}));
+                else if (auto taken = check(*field, value); !taken.ok())
+                    problems.push_back(problem(file, taken.error()));
             }
         }
     } else {
@@ -242,8 +310,19 @@ static void inspect(const Project& project, const Project::Document& document, c
     if (text.value() != write(parsed.value())) problems.push_back(notCanonical(file));
 }
 
+Prefabs readPrefabs(const Project& project, const Schema& schema, const Migrations& migrations) {
+    Prefabs sound;
+    for (auto id : project.prefabs())
+        if (auto prefab = project.prefab(id, schema, migrations); prefab.ok()) sound.emplace(id, std::move(prefab.value()));
+    return sound;
+}
+
 Loaded gather(const Project& project, Id scene, const Schema& schema, const Migrations& migrations) {
-    auto found = scan(project, scene, schema, migrations).loaded;
+    return gather(project, scene, schema, migrations, readPrefabs(project, schema, migrations));
+}
+
+Loaded gather(const Project& project, Id scene, const Schema& schema, const Migrations& migrations, const Prefabs& prefabs) {
+    auto found = scan(project, scene, schema, migrations, prefabs).loaded;
 
     // Only whether it's there and opens. validate checks what's in it.
     auto file = Project::sceneFile(scene);
@@ -255,18 +334,38 @@ Loaded gather(const Project& project, Id scene, const Schema& schema, const Migr
     return found;
 }
 
+// The problems of one topic's settings file, as validate words them. None when there's no file.
+std::vector<Problem> checkSettings(const Project& project, std::string_view topic, const Migrations& migrations) {
+    auto file = std::filesystem::path("settings") / (std::string(topic) + ".json");
+    std::vector<Problem> problems;
+
+    // inspect would call a missing file notFound, and a project needn't have one.
+    std::error_code failed;
+    if (std::filesystem::exists(project.root() / file, failed)) {
+        inspect(project, {file, "settings", {}}, migrations, problems);
+    }
+
+    return problems;
+}
+
+
 std::vector<Problem> validate(const Project& project, const Schema& schema, const Migrations& migrations) {
     auto contents = project.contents();
+    const auto prefabs = readPrefabs(project, schema, migrations);
     std::vector<Problem> problems;
     for (const auto& fault : contents.faults) problems.push_back(folderProblem(fault));
 
     // Every file that claims each ID, with its scene. The hub finds an object's scene from its ID alone.
     std::map<Id, std::vector<std::pair<Id, std::string>>> claimed;
     for (const auto& document : contents.documents) {
+        if (document.kind == "prefab") {
+            inspectPrefab(project, document.file, schema, migrations, problems);
+            continue;
+        }
         inspect(project, document, migrations, problems);
         if (document.kind != "scene") continue;
 
-        auto found = scan(project, document.scene, schema, migrations);
+        auto found = scan(project, document.scene, schema, migrations, prefabs);
         problems.insert(problems.end(), found.loaded.problems.begin(), found.loaded.problems.end());
         for (auto& [id, file] : found.claims) claimed[id].emplace_back(document.scene, std::move(file));
     }
@@ -275,8 +374,8 @@ std::vector<Problem> validate(const Project& project, const Schema& schema, cons
         for (const auto& [scene, file] : claims) {
             auto other = std::ranges::find_if(claims, [&](const auto& claim) { return claim.first != scene; });
             if (other != claims.end())
-                problems.push_back(
-                    {file, 0, "taken", "id", other->second + " in another scene has this ID too. Give one of them a new ID."});
+                problems.push_back({file, 0, "taken", "id",
+                                    other->second + " in another scene has the ID " + id.text() + " too. Give one of them a new ID."});
         }
     }
 

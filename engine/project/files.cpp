@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <ranges>
 
 namespace orrery {
 
@@ -27,7 +28,7 @@ static Error unstorable(std::string path) {
 }
 
 // An ID of one kind, as a file spells it.
-static Result<Id> identify(const Json& given, Id::Kind kind, const std::string& path) {
+Result<Id> identify(const Json& given, Id::Kind kind, const std::string& path) {
     if (!given.isText()) return mismatch(path, "an ID");
     auto id = Id::parse(given.asText());
     if (!id.ok()) {
@@ -91,14 +92,24 @@ static Json overriding(const Schema& schema, const Json& given, std::vector<Erro
             continue;
         }
 
-        Json& kept = every[inner] = Json::Map();
-        for (const auto& [name, values] : components.asMap()) kept[name] = fields(schema, name, values, path + "." + name, faults);
+        // A map with nothing in it changes nothing, so it isn't kept.
+        Json kept = Json::Map();
+        for (const auto& [name, values] : components.asMap()) {
+            Json changed = fields(schema, name, values, path + "." + name, faults);
+            if (!changed.asMap().empty()) kept[name] = std::move(changed);
+        }
+        if (!kept.asMap().empty()) every[inner] = std::move(kept);
     }
     return every;
 }
 
-// An object's map, already at the latest version. The caller sets version.
-static Reading assemble(const Json& file, const Schema& schema) {
+Result<std::string> named(const Json& given) {
+    if (!given.isText()) return mismatch("name", "text");
+    if (!storable(given)) return unstorable("name");
+    return given.asText();
+}
+
+Reading assemble(const Json& file, const Schema& schema) {
     Reading reading;
     auto& [record, faults] = reading;
     for (auto key : {"id", "name"})
@@ -115,12 +126,11 @@ static Reading assemble(const Json& file, const Schema& schema) {
 
     record.id = identified("id", Id::Kind::object);
     if (file.has("name")) {
-        if (!file["name"].isText())
-            faults.push_back(mismatch("name", "text"));
-        else if (!storable(file["name"]))
-            faults.push_back(unstorable("name"));
+        auto name = named(file["name"]);
+        if (name.ok())
+            record.name = name.value();
         else
-            record.name = file["name"].asText();
+            faults.push_back(name.error());
     }
     record.parent = identified("parent", Id::Kind::object);
     record.prefab = identified("prefab", Id::Kind::prefab);
@@ -173,7 +183,7 @@ std::string writeObject(const Record& record) {
     return write(file);
 }
 
-Result<Record> take(const World& world, Id id, const Migrations& migrations) {
+Result<Record> plain(const World& world, Id id, const Migrations& migrations) {
     if (!world.has(id)) return Error{"notFound", "id", "No object has that ID. It may have been deleted.", "", id.text()};
 
     // The object is laid out as its file would be and read the same way, so that nothing readObject refuses gets through.
@@ -196,9 +206,58 @@ Result<Record> take(const World& world, Id id, const Migrations& migrations) {
     return error;
 }
 
+// What one object of an instance holds that its prefab didn't give it, added to overrides.
+static Result<Ok> differences(const World& world, Id id, const Migrations& migrations, Json& overrides) {
+    const Origin& origin = *world.origin(id);
+    const auto path = "overrides." + origin.inner.text();
+    auto now = plain(world, id, migrations);
+    if (!now.ok()) {
+        auto error = now.error();
+        // A value's path is a component and a field, and says whose it is. name and parent are the instance's own.
+        if (error.path.find('.') != std::string::npos) error.path = path + "." + error.path;
+        return error;
+    }
+    const auto& components = now.value().components;
+    if (!std::ranges::equal(std::views::keys(components), std::views::keys(origin.components)))
+        return Error{"invalid", path, "An object of an instance can't gain or lose a component, as its file can't say so.", "", ""};
+
+    for (const auto& [name, values] : components)
+        for (const auto& field : world.schema.find(name)->fields) {
+            const Json& own = origin.components.at(name);
+            const Json& held = values.has(field.name) ? values[field.name] : field.fallback;
+            if (held != (own.has(field.name) ? own[field.name] : field.fallback)) overrides[origin.inner.text()][name][field.name] = held;
+        }
+    return Ok{};
+}
+
+Result<Record> take(const World& world, Id id, const Migrations& migrations) {
+    const Origin* origin = world.has(id) ? world.origin(id) : nullptr;
+    if (!origin || origin->instance != id) return plain(world, id, migrations);
+
+    // The instance's own object and the others its prefab made, all of which are under it.
+    Json overrides = Json::Map();
+    std::vector<Id> members{id};
+    for (size_t each = 0; each < members.size(); each++) {
+        auto compared = differences(world, members[each], migrations, overrides);
+        if (!compared.ok()) return compared.error();
+        for (auto child : world.children(members[each]))
+            if (auto made = world.origin(child); made && made->instance == id) members.push_back(child);
+    }
+
+    auto record = plain(world, id, migrations);
+    record.value().components.clear();
+    record.value().prefab = origin->prefab;
+    record.value().overrides = std::move(overrides);
+    return record;
+}
+
 Result<Ok> put(World& world, const Record& record) {
     if (record.prefab)
-        return Error{"invalid", "prefab", "A prefab's instance can't be loaded into a world yet. Leave its file as it is.", "", ""};
+        return Error{"invalid", "prefab", "An instance can't be loaded without its prefab. Put it with the prefabs.", "", ""};
+    if (record.parent && world.has(record.parent) && world.inner(record.parent))
+        return Error{"invalid", "parent",
+                     "That object is part of a prefab's instance, and only its prefab puts objects under it. Use the instance itself.", "",
+                     record.parent.text()};
 
     auto created = world.create(record.id, record.name, record.parent);
     if (!created.ok()) return created.error();
@@ -217,6 +276,31 @@ Result<Ok> put(World& world, const Record& record) {
     auto filled = fill();
     if (!filled.ok()) world.destroy(record.id);
     return filled;
+}
+
+Levels levels(const std::map<Id, Id>& parents) {
+    Levels found;
+    auto& [level, looped] = found;
+    for (const auto& [start, first] : parents) {
+        // Up from here until the top, or an ID that's done, or one already passed. A list rather than recursion, as files
+        // can hold a chain of any length.
+        std::vector<Id> chain;
+        std::map<Id, size_t> passed;
+        Id above = start;
+        while (parents.contains(above) && !level.contains(above) && !passed.contains(above)) {
+            passed.emplace(above, chain.size());
+            chain.push_back(above);
+            above = parents.at(above);
+        }
+        if (auto again = passed.find(above); again != passed.end()) looped.insert(chain.begin() + again->second, chain.end());
+
+        // And back down, so that each one's parent is settled before it.
+        for (auto step = chain.rbegin(); step != chain.rend(); ++step) {
+            auto parent = parents.at(*step);
+            level[*step] = looped.contains(*step) ? 0 : !level.contains(parent) ? 1 : level[parent] ? level[parent] + 1 : 0;
+        }
+    }
+    return found;
 }
 
 std::vector<Record> ordered(std::vector<Record> records) {

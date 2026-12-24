@@ -6,8 +6,10 @@
 #include "core/random.h"
 #include "describe/describe.h"
 #include "project/migrate.h"
+#include "project/prefab.h"
 #include "world/world.h"
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -36,13 +38,16 @@ struct Applied {
     std::vector<Command> inverse;
     std::vector<Touch> touched;
     std::vector<Id> saved, erased; // object files to write and to remove
+    std::vector<Id> unfiled;       // objects inside an instance that went, which had no file
+    std::optional<Prefab> prefab;  // a new one, whose file has to be written before the object files
 };
 
-// The one way a world is changed. The schema and the migrations have to outlive this, and a world given to apply has to be
-// made from the same schema.
+// The one way a world is changed. The schema, the migrations and the prefabs have to outlive this, and a world given to
+// apply has to be made from the same schema.
 class Commands {
 public:
-    Commands(const Schema& schema, const Migrations& migrations);
+    Commands(const Schema& schema, const Migrations& migrations); // with no prefabs to place
+    Commands(const Schema& schema, const Migrations& migrations, const Prefabs& prefabs);
 
     // No file or network access. A refusal leaves the world as it was.
     Result<Applied> apply(World& world, const Command& command, Random& ids) const;
@@ -54,6 +59,7 @@ public:
 private:
     const Schema& schema;
     const Migrations& migrations;
+    const Prefabs& prefabs;
 };
 
 } // namespace orrery

@@ -72,6 +72,13 @@ static Result<std::optional<std::string>> raised(const Project& project, const s
         if (current) return std::optional<std::string>();
         return std::optional(writeObject(record.value()));
     }
+    // So is a prefab.
+    if (kind == "prefab") {
+        auto prefab = readPrefab(text.value(), schema, migrations);
+        if (!prefab.ok()) return prefab.error();
+        if (current) return std::optional<std::string>();
+        return std::optional(writePrefab(prefab.value()));
+    }
     auto lifted = migrations.lift(kind, file.value());
     if (!lifted.ok()) return lifted.error();
     if (current) return std::optional<std::string>();

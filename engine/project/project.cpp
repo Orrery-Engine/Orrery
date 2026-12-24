@@ -2,6 +2,7 @@
 
 #include "core/jobs.h"
 #include "core/platform.h"
+#include "project/settings.h"
 
 #include <algorithm>
 #include <chrono>
@@ -31,6 +32,8 @@ disk::path Project::sceneFile(Id scene) { return sceneFolder(scene) / "scene.jso
 static disk::path objectFolder(Id scene) { return sceneFolder(scene) / "objects"; }
 
 static disk::path objectFile(Id scene, Id object) { return objectFolder(scene) / (object.text() + ".json"); }
+
+disk::path Project::prefabFile(Id prefab) { return disk::path("prefabs") / (prefab.text() + ".json"); }
 
 static std::string spelled(const disk::path& path) { return platform::spell(path.generic_wstring()); }
 
@@ -128,6 +131,15 @@ static Result<Ok> store(const disk::path& root, const disk::path& path, const st
     auto error = swapped.error();
     error.path = spelled(path);
     return error;
+}
+
+static Result<Ok> discard(const disk::path& root, const disk::path& path) {
+    return patiently([&]() -> Result<Ok> {
+        std::error_code failed;
+        disk::remove(root / path, failed);
+        if (failed) return refusal("busy", path, "The file couldn't be deleted. Close whatever else has it open and try again.");
+        return Ok{};
+    });
 }
 
 static Result<Ok> makeFolder(const disk::path& root, const disk::path& path) {
@@ -247,22 +259,48 @@ Result<Ok> Project::save(Id scene, const Record& record) {
     return store(base, objectFile(scene, record.id), writeObject(record));
 }
 
-Result<Ok> Project::erase(Id scene, Id object) {
-    return patiently([&]() -> Result<Ok> {
-        std::error_code failed;
-        disk::remove(file(scene, object), failed);
-        if (failed)
-            return refusal("busy", objectFile(scene, object),
-                           "The file couldn't be deleted. Close whatever else has it open and try again.");
-        return Ok{};
-    });
-}
+Result<Ok> Project::erase(Id scene, Id object) { return discard(base, objectFile(scene, object)); }
 
 disk::path Project::file(Id scene, Id object) const { return base / objectFile(scene, object); }
 
+std::vector<Id> Project::prefabs() const {
+    std::vector<Id> found;
+    // A folder that can't be listed is reported through contents.
+    if (auto files = jsonFiles(base, "prefabs"); files.ok())
+        for (const auto& file : files.value())
+            if (auto id = named(file.stem(), Id::Kind::prefab)) found.push_back(id);
+    std::ranges::sort(found);
+    return found;
+}
+
+Result<Prefab> Project::prefab(Id id, const Schema& schema, const Migrations& migrations) const {
+    const auto file = prefabFile(id);
+    auto held = text(file);
+    if (!held.ok()) {
+        auto error = held.error();
+        error.path = spelled(file);
+        return error;
+    }
+    auto read = readPrefab(held.value(), schema, migrations);
+    if (!read.ok()) return within(read.error(), file);
+    if (read.value().id != id)
+        return within({"invalid", "id", "The file's name and the ID inside it differ. Make them match.", "", ""}, file);
+    return read;
+}
+
+Result<Ok> Project::savePrefab(const Prefab& prefab) {
+    auto made = makeFolder(base, "prefabs");
+    if (!made.ok()) return made.error();
+    return store(base, prefabFile(prefab.id), writePrefab(prefab));
+}
+
+Result<Ok> Project::erasePrefab(Id id) { return discard(base, prefabFile(id)); }
+
 Json Project::defaults(std::string_view topic, const Migrations& migrations) {
-    if (topic == "simulation") return Json::Map{{"seed", 1}, {"tickRate", 60}, {"v", migrations.latest("settings")}};
-    return Json::Map();
+    Json standing{Json::Map()};
+    for (const auto& field : fields(topic)) standing[field.name] = field.fallback;
+    if (!standing.asMap().empty()) standing["v"] = migrations.latest("settings");
+    return standing;
 }
 
 Json Project::settings(std::string_view topic, const Migrations& migrations) const {
@@ -274,6 +312,9 @@ Json Project::settings(std::string_view topic, const Migrations& migrations) con
 
     for (const auto& [key, value] : standing.asMap())
         if (!held.value().has(key)) held.value()[key] = value;
+    // validate reports a refused value, and it still mustn't reach the game.
+    for (const auto& field : fields(topic))
+        if (!check(field, held.value()[field.name]).ok()) held.value()[field.name] = field.fallback;
     return held.value();
 }
 
@@ -286,6 +327,12 @@ Project::Contents Project::contents() const {
         found.faults.push_back(settings.error());
     else
         for (const auto& file : settings.value()) found.documents.push_back({file, "settings", {}});
+
+    auto prefabs = jsonFiles(base, "prefabs");
+    if (!prefabs.ok())
+        found.faults.push_back(prefabs.error());
+    else
+        for (const auto& file : prefabs.value()) found.documents.push_back({file, "prefab", {}});
 
     auto scenes = entries(base, "scenes");
     if (!scenes.ok()) {
@@ -335,6 +382,11 @@ void Project::sweep() {
     };
 
     for (const auto& target : {projectFile, attributesFile, ignoreFile, settingsFile("simulation")}) clear(target);
+    list(base / "prefabs", [&](const disk::directory_entry& left) {
+        auto name = left.path().filename();
+        if (name.extension() != ".tmp" || name.stem().extension() != ".json") return;
+        if (auto prefab = named(name.stem().stem(), Id::Kind::prefab)) clear(prefabFile(prefab));
+    });
     // Every folder named as a scene, as one that was killed before its scene.json was swapped in isn't a scene yet.
     list(base / "scenes", [&](const disk::directory_entry& entry) {
         auto scene = named(entry.path().filename(), Id::Kind::scene);

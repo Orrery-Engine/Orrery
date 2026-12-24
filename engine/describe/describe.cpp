@@ -5,8 +5,8 @@
 
 namespace orrery {
 
-// What an object file already uses as keys beside its components.
-constexpr std::string_view reserved[] = {"id", "name", "parent", "prefab", "overrides", "v"};
+// What an object file already uses as keys beside its components, and notices, where object.get puts a maker's.
+constexpr std::string_view reserved[] = {"id", "name", "parent", "prefab", "overrides", "v", "notices"};
 // The kinds as a description spells them, in the order of Field::Kind.
 constexpr const char* kinds[] = {"boolean", "integer", "number", "text", "vec2", "vec3", "vec4", "quat", "colour", "ref", "choice"};
 

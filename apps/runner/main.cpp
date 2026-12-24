@@ -20,7 +20,6 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <limits>
 #include <memory>
 #include <optional>
 #include <set>
@@ -150,17 +149,17 @@ static Result<Id> named(const Project& project, const std::string& scene, const 
 
 static Result<std::unique_ptr<Game>> load(const Project& project, Replay replay, bool sampled, const Migrations& migrations) {
     const Json settings = project.settings("simulation", migrations);
-    const auto rate = settings["tickRate"].asInt();
-    if (rate < 1 || rate > std::numeric_limits<int>::max())
-        return Error{"range", "tickRate", "The tick rate in settings/simulation.json can't be run at.", "at least 1", std::to_string(rate)};
+    const auto rate = static_cast<int>(settings["tickRate"].asInt());
 
-    auto game = std::make_unique<Game>(migrations, std::move(replay), static_cast<int>(rate));
+    auto game = std::make_unique<Game>(migrations, std::move(replay), rate);
     builtin(game->schema);
     if (sampled) sample(game->schema, game->sim);
 
     const auto scene = game->recording.scene;
     auto loaded = gather(project, scene, game->schema, migrations);
     game->problems = std::move(loaded.problems);
+    const auto ignored = checkSettings(project, "simulation", migrations);
+    game->problems.insert(game->problems.end(), ignored.begin(), ignored.end());
     for (const auto& record : ordered(std::move(loaded.records))) {
         auto added = put(game->world, record);
         if (added.ok()) continue;
