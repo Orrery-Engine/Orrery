@@ -2,7 +2,7 @@
 
 Author: Alejandro Vicente Vasquez
 Date: 24 December 2026
-Revision: 8
+Revision: 9
 Status: approved by the owner. Stage 0 is being built.
 
 ## Tags and terms
@@ -307,7 +307,7 @@ Windows can also render captures on its software renderer with no GPU, at a spee
 
 ## 10. The editor
 
-Built on Dear ImGui's docking branch with a custom style, ImGuizmo for the move, rotate and scale gizmos, and imgui-node-editor for graphs [call]. In the video, the engine The Cherno said looks and feels good was built this way [source 19].
+Built on Dear ImGui's docking branch with a custom style, and imgui-node-editor for graphs [call]. The move, rotate and scale gizmos are our own, drawn by the renderer, so they can be tested with exact numbers and they show in captures. The owner chose that over ImGuizmo on 24 December 2026. In the video, the engine The Cherno said looks and feels good was built this way [source 19].
 
 Panels: 3D viewport, game view, scene tree, inspector, content browser with thumbnails, timeline, HUD designer, state machine graph, console, and an activity panel showing which maker changed what.
 
