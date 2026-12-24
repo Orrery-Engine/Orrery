@@ -67,12 +67,16 @@ Result<std::unique_ptr<Hub>> Hub::open(const disk::path& workspace, const Schema
     for (const auto& document : files.contents().documents)
         if (document.kind == "scene") hub->folders.push_back(document.scene);
 
+    hub->prefabs = readPrefabs(files, schema, migrations);
     for (const auto& scene : files.scenes(migrations)) {
         auto world = std::make_unique<World>(schema);
-        for (const auto& record : ordered(gather(files, scene.id, schema, migrations).records)) {
+        for (const auto& record : ordered(gather(files, scene.id, schema, migrations, hub->prefabs).records)) {
             // An object's scene is found from its ID alone, so the later of two loses. validate has listed both.
             if (hub->holding(record.id)) continue;
-            auto loaded = put(*world, record);
+            // An instance's inner objects take IDs too. gather only gives an instance whose prefab it has.
+            auto elsewhere = [&](const auto& object) { return static_cast<bool>(hub->holding(derive(record.id, object.first))); };
+            if (record.prefab && std::ranges::any_of(hub->prefabs.at(record.prefab).objects, elsewhere)) continue;
+            auto loaded = put(*world, record, hub->prefabs);
             if (loaded.ok()) continue;
             const auto& refusal = loaded.error();
             hub->faults.push_back({hub->place(scene.id, record.id), 0, refusal.code, refusal.path, refusal.detail});

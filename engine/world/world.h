@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -18,9 +19,15 @@ namespace orrery {
 // In levels, counting an object at the top as one. flecs is built for 128, and somewhere past 3000 it overflows the stack.
 inline constexpr int depthLimit = 100;
 
+// Where an object came from, when a prefab made it.
+struct Origin {
+    Id prefab, instance, inner;             // instance is the object's own ID on the root
+    std::map<std::string, Json> components; // what the prefab gave it, only the fields that differ from the default
+};
+
 // One scene's objects, stored in flecs. The schema has to outlive the world, and components can still be added to it.
 // create and reparent refuse with range whatever would put an object more than depthLimit levels deep.
-// name, rename, parent, components, children and destroy throw for an ID that isn't here. Ask has() first.
+// name, rename, parent, components, children, destroy, attach, origin and inner throw for an ID that isn't here. Ask has() first.
 class World {
 public:
     explicit World(const Schema& schema);
@@ -50,6 +57,10 @@ public:
     std::vector<Id> all() const;           // sorted by ID
     std::vector<Id> children(Id id) const; // sorted by ID
     size_t count() const;
+
+    void attach(Id id, Origin origin);
+    const Origin* origin(Id id) const; // null for an object no prefab made
+    bool inner(Id id) const;           // made by a prefab, and not the instance's own object
 
 private:
     void* memory(Id id, const Component* component) const;

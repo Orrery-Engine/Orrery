@@ -135,6 +135,26 @@ std::string prefabbed(const std::string& id) {
     return "{\n  \"id\": \"" + id + "\",\n  \"name\": \"Crate\",\n  \"prefab\": \"p_222222222222\",\n  \"v\": 1\n}\n";
 }
 
+// A crate with a lid.
+std::string cratePrefab() {
+    return R"({
+  "id": "p_222222222222",
+  "name": "Crate",
+  "objects": {
+    "e_444444444444": {
+      "name": "Crate"
+    },
+    "e_555555555555": {
+      "name": "Lid",
+      "parent": "e_444444444444"
+    }
+  },
+  "root": "e_444444444444",
+  "v": 1
+}
+)";
+}
+
 std::string child(const std::string& id, const std::string& parent) {
     return "{\n  \"id\": \"" + id + "\",\n  \"name\": \"Lid\",\n  \"parent\": \"" + parent + "\",\n  \"v\": 1\n}\n";
 }
@@ -261,6 +281,30 @@ TEST_CASE_FIXTURE(Desk, "a prefab's instance and its child are both listed as pr
     for (const auto& problem : hub->problems()) named.push_back(files::path(problem.file).stem().string());
     std::ranges::sort(named);
     CHECK(named == std::vector<std::string>{"e_222222222222", "e_333333333333"});
+}
+
+TEST_CASE_FIXTURE(Desk, "an instance of a prefab that is there loads with its child") {
+    spill(folder / "prefabs" / "p_222222222222.json", cratePrefab());
+    spill(file("e_222222222222"), prefabbed("e_222222222222"));
+    spill(file("e_333333333333"), child("e_333333333333", "e_222222222222"));
+    open();
+    CHECK(hub->problems().empty());
+    // The sample's three, the instance, the prefab's lid and the child.
+    CHECK(call("kit", "object.list").value()["objects"].asList().size() == 6);
+}
+
+TEST_CASE_FIXTURE(Desk, "an instance whose derived ID an earlier scene has isn't loaded") {
+    const auto later = Id::parse("s_zzzzzzzzzzzz").value();
+    const auto lid = orrery::derive(Id::parse("e_222222222222").value(), Id::parse("e_555555555555").value()).text();
+    spill(folder / "scenes" / later.text() / "scene.json",
+          "{\n  \"id\": \"" + later.text() + "\",\n  \"name\": \"Yard\",\n  \"v\": 1\n}\n");
+    spill(folder / "prefabs" / "p_222222222222.json", cratePrefab());
+    spill(file(lid), "{\n  \"id\": \"" + lid + "\",\n  \"name\": \"First\",\n  \"v\": 1\n}\n");
+    spill(file("e_222222222222", later), prefabbed("e_222222222222"));
+    open();
+    CHECK(call("kit", "object.list", R"({"scene": "Yard"})").value()["objects"].asList().empty());
+    CHECK(call("kit", "object.get", idOnly(lid)).value()["name"] == Json("First"));
+    CHECK(hub->problems().size() == 2);
 }
 
 TEST_CASE_FIXTURE(Desk, "an ID used in two scenes loads from the earlier one only") {

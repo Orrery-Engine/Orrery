@@ -80,6 +80,7 @@ private:
     const Schema& schema;
     const Migrations& migrations;
     Commands commands;
+    Prefabs prefabs; // read once, at open
 
     mutable std::mutex guard; // over everything below
     std::condition_variable arrived;

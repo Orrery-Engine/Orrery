@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <optional>
 
 namespace orrery {
 
@@ -44,6 +45,7 @@ static void destruct(void* at, int32_t count, const ecs_type_info_t* info) {
 struct Object {
     ecs_entity_t entity;
     std::string name; // held here because flecs wants names unique among siblings, and ours needn't be
+    std::optional<Origin> origin;
 };
 
 struct World::Store {
@@ -266,6 +268,18 @@ std::vector<Id> World::children(Id id) const {
 }
 
 size_t World::count() const { return store->objects.size(); }
+
+void World::attach(Id id, Origin origin) { store->objects.at(id).origin = std::move(origin); }
+
+const Origin* World::origin(Id id) const {
+    const auto& held = store->objects.at(id).origin;
+    return held ? &*held : nullptr;
+}
+
+bool World::inner(Id id) const {
+    auto made = origin(id);
+    return made && made->instance != id;
+}
 
 // JSON has no NaN or infinity and write throws on them, so they're hashed as text. A number field never holds text.
 static Json writable(const Json& value) {
