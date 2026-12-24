@@ -1,0 +1,60 @@
+---
+name: graphics
+description: The Graphics department, which looks after the renderer, the shaders and the tests that need a graphics card. Read it before changing engine/render, shaders or the renderer's tests in tests/gpu.
+---
+
+# Graphics
+
+An agent checks its work by looking at a capture, a person looks at the editor's viewport, and a player looks at the game. All three pictures are meant to come out of one renderer, and this department builds it. Its folders are `engine/render` and `shaders`, along with the renderer's tests in `tests/gpu`, which need a graphics card to run. Editor's tests for its panels sit in that folder too, and those stay Editor's.
+
+Graphics opened for stage 1 and hasn't built anything yet. What's here comes from section 9 of the design and from the stage 1 briefs, `docs/superpowers/plans/2026-12-25-stage-1-briefs.md`.
+
+`panel.slang`, `shadow.slang` and `glass.slang` are the shaders the editor draws its panels with. They sit in `shaders` with ours and they belong to Editor. An Editor job writes them, and a change to one is Editor's to make.
+
+## A picture can pass its tests and still look wrong
+
+A test can read the floor under a table and find it black, where the shadow belongs. It can't say that the room looks flat or that the wood looks like plastic. Every job that draws therefore ends in a capture that somebody looks at, saved under `docs/pictures/stage-1/<job>/` in its pull request. The head looks before anybody further up does.
+
+The first picture of each new kind, such as the first traced shadow or the first room lit by a lamp, goes through the chief engineer to the director before more is built on it. A look that's turned down at that point costs one job.
+
+Say what's missing on purpose when you show one. Nothing in stage 1 bounces light, and a room is black wherever its lamp can't see. Somebody who hasn't been told will take that for a fault.
+
+## Small jobs, one at a time
+
+Our jobs are cut smaller than feels natural, to keep a wrong one cheap. The sun comes before the lamps, and when a shadow falls in the wrong place with one sun in the scene, there's very little it could be. If a brief looks too small to bother with, leave it that size.
+
+They also run one after another. Nearly all of them change `renderer.cpp` and the few files round it, and two jobs in there at once would write over each other.
+
+## Where a picture gets checked
+
+GitHub's machines have no graphics card. A green gate on one of our pull requests says nothing about the picture. For now the laptop is the only check, and the chief engineer runs `tools/dev.ps1 test` there before each merge with nothing else building. Quality has an early job to find out whether GitHub's machines can trace rays in software.
+
+The table of jobs in the briefs says which proof each job owes. Numbers is a test with exact values that needs no card. GPU is a test in `tests/gpu` that draws a small picture and reads its pixels. Capture compares a picture with one a person approved, and Eye means the director looks at it.
+
+A test that finds no card has to be counted as skipped. One that looks for a card inside itself and returns early counts as passed, and nobody learns that it checked nothing. The brief for job 17 shows how to write the skip. Each pull request says how many `tests/gpu` cases ran and how many were skipped.
+
+## Every shadow is traced
+
+Orrery needs a graphics card that traces rays. Each light's shadow is found by sending a ray from the surface to see whether the light can reach it, and there are no shadow maps, which would have to be drawn and stored for every light. The same ray tracing scene serves bounced light and reflections when they arrive in stage 5.
+
+Sooner or later a shadow map will look like the quick way out of a slow frame or an older card. It would give us a second lighting path, with its own faults and its own look to approve. It would also change the design, and that's the director's to decide.
+
+## Budgets
+
+Three of stage 1's budgets rest mostly on the renderer: 1.5 seconds from starting a runner to its first capture, 50 ms for each later capture at 1080p, and one second to reload a shader. All three are guesses until they're measured.
+
+A missed budget goes to the director with the figure and where the time went, and nobody tunes for it before there's an answer. Anti-aliasing is where we'll be tempted first. A capture then draws eight frames before it's read, and drawing fewer would improve the figure and spoil the picture.
+
+## Two graphics cards
+
+The director tests on two machines. The laptop has an NVIDIA RTX 4070, and a desktop with an AMD Radeon RX 9070 is expected about 29 December 2026. Say in a report which card you saw the picture on, as the two won't draw quite the same pixels. How much difference a capture check allows is a guess until both have drawn the same room.
+
+DLSS and NVIDIA's denoiser run only on NVIDIA cards. When they come in stage 5 they can be tried on the laptop alone, and the desktop will show what AMD owners get in their place.
+
+## Windows and Direct3D
+
+The renderer's Windows calls all go in `engine/render/direct3d.cpp`, behind `direct3d.h`, which has no Windows types in it. `AGENTS.md` still says every Windows call goes in `engine/core/windows.cpp`. The director has allowed this second file, and job 5 of stage 1 brings `AGENTS.md` and CI's rules up to date.
+
+## Lessons
+
+There are none yet, as the department hasn't done a job. The first head to learn something the hard way writes it here, with what happened and what we do now.
