@@ -25,8 +25,12 @@ Result<std::vector<Change>> Link::take() {
 }
 
 void Link::follow(std::stop_token stop, uint64_t since) {
+    // Only so many calls may wait at the hub, and others can hold every place for good. A call that won't wait takes none,
+    // so one of those follows each busy.
+    bool turnedAway = false;
     while (!stop.stop_requested()) {
-        auto answer = ask(port, token, {"changes", Json::Map{{"since", since}, {"wait", waitTime}}, maker});
+        auto answer = ask(port, token, {"changes", Json::Map{{"since", since}, {"wait", turnedAway ? 0 : waitTime}}, maker});
+        turnedAway = !answer.ok() && answer.error().code == "busy";
         if (!answer.ok()) {
             std::unique_lock lock(guard);
             if (answer.error().code != "busy") {

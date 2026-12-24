@@ -11,6 +11,7 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <future>
 #include <memory>
 #include <optional>
 #include <string>
@@ -224,6 +225,35 @@ TEST_CASE("a link told the hub is busy asks again and carries on") {
     auto taken = gather(link, 2);
     CHECK(taken.changes.size() >= 2);
     CHECK_FALSE(taken.lost);
+}
+
+TEST_CASE_FIXTURE(Followable, "a change reaches a link while others hold every waiting place") {
+    send("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    const auto waitAfter = [this](uint64_t since, int wait) {
+        return orrery::ask(port, token, {"changes", Json::Map{{"since", since}, {"wait", wait}}, "kit"});
+    };
+    const auto full = [&] {
+        auto probe = waitAfter(1, 1);
+        return !probe.ok() && probe.error().code == "busy";
+    };
+
+    // The hub lets sixteen wait. These ask from after the only change, so nothing ends their wait before the server stops.
+    std::vector<std::future<void>> holders;
+    for (int each = 0; each < 16; each++)
+        holders.push_back(std::async(std::launch::async, [&] {
+            // One that arrives while the test is looking can be turned away, and asks again.
+            for (auto got = waitAfter(1, 30000); !got.ok() && got.error().code == "busy"; got = waitAfter(1, 30000)) {
+            }
+        }));
+    const auto deadline = orrery::platform::now() + 10;
+    while (!full() && orrery::platform::now() < deadline) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+
+    Link link(port, token, 0, "remy.run");
+    auto taken = gather(link, 1);
+    CHECK(taken.changes.size() == 1);
+    CHECK_FALSE(taken.lost);
+    CHECK(full());
+    stop();
 }
 
 TEST_CASE_FIXTURE(Followable, "a link that starts ahead of the hub says since is stale") {
