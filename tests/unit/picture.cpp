@@ -101,6 +101,22 @@ TEST_CASE("a picture written as PNG reads back pixel for pixel") {
 }
 
 
+TEST_CASE("one picture written twice gives the same bytes") {
+    // Noise, so that there's plenty of compressed data for two writes to disagree about.
+    Picture picture = flat(256, 256, 0);
+    uint32_t noise = 1;
+    for (auto& channel : picture.pixels) {
+        noise = noise * 1103515245 + 12345;
+        channel = uint8_t(noise >> 16);
+    }
+
+    Bytes first = written(picture);
+    written(flat(64, 64, 200));
+
+    CHECK(written(picture) == first);
+}
+
+
 TEST_CASE("a PNG cut short is refused") {
     Bytes file = written(flat(16, 16, 100));
 
