@@ -97,14 +97,6 @@ jobs:
             - uses: super-linter/super-linter@2da136927bd4a73596db63044b504547c62cb854 # v9.0.0
               env:
                   VALIDATE_ALL_CODEBASE: true
-                  # cpplint wants Google's naming and header guards, where we write camelCase and #pragma once.
-                  VALIDATE_CPP: false
-                  # textlint's word list wants "repository" for repo. how-we-write already says which words stay out.
-                  VALIDATE_NATURAL_LANGUAGE: false
-                  # The copy-paste counter reads the whole repo, so it can fail a pull request for lines it never touched.
-                  VALIDATE_JSCPD: false
-                  # Checkov reads the whole repo too. actionlint and zizmor already check our workflows.
-                  VALIDATE_CHECKOV: false
                   # Our .clang-format is at the top of the repo. Without this, clang-format uses Super-Linter's own.
                   LINTER_RULES_PATH: .
                   # Both need a token that can write. The results are in the log and the job summary.
