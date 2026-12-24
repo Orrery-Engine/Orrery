@@ -147,6 +147,7 @@ struct Desk {
                     .ok());
         return lid(box);
     }
+    // The ID an instance of the crate gives its lid.
     static std::string lid(const std::string& box) {
         return orrery::derive(Id::parse(box).value(), Id::parse("e_555555555555").value()).text();
     }
@@ -1153,6 +1154,7 @@ TEST_CASE_FIXTURE(Desk, "a prefab's ID that a broken file has is taken and the f
 
 TEST_CASE_FIXTURE(Desk, "a prefab too big for its file is refused and nothing changes") {
     open();
+    // Each name fits in its object's own file, and the two together don't fit in the prefab's.
     for (const auto& object : {lamp, door}) {
         Json params = Json::Map{{"id", object}, {"path", "name"}, {"value", std::string(orrery::textLimit * 6 / 10, 'x')}};
         REQUIRE(hub->run({"object.set", params, "kit"}).ok());
@@ -1238,6 +1240,7 @@ TEST_CASE_FIXTURE(Desk, "several makers undoing and redoing at once keep the dis
             auto name = "maker" + std::to_string(maker);
             auto from = [&](const std::vector<std::string>& some) { return some[random() % some.size()]; };
             auto any = [&] {
+                // Half the picks are from the pool, and a quarter each are a crate's lid and an inner object made here.
                 const auto which = random() % 4;
                 return from(which == 0 ? lids : which == 1 ? copies : pool);
             };
@@ -1252,6 +1255,7 @@ TEST_CASE_FIXTURE(Desk, "several makers undoing and redoing at once keep the dis
                 const auto light = "{\"id\": \"" + id + "\", \"component\": \"light\"}";
                 // Only an ID from the pool is asked for, so that what it gives out is in copies.
                 const auto made = "{\"name\": \"Box\", \"id\": \"" + from(pool) + "\", \"parent\": \"" + any() + "\"";
+                // One share for each kind of change, three for undo and one for redo, as undos that meet others' work find faults.
                 switch (random() % (moves ? 11 : 10)) {
                 case 0:
                     call(name, "object.set", setting(random() % 3 ? present() : id, "light.lumens", std::to_string(random() % 1000)));

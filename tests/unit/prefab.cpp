@@ -509,11 +509,11 @@ TEST_CASE_FIXTURE(Shelf, "setting a value on an instance's inner object is saved
     keep(lampPrefab());
     put(instance(first));
     auto hub = std::move(orrery::Hub::open(folder, schema, migrations).value());
-    const auto lit = orrery::derive(first, bulb);
-    Json params = Json::Map{{"id", lit.text()}, {"path", "light.lumens"}, {"value", 300}};
+    const auto inner = orrery::derive(first, bulb);
+    Json params = Json::Map{{"id", inner.text()}, {"path", "light.lumens"}, {"value", 300}};
     REQUIRE(hub->run({"object.set", params, "remy"}).ok());
     CHECK(slurp(project().file(scene, first)) == orrery::writeObject(instance(first, dim)));
-    CHECK_FALSE(files::exists(project().file(scene, lit)));
+    CHECK_FALSE(files::exists(project().file(scene, inner)));
     orrery::World reloaded(schema);
     for (const auto& record : orrery::gather(project(), scene, schema, migrations).records)
         REQUIRE(orrery::put(reloaded, record, orrery::readPrefabs(project(), schema, migrations)).ok());

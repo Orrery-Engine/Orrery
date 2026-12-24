@@ -147,6 +147,7 @@ std::vector<Id> derived(const Prefab& prefab, Id instance) {
     std::vector<Id> every;
     for (const auto& [inner, object] : prefab.objects)
         if (inner != prefab.root) every.push_back(derive(instance, inner));
+
     return every;
 }
 

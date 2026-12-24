@@ -111,13 +111,34 @@ static Result<Applied> create(World& world, const Json& params, Random& ids, con
     return applied;
 }
 
+// The object.set commands that put an instance's overrides back. root is the ID its own object has in the prefab.
+static std::vector<Command> restoring(const Record& instance, Id root) {
+    std::vector<Command> sets;
+
+    for (const auto& [key, components] : instance.overrides.asMap()) {
+        const auto inner = Id::parse(key).value();
+        const auto object = inner == root ? instance.id : derive(instance.id, inner);
+
+        for (const auto& [component, values] : components.asMap())
+            for (const auto& [field, value] : values.asMap()) {
+                Json::Map back{{"id", object.text()}, {"path", component + "." + field}, {"value", value}};
+                sets.push_back({"object.set", std::move(back), ""});
+            }
+    }
+
+    return sets;
+}
+
 static Result<Applied> destroy(World& world, const Json& params, Random&, const Migrations& migrations, const Prefabs&) {
     auto id = existing(world, params, "id");
     if (!id.ok()) return id.error();
-    if (world.inner(id.value()))
+    if (world.inner(id.value())) {
+        const auto instance = world.origin(id.value())->instance.text();
         return Error{"invalid", "id",
-                     "That object is part of a prefab's instance and can't be deleted by itself. Delete the instance, got, instead.", "",
-                     world.origin(id.value())->instance.text()};
+                     "That object is part of a prefab's instance and can't be deleted by itself. Delete the instance, " + instance +
+                         ", instead.",
+                     "", instance};
+    }
 
     // Every object is taken before any is destroyed, as take can refuse. An inner object is in its instance's record.
     Applied applied;
@@ -132,7 +153,7 @@ static Result<Applied> destroy(World& world, const Json& params, Random&, const 
         }
         auto record = take(world, each, migrations);
         if (!record.ok()) return record.error();
-        if (auto made = world.origin(each)) roots.emplace(each, made->inner);
+        if (auto origin = world.origin(each)) roots.emplace(each, origin->inner);
         records.push_back(std::move(record.value()));
     }
 
@@ -150,15 +171,10 @@ static Result<Applied> destroy(World& world, const Json& params, Random&, const 
     std::vector<Command> sets;
     for (const auto& record : ordered(std::move(records))) {
         applied.inverse.push_back(recreate(record));
-        for (const auto& [key, components] : record.overrides.asMap()) {
-            const auto inner = Id::parse(key).value();
-            const auto object = inner == roots.at(record.id) ? record.id : derive(record.id, inner);
-            for (const auto& [component, values] : components.asMap())
-                for (const auto& [field, value] : values.asMap()) {
-                    Json::Map back{{"id", object.text()}, {"path", component + "." + field}, {"value", value}};
-                    sets.push_back({"object.set", std::move(back), ""});
-                }
-        }
+        if (!record.prefab) continue;
+
+        const auto back = restoring(record, roots.at(record.id));
+        sets.insert(sets.end(), back.begin(), back.end());
     }
     applied.inverse.insert(applied.inverse.end(), sets.begin(), sets.end());
     return applied;
@@ -207,10 +223,13 @@ static Result<Applied> set(World& world, const Json& params, Random&, const Migr
     }
 
     // Overrides hold only component fields.
-    if (!field && world.inner(id.value()))
+    if (!field && world.inner(id.value())) {
+        const auto instance = world.origin(id.value())->instance.text();
         return Error{"invalid", path,
-                     "An object in a prefab's instance keeps the prefab's name and parent. Rename or move the instance, got, instead.", "",
-                     world.origin(id.value())->instance.text()};
+                     "An object in a prefab's instance keeps the prefab's name and parent. Rename or move the instance, " + instance +
+                         ", instead.",
+                     "", instance};
+    }
 
     auto value = accept(field, path, params["value"]);
     if (!value.ok()) return value.error();
@@ -254,8 +273,8 @@ static Result<Applied> set(World& world, const Json& params, Random&, const Migr
     applied.result["was"] = was;
     applied.inverse = {{"object.set", Json::Map{{"id", id.value().text()}, {"path", path}, {"value", was}}, ""}};
     applied.touched = {{id.value(), path}};
-    auto made = world.origin(id.value());
-    applied.saved = {made ? made->instance : id.value()}; // an inner object is saved in its instance's file
+    auto origin = world.origin(id.value());
+    applied.saved = {origin ? origin->instance : id.value()}; // an inner object is saved in its instance's file
     return applied;
 }
 
@@ -314,7 +333,10 @@ static Result<Applied> get(World& world, const Json& params, Random&, const Migr
     auto record = take(world, id.value(), migrations);
     if (!record.ok()) return record.error();
     // An instance's file holds only what differs from its prefab, so its values go in too.
-    if (record.value().prefab) record.value().components = plain(world, id.value(), migrations).value().components;
+    if (record.value().prefab) {
+        const auto whole = plain(world, id.value(), migrations);
+        record.value().components = whole.value().components;
+    }
     auto file = parse(writeObject(record.value()));
     if (!file.ok()) return file.error();
 
@@ -343,7 +365,8 @@ static Result<Applied> list(World& world, const Json& params, Random&, const Mig
 }
 
 // Makes an object and everything under it into a prefab, and puts an instance of it where the object was. The other objects
-// come back under the IDs the instance gives them, so their old ones go.
+// come back under the IDs the instance gives them, so their old ones go. Unlike any other command it gives back a new
+// prefab, in Applied::prefab, whose file the caller has to write.
 static Result<Applied> extract(World& world, const Json& params, Random& ids, const Migrations& migrations, const Prefabs& prefabs) {
     auto from = existing(world, params, "from");
     if (!from.ok()) return from.error();
@@ -376,6 +399,7 @@ static Result<Applied> extract(World& world, const Json& params, Random& ids, co
         records.push_back(std::move(record.value()));
     }
     prefab.objects[top].parent = {};
+
     const auto copies = derived(prefab, top);
     for (auto each : copies)
         if (world.has(each))
@@ -387,6 +411,7 @@ static Result<Applied> extract(World& world, const Json& params, Random& ids, co
     instance.name = world.name(top);
     instance.parent = world.parent(top);
     instance.prefab = id;
+
     world.destroy(top);
     // Nothing is left that place could refuse, and value() throws if it ever does.
     place(world, prefab, instance).value();
@@ -395,6 +420,7 @@ static Result<Applied> extract(World& world, const Json& params, Random& ids, co
     applied.result["prefab"] = id.text();
     applied.inverse = {{"object.delete", Json::Map{{"id", top.text()}}, ""}};
     for (const auto& record : ordered(std::move(records))) applied.inverse.push_back(recreate(record));
+
     for (auto each : members) {
         applied.touched.push_back({each, ""});
         if (each != top) applied.erased.push_back(each);

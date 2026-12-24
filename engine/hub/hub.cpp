@@ -312,11 +312,13 @@ Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted)
                 return refuse("id", id.value(),
                               "An object or a file already has that ID, or the disk couldn't say. Leave id out to get a new one.");
         }
+
         if (extracting) {
             auto id = Id::parse(command.params["id"].asText());
             if (id.ok() && occupied(project.root() / Project::prefabFile(id.value())))
                 return refuse("id", id.value(), "A file already has that ID, or the disk couldn't say. Leave id out to get a new one.");
         }
+
         auto step = commands.apply(world, command, ids);
         if (!step.ok()) {
             back();
@@ -377,6 +379,7 @@ Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted)
             return saved.error();
         }
     }
+
     std::vector<Id> written;
     for (auto object : changed) {
         auto stored = store(scene, object);
@@ -400,6 +403,7 @@ Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted)
         }
         return stored.error();
     }
+
     // Kept from now on, an undo too, as another maker may place it.
     if (prefab) prefabs.emplace(prefab->id, *prefab);
 

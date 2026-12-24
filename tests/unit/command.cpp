@@ -283,6 +283,9 @@ TEST_CASE_FIXTURE(Desk, "what an instance's file can't say is refused and the wo
         CHECK_FALSE(done.error().detail.empty());
         CHECK(orrery::hash(world) == before);
     }
+    const auto refused = run("object.delete", idOnly(made.bulb)).error();
+    CHECK(refused.detail.find(made.lamp.text()) != std::string::npos);
+
     // The instance's own object is renamed and moved like any other.
     CHECK(run("object.set", params(made.lamp, "name", "\"Torch\"")).ok());
     CHECK(run("object.set", params(made.lamp, "parent", quoted(loose))).ok());
