@@ -130,6 +130,8 @@ void glass::load(ID3D11Device* card) {
     shader = std::make_unique<Shader>(device.Get(), sheet, unsigned(sizeof(Constants)));
 }
 
+void glass::forget() { blurred.clear(); }
+
 static Layer layer(int wide, int tall, DXGI_FORMAT format) {
     CD3D11_TEXTURE2D_DESC about(format, UINT(wide), UINT(tall), 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET);
     Layer layer{.wide = wide, .tall = tall};

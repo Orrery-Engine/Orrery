@@ -1,11 +1,14 @@
 // Draws the inspector beside a picture of the room, and the command box over both, to find out whether Dear ImGui can carry the
 // approved look.
 //   check [--size 1920x1080] [--scale 1.5] [--text plain|loader|shaped] [--light] [--open] [--no-blur] [--movement on|off]
-//         [--script "point 1700 187, press"] [--shot file.png] [--count] [--glow]
+//         [--script "point 1700 187, press"] [--shot file.png] [--count] [--glow] [--time drawn|blurred|opening]
 // Ctrl+K opens and shuts the command box, Ctrl+L goes between dark and light, and O has Otis set the Lamp to 880. --light and --open
 // start that way. With --script it uses itself as script.h says, prints what came of it and exits, and with --shot it saves a picture of
 // its window and exits. --count prints how many frames each second took, for seconds that had any. --glow lights the inspector's edge as
-// brightly as the page lights the scene list's.
+// brightly as the page lights the scene list's. --time draws frame after frame, prints what they cost as timing.h says and exits: `drawn`
+// is the window as it is, `blurred` blurs the glass again every frame, and `opening` opens and shuts the command box over and over and
+// counts the frames on the way open.
+#include "glass.h"
 #include "inspector.h"
 #include "look.h"
 #include "motion.h"
@@ -15,6 +18,7 @@
 #include "script.h"
 #include "surface.h"
 #include "text.h"
+#include "timing.h"
 #include "typing.h"
 #include "view.h"
 #include "window.h"
@@ -39,6 +43,7 @@ struct Options {
     Way way = Way::shaped;
     bool light = false, open = false, blur = true, count = false, glow = false;
     Movement movement = Movement::system;
+    Timed time = Timed::nothing;
     std::string script;
     std::wstring shot;
 };
@@ -70,11 +75,15 @@ static Options read(int count, char** words) {
             options.movement = value == "on" ? Movement::on : Movement::off;
             continue;
         }
-        if (name == "--text" && (value == "plain" || value == "loader" || value == "shaped")) {
+        if (name == "--time" && (value == "drawn" || value == "blurred" || value == "opening")) {
+            options.time = value == "drawn" ? Timed::drawn : value == "blurred" ? Timed::blurred : Timed::opening;
+            continue;
+        }
+        if (name == "--text" &&(value == "plain" || value == "loader" || value == "shaped")) {
             options.way = value == "plain" ? Way::plain : value == "loader" ? Way::loader : Way::shaped;
             continue;
         }
-        throw std::runtime_error("I don't understand " + name + " " + value + ". Try --size 1920x1080, --scale 1.5, --text plain, loader or shaped, --light, --open, --no-blur, --movement on or off, --script \"key Ctrl+K, wait 80\", --shot file.png, --count, --glow.");
+        throw std::runtime_error("I don't understand " + name + " " + value + ". Try --size 1920x1080, --scale 1.5, --text plain, loader or shaped, --light, --open, --no-blur, --movement on or off, --script \"key Ctrl+K, wait 80\", --shot file.png, --count, --glow, --time drawn, blurred or opening.");
     }
     return options;
 }
@@ -91,6 +100,7 @@ static void run(const Options& options) {
     pool::load(window.device.Get());
     surface::load(window.device.Get(), options.glow);
     glass::load(window.device.Get());
+    timing::load(window.device.Get());
     auto room = picture::read(window.device.Get(), std::filesystem::path(ROOM).wstring());
 
     float loaded = 0;
@@ -159,10 +169,22 @@ static void run(const Options& options) {
                 frames = 0;
             }
             frames++;
+            if (options.time == Timed::nothing) {
+                frame(now);
+                window.present();
+                return motion::rest();
+            }
+            // Timed, it draws again at once whether or not anything moved.
+            if (options.time == Timed::blurred) glass::forget();
+            if (options.time == Timed::opening && motion::rest() > 0) palette::toggle();
+            timing::begin();
             frame(now);
+            bool counted = options.time != Timed::opening || (palette::open() && motion::rest() == 0);
+            if (timing::end(counted)) PostQuitMessage(0);
             window.present();
-            return motion::rest();
+            return 0.0;
         });
+        timing::report();
     } else {
         double now = 0;
         script::run(options.script, window.scale, [&](double step) { frame(now += step, step); });
