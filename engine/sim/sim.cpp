@@ -7,8 +7,8 @@
 
 namespace orrery {
 
-Sim::Sim(World& world, const Commands& commands, uint64_t seed, int tickRate)
-    : scene(world), commands(commands), numbers(seed), tickRate(tickRate) {}
+Sim::Sim(World& world, const Commands& commands, Prefabs& prefabs, uint64_t seed, int tickRate)
+    : scene(world), commands(commands), prefabs(prefabs), numbers(seed), tickRate(tickRate) {}
 
 void Sim::add(std::string name, std::function<void(Sim&)> system) {
     if (std::ranges::any_of(systems, [&](const auto& added) { return added.first == name; }))
@@ -34,7 +34,11 @@ void Sim::step() {
     for (const auto& command : std::exchange(waiting, {})) {
         // The simulation's own numbers, so an object made with no ID gets the same one in a replay.
         auto applied = commands.apply(scene, command, numbers);
-        if (applied.ok()) continue;
+        if (applied.ok()) {
+            // Kept before the next command, which may place it.
+            if (const auto& prefab = applied.value().prefab) prefabs.emplace(prefab->id, *prefab);
+            continue;
+        }
 
         const auto& error = applied.error();
         auto named = Id::parse(command.params["id"].asText());

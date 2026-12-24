@@ -51,6 +51,7 @@ struct Typed {
 // One load of a scene and the run over it. A linked run that starts over throws this away and makes another.
 struct Game {
     Schema schema;
+    Prefabs prefabs;
     Commands commands;
     World world{schema};
     Sim sim;
@@ -58,7 +59,7 @@ struct Game {
     std::vector<Problem> problems;
 
     Game(const Migrations& migrations, Replay replay, int tickRate)
-        : commands(schema, migrations), sim(world, commands, replay.seed, tickRate), recording(std::move(replay)) {}
+        : commands(schema, migrations, prefabs), sim(world, commands, prefabs, replay.seed, tickRate), recording(std::move(replay)) {}
 };
 
 // A running hub, and how far it had got when it was asked.
@@ -154,14 +155,16 @@ static Result<std::unique_ptr<Game>> load(const Project& project, Replay replay,
     auto game = std::make_unique<Game>(migrations, std::move(replay), rate);
     builtin(game->schema);
     if (sampled) sample(game->schema, game->sim);
+    // After the components are registered, or a prefab that has one of them would be left out as broken.
+    game->prefabs = readPrefabs(project, game->schema, migrations);
 
     const auto scene = game->recording.scene;
-    auto loaded = gather(project, scene, game->schema, migrations);
+    auto loaded = gather(project, scene, game->schema, migrations, game->prefabs);
     game->problems = std::move(loaded.problems);
     const auto ignored = checkSettings(project, "simulation", migrations);
     game->problems.insert(game->problems.end(), ignored.begin(), ignored.end());
     for (const auto& record : ordered(std::move(loaded.records))) {
-        auto added = put(game->world, record);
+        auto added = put(game->world, record, game->prefabs);
         if (added.ok()) continue;
         const auto& refusal = added.error();
         auto file = project.file(scene, record.id).lexically_relative(project.root());
