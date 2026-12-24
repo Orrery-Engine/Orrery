@@ -46,7 +46,7 @@ foreach ($source in $sources) {
         }
 
         # The folder an include goes to is the first name in its path. Capitals don't matter, as Windows ignores them.
-        $used = ($included -replace '^(\.\./)+').Split('/')[0].ToLower()
+        $used = ($included -replace '^(\.\.?/)+').Split('/')[0].ToLower()
         if ($parts[0] -ne 'engine' -or $used -notin $order -or ($layer -and $layer -notin $order)) { continue }
         if (-not $layer) {
             Add-Fault $path $number "$path belongs to no folder, so it includes none of them. Take $included out, or move this file into a folder."

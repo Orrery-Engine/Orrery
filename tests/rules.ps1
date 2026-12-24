@@ -35,7 +35,7 @@ $clean = @{
 }
 
 # Runs the rules on the clean tree with some files added or replaced.
-function Read-Faults($files) {
+function Get-Fault($files) {
     $tree = Join-Path $scratch 'tree'
     if (Test-Path -LiteralPath $tree) { Remove-Item -LiteralPath $tree -Recurse -Force }
     $all = $clean.Clone()
@@ -48,13 +48,13 @@ function Read-Faults($files) {
 }
 
 function Confirm-Refused($name, $files, $place, $words) {
-    $said = @(Read-Faults $files)
+    $said = @(Get-Fault $files)
     $passed = $LASTEXITCODE -eq 1 -and $said.Count -eq 1 -and $said[0].StartsWith("${place}: ") -and $said[0].Contains($words)
     Confirm-That $passed $name $said
 }
 
 function Confirm-Allowed($name, $files) {
-    $said = @(Read-Faults $files)
+    $said = @(Get-Fault $files)
     Confirm-That ($LASTEXITCODE -eq 0 -and -not $said.Count) $name $said
 }
 
@@ -102,6 +102,8 @@ try {
         @{ 'engine/core/json.h' = '#include "describe/shape.h"' } 'engine/core/json.h:1' "core can't include from describe"
     Confirm-Refused 'world including from hub by a path with dots is turned away' `
         @{ 'engine/world/world.cpp' = "`n`n#include `"../hub/hub.h`"" } 'engine/world/world.cpp:3' "world can't include from hub"
+    Confirm-Refused 'world including from hub by a path that starts with a dot is turned away' `
+        @{ 'engine/world/world.cpp' = '#include "./../hub/hub.h"' } 'engine/world/world.cpp:1' "world can't include from hub"
     Confirm-Refused 'world including from hub in angle brackets is turned away' `
         @{ 'engine/world/world.cpp' = '#include <hub/hub.h>' } 'engine/world/world.cpp:1' "world can't include from hub"
     Confirm-Refused 'an include in other capitals is turned away, as Windows would compile it' `
@@ -136,7 +138,7 @@ try {
         @{ 'cmake/deps.cmake' = "# FetchContent_Declare(old GIT_TAG main)`nFetchContent_Declare(flecs $pin`n)" }
 
     $env:GITHUB_ACTIONS = 'true'
-    $said = @(Read-Faults @{ 'engine/core/jobs.cpp' = '#include <windows.h>' })
+    $said = @(Get-Fault @{ 'engine/core/jobs.cpp' = '#include <windows.h>' })
     $env:GITHUB_ACTIONS = $null
     Confirm-That ("$said".StartsWith('::error file=engine/core/jobs.cpp,line=1::Only ')) 'on GitHub a fault is an annotation on its line' $said
 
@@ -184,6 +186,8 @@ try {
     Confirm-Build 'documents alone build nothing' 'README.md', 'docs/design/a.png', 'reports/x.html', '.claude/agents/a.json' 'false'
     Confirm-Build 'prototypes, hooks and forms build nothing' 'prototypes/imgui-check/main.cpp', '.githooks/commit-msg',
         '.github/labeler.yml', '.github/ISSUE_TEMPLATE/bug.yml', '.github/scripts/rules.ps1' 'false'
+    Confirm-Build 'linter settings build nothing' '.clang-format', '.codespellrc', '.editorconfig', '.markdown-lint.yml', '.prettierrc',
+        '.powershell-psscriptanalyzer.psd1' 'false'
     Confirm-Build 'no change builds nothing' @() 'false'
     foreach ($path in 'engine/core/id.cpp', 'CMakeLists.txt', 'tools/dev.ps1', 'samples/minimal/project.json',
             '.github/workflows/ci.yml', '.github/scripts/summary.ps1', 'a-new-folder/x.txt', 'engine/docs/x.cpp') {
