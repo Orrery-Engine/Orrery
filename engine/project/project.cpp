@@ -77,15 +77,19 @@ static bool holds(const disk::path& root, Id scene) {
     return disk::is_regular_file(root / Project::sceneFile(scene), failed);
 }
 
-// Makes an attempt again while it's refused as busy, until patience runs out.
+// Makes an attempt again while it's refused as busy. The last try begins after patience has run out, so a refusal means
+// the file was still held then, however long this thread was put aside.
 template <class Attempt> static auto patiently(const Attempt& attempt) {
     auto deadline = platform::now() + patience;
-    auto outcome = attempt();
-    while (!outcome.ok() && outcome.error().code == "busy" && platform::now() < deadline) {
+    while (true) {
+        // Read before the try. Read after it, a file let go in between would be refused without another look.
+        bool late = platform::now() >= deadline;
+        auto outcome = attempt();
+        if (outcome.ok() || outcome.error().code != "busy" || late) {
+            return outcome;
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        outcome = attempt();
     }
-    return outcome;
 }
 
 // The whole of a file, or notFound at once when there isn't one. The path in a refusal is left for the caller, who knows it
