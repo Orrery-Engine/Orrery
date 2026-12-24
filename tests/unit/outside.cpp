@@ -434,6 +434,36 @@ TEST_CASE_FIXTURE(Edited, "a prefab's instance from outside is listed and stays 
     CHECK(hub->problems()[0].path == "prefab");
 }
 
+TEST_CASE_FIXTURE(Edited, "a rescan leaves what's listed for prefab files as it was") {
+    spill(folder / "prefabs" / "p_222222222222.json", cratePrefab());
+    // The same crate under another name, which only the checks for a prefab's file find fault with.
+    spill(folder / "prefabs" / "p_333333333333.json", cratePrefab());
+    open();
+    const auto before = orrery::listed(hub->problems());
+    REQUIRE(hub->problems().size() == 1);
+
+    hub->rescan();
+
+    CHECK(orrery::listed(hub->problems()) == before);
+}
+
+TEST_CASE_FIXTURE(Edited, "an instance's file deleted outside takes its inner objects and replays") {
+    const std::string box = "e_222222222222";
+    spill(folder / "prefabs" / "p_222222222222.json", cratePrefab());
+    remember();
+    const auto inner = crate(box);
+    REQUIRE(has(inner));
+
+    files::remove(file(box));
+    take({file(box)});
+
+    CHECK_FALSE(has(box));
+    CHECK_FALSE(has(inner));
+    CHECK(log().back()["maker"] == Json("outside"));
+    CHECK(listed().empty());
+    CHECK(replayed() == hub->hash(scene));
+}
+
 TEST_CASE_FIXTURE(Edited, "temporary files and the hub's own folder are passed over") {
     open();
     auto temporary = file(first);

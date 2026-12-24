@@ -3,6 +3,7 @@
 
 #include "hub/watch.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <future>
@@ -23,6 +24,8 @@ constexpr auto patience = 5s;
 constexpr int checkedOut = 500;
 constexpr int asks = 50;
 constexpr auto between = 20ms;
+// Which of those files, counted from 0, is written broken.
+constexpr int spoiled = 7;
 
 struct Watched : Desk {
     std::unique_ptr<orrery::Watch> watch;
@@ -75,8 +78,7 @@ struct Watched : Desk {
 TEST_CASE_FIXTURE(Watched, "a file edited by hand shows in the hub as a change from outside") {
     start();
     spill(file(lamp), withLumens(450));
-    settle();
-    CHECK(value(lamp, "light", "lumens") == Json(450.0));
+    CHECK(until([&] { return value(lamp, "light", "lumens") == Json(450.0); }));
     auto changes = call("kit", "changes", R"({"since": 0})").value()["changes"].asList();
     REQUIRE_FALSE(changes.empty());
     CHECK(changes.back()["maker"] == Json("outside"));
@@ -93,19 +95,17 @@ TEST_CASE_FIXTURE(Watched, "a broken file is reported and the object keeps its l
     start();
     const auto whole = withLumens(450);
     spill(file(lamp), "{ not json");
-    settle();
+    CHECK(until([&] { return hub->problems().size() == 1; }));
     CHECK(value(lamp, "light", "lumens") == Json());
-    CHECK(hub->problems().size() == 1);
+
     spill(file(lamp), whole);
-    settle();
-    CHECK(hub->problems().empty());
-    CHECK(value(lamp, "light", "lumens") == Json(450.0));
+    CHECK(until([&] { return hub->problems().empty() && value(lamp, "light", "lumens") == Json(450.0); }));
 }
 
 TEST_CASE_FIXTURE(Watched, "a file deleted outside removes the object") {
     start();
     files::remove(file(door));
-    settle();
+    CHECK(until([&] { return !call("kit", "object.get", idOnly(door)).ok(); }));
     CHECK(call("kit", "object.get", idOnly(door)).error().code == "notFound");
 }
 
@@ -130,18 +130,17 @@ TEST_CASE_FIXTURE(Watched, "five hundred files changed at once all arrive and th
         }
         return longest;
     });
-    for (size_t each = 0; each < ids.size(); each++) spill(file(ids[each]), renamed[each]);
-    spill(file(ids[7]), "{ not json");
+    for (int each = 0; each < checkedOut; each++) spill(file(ids[each]), each == spoiled ? "{ not json" : renamed[each]);
     spilled = true;
     const double longest = asking.get();
-    settle();
+
+    // The broken one is never written whole, so it keeps its old name and every other takes the new one.
+    auto arrived = [&] { return std::ranges::count_if(ids, [&](const std::string& id) { return name(id) == "Crate"; }); };
+    CHECK(until([&] { return arrived() == checkedOut - 1 && hub->problems().size() == 1; }));
 
     MESSAGE("the longest answer took " << longest * 1000 << " ms");
     CHECK(longest >= 0);
-    int arrived = 0;
-    for (const auto& id : ids) arrived += name(id) == "Crate";
-    // The broken one was either taken in first and keeps the new name, or was never read whole and keeps the old.
-    CHECK(arrived >= checkedOut - 1);
+    CHECK(arrived() == checkedOut - 1);
     CHECK(hub->problems().size() == 1);
 }
 
