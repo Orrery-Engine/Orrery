@@ -51,6 +51,7 @@ struct Typed {
 // One load of a scene and the run over it. A linked run that starts over throws this away and makes another.
 struct Game {
     Schema schema;
+    Prefabs prefabs;
     Commands commands;
     World world{schema};
     Sim sim;
@@ -58,7 +59,7 @@ struct Game {
     std::vector<Problem> problems;
 
     Game(const Migrations& migrations, Replay replay, int tickRate)
-        : commands(schema, migrations), sim(world, commands, replay.seed, tickRate), recording(std::move(replay)) {}
+        : commands(schema, migrations, prefabs), sim(world, commands, prefabs, replay.seed, tickRate), recording(std::move(replay)) {}
 };
 
 // A running hub, and how far it had got when it was asked.
@@ -154,14 +155,16 @@ static Result<std::unique_ptr<Game>> load(const Project& project, Replay replay,
     auto game = std::make_unique<Game>(migrations, std::move(replay), rate);
     builtin(game->schema);
     if (sampled) sample(game->schema, game->sim);
+    // After the components are registered, or a prefab that has one of them would be left out as broken.
+    game->prefabs = readPrefabs(project, game->schema, migrations);
 
     const auto scene = game->recording.scene;
-    auto loaded = gather(project, scene, game->schema, migrations);
+    auto loaded = gather(project, scene, game->schema, migrations, game->prefabs);
     game->problems = std::move(loaded.problems);
     const auto ignored = checkSettings(project, "simulation", migrations);
     game->problems.insert(game->problems.end(), ignored.begin(), ignored.end());
     for (const auto& record : ordered(std::move(loaded.records))) {
-        auto added = put(game->world, record);
+        auto added = put(game->world, record, game->prefabs);
         if (added.ok()) continue;
         const auto& refusal = added.error();
         auto file = project.file(scene, record.id).lexically_relative(project.root());
@@ -181,9 +184,19 @@ static Result<Found> find(const std::filesystem::path& workspace, const std::str
 }
 
 // Puts what a hub applied into the run, and into the recording under the same tick.
-static void feed(Game& game, std::vector<Change> changes) {
+static void feed(Game& game, const Project& project, std::vector<Change> changes, const Migrations& migrations) {
     for (auto& change : changes) {
-        if (change.scene != game.recording.scene) continue;
+        if (change.scene != game.recording.scene) {
+            // Prefabs belong to the whole project, and a replay reads this one's file at load, so the run has to have it too.
+            // One that can't be read is left out, and placing it is then refused.
+            if (change.method == "prefab.create") {
+                const auto id = Id::parse(std::as_const(change.params)["id"].asText());
+                if (!id.ok()) continue;
+                auto prefab = project.prefab(id.value(), game.schema, migrations);
+                if (prefab.ok()) game.prefabs.emplace(id.value(), std::move(prefab.value()));
+            }
+            continue;
+        }
         // The hub has already judged expect, and a system here may have moved the value since.
         if (change.method == "object.set") change.params.erase("expect");
         Command command{std::move(change.method), std::move(change.params), std::move(change.maker)};
@@ -279,7 +292,7 @@ static int run(const Typed& typed, const Project& project, const Migrations& mig
         if (link) {
             auto changes = link->take();
             if (changes.ok())
-                feed(*game, std::move(changes.value()));
+                feed(*game, project, std::move(changes.value()), migrations);
             else
                 link.reset();
         } else if (typed.hub && platform::now() >= look) {
@@ -288,7 +301,8 @@ static int run(const Typed& typed, const Project& project, const Migrations& mig
                 auto again = load(project, fresh, typed.sample, migrations);
                 if (!again.ok()) return refuse(again.error());
                 game = std::move(again.value());
-                link.emplace(there.value().address.port, there.value().address.token, there.value().seq, maker);
+                found = there.value();
+                link.emplace(found->address.port, found->address.token, found->seq, maker);
                 started = platform::now();
                 continue;
             }
@@ -297,7 +311,8 @@ static int run(const Typed& typed, const Project& project, const Migrations& mig
         game->sim.step();
     }
 
-    if (typed.hub && !link)
+    // The link may not have noticed yet that its hub has gone, so that hub is asked once more.
+    if (typed.hub && (!link || !ask(found->address.port, found->address.token, {"status", Json::Map(), maker}).ok()))
         game->problems.push_back({".orrery/hub.json", 0, "notFound", "", "The hub went away. Changes made after that aren't in this run."});
     print(*game);
     if (typed.record.empty()) return 0;

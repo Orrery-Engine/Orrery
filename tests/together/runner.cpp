@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <future>
 #include <iterator>
 #include <memory>
@@ -36,10 +37,18 @@ const std::string lamp = "e_kk91haf11gg0";
 const Id scene = Id::parse("s_8xshnvnfwaxp").value();
 const files::path root = files::path(__FILE__).parent_path().parent_path().parent_path();
 
+// A prefab of a stand with a bulb inside it, and two places to put one.
+const Id stand = Id::parse("p_000000000001").value();
+const Id base = Id::parse("e_000000000001").value();
+const Id bulb = Id::parse("e_000000000002").value();
+const Id left = Id::parse("e_000000000003").value();
+const Id right = Id::parse("e_000000000004").value();
+
 // How many calls to changes a scripted hub answers with nothing before it hands its changes out.
 constexpr int quietCalls = 3;
-// How many calls after the one with the changes show that a run heard them. Each comes 50 ms after the last at the soonest, so
-// ten are half a second, far longer than a runner takes to print and write a small recording once its ticks have run out.
+// How many calls after the one with the changes, all before the last tick, show that a run heard them. Each comes 50 ms after
+// the last at the soonest, so ten are half a second, and the runner takes what its link holds at every tick. A change handed
+// out one call later still has nine.
 constexpr int laterCalls = 10;
 // In ticks of a 60 Hz run, how long a linked run with a scripted hub is at first, and the longest it gets.
 constexpr int firstTicks = 120, tickLimit = 1920;
@@ -147,6 +156,46 @@ struct Serving {
     void rename(const std::string& name) const { send("object.set", Json::Map{{"id", lamp}, {"path", "name"}, {"value", name}}); }
 };
 
+// Saves the stand, with these components on the bulb inside it.
+void saveStand(const files::path& folder, const Json::Map& components) {
+    orrery::Migrations migrations;
+    orrery::Prefab prefab{stand, "Stand", base, {}, migrations.latest("prefab")};
+
+    orrery::Record bottom;
+    bottom.id = base;
+    bottom.name = "Stand";
+    bottom.version = migrations.latest("object");
+    bottom.components["transform"] = Json::Map();
+    prefab.objects[base] = bottom;
+
+    orrery::Record inside;
+    inside.id = bulb;
+    inside.name = "Bulb";
+    inside.parent = base;
+    inside.version = migrations.latest("object");
+    for (const auto& [name, values] : components) {
+        inside.components[name] = values;
+    }
+    prefab.objects[bulb] = inside;
+
+    REQUIRE(orrery::Project::open(folder).value().savePrefab(prefab).ok());
+}
+
+
+// Saves an instance of the stand, whose bulb gives this much light.
+void saveInstance(const files::path& folder, Id id, double lumens) {
+    orrery::Migrations migrations;
+    orrery::Record record;
+    record.id = id;
+    record.name = "Copy";
+    record.prefab = stand;
+    record.version = migrations.latest("object");
+    record.overrides = Json::Map{{bulb.text(), Json::Map{{"light", Json::Map{{"lumens", lumens}}}}}};
+
+    REQUIRE(orrery::Project::open(folder).value().save(scene, record).ok());
+}
+
+
 // The test as the hub. It hands out these changes in one call to changes, after a few that bring nothing. A runner has read
 // its files before it first calls changes, so none of them can be in what it loaded.
 struct Scripted {
@@ -154,15 +203,33 @@ struct Scripted {
     int port = http.bind_to_any_port("127.0.0.1");
     std::atomic<int> calls = 0;
     std::thread listener;
+    std::function<void()> handing = [] {}; // runs just before the changes are handed out, when the runner has loaded
+    bool dies = false;                     // answers one status and fails every one after it
+    std::atomic<int> statuses = 0;
+    std::atomic<int> ended = 0; // how many calls to changes had come when the run's ticks were over
 
-    Scripted(const Workspace& workspace, Json::List changes) {
-        http.Post("/rpc", [this, changes](const httplib::Request& request, httplib::Response& response) {
+    // then is handed out in the call after the one with changes, for what is too big for one answer.
+    Scripted(const Workspace& workspace, Json::List changes, Json::List then = {}) {
+        http.Post("/rpc", [this, changes, then](const httplib::Request& request, httplib::Response& response) {
             const Json asked = orrery::parse(request.body).value();
             Json result = Json::Map{{"seq", 0}};
             if (asked["method"] == Json("changes")) {
                 // As a hub does when it has nothing, so that the runner's link doesn't call in a tight loop.
                 std::this_thread::sleep_for(std::chrono::milliseconds(50));
-                result["changes"] = calls++ == quietCalls ? changes : Json::List();
+                const int call = calls++;
+                if (call == quietCalls) {
+                    handing();
+                }
+                result["changes"] = call == quietCalls ? changes : call == quietCalls + 1 ? then : Json::List();
+            }
+            // A runner asks for status a second time after its last tick. The link goes on calling after that, while the run
+            // prints and writes its recording.
+            if (asked["method"] == Json("status") && statuses++ > 0) {
+                ended = calls.load();
+                if (dies) {
+                    response.status = httplib::StatusCode::InternalServerError_500;
+                    return;
+                }
             }
             response.set_content(orrery::write(Json::Map{{"jsonrpc", "2.0"}, {"id", 1}, {"result", result}}), "application/json");
         });
@@ -175,9 +242,9 @@ struct Scripted {
         listener.join();
     }
 
-    // Gives back whether the runner has heard the changes. A change that reaches its link after the last tick is in no run, so
-    // this waits for enough later calls that such a run has ended and gets another go.
-    bool heard() const { return calls > quietCalls + laterCalls; }
+    // Gives back whether the runner heard the changes before its last tick. A change that comes after it is in no run, so such a
+    // run gets another go.
+    bool heard() const { return ended > quietCalls + laterCalls; }
 };
 
 Json change(const std::string& id, const std::string& path, Json value, const std::string& in = scene.text()) {
@@ -268,21 +335,74 @@ TEST_CASE_FIXTURE(Workspace, "a refused tick rate is listed, and the run goes at
     CHECK(usual.out["hash"] != slower.out["hash"]);
 }
 
-TEST_CASE_FIXTURE(Workspace, "a prefab's instance is listed as a problem and the run finishes") {
-    orrery::Migrations migrations;
-    orrery::Record record;
-    orrery::Random random(11);
-    record.id = Id::make(Id::Kind::object, random);
-    record.name = "Copy";
-    record.prefab = Id::make(Id::Kind::prefab, random);
-    record.version = migrations.latest("object");
-    REQUIRE(orrery::Project::open(folder).value().save(scene, record).ok());
+TEST_CASE_FIXTURE(Workspace, "a level with instances runs, plays back and gives one hash every time") {
+    saveStand(folder, {{"transform", Json::Map()}, {"light", Json::Map()}, {"velocity", Json::Map()}, {"wander", Json::Map()}});
+    saveInstance(folder, left, 100.0);
+    saveInstance(folder, right, 200.0);
+
+    auto first = run("scene=Room ticks=120 seed=3 sample record=" + quoted("run.replay"));
+    REQUIRE(first.exit == 0);
+    CHECK(first.out["problems"] == Json(Json::List()));
+
+    auto played = run("sample replay=" + quoted("run.replay"));
+    CHECK(played.exit == 0);
+    CHECK(played.out["problems"] == Json(Json::List()));
+    CHECK(played.out["hash"] == first.out["hash"]);
+
+    std::set<std::string> hashes{first.out["hash"].asText()};
+    for (int each = 1; each < 20; each++) {
+        auto ran = run("scene=Room ticks=120 seed=3 sample");
+        REQUIRE(ran.exit == 0);
+        hashes.insert(ran.out["hash"].asText());
+    }
+    CHECK(hashes.size() == 1);
+}
+
+TEST_CASE_FIXTURE(Workspace, "one different override in an instance gives a different hash") {
+    saveStand(folder, {{"transform", Json::Map()}, {"light", Json::Map()}});
+
+    const auto hashAt = [this](double lumens) {
+        saveInstance(folder, left, lumens);
+        auto ran = run("scene=Room ticks=60 seed=3 sample");
+        REQUIRE(ran.exit == 0);
+        CHECK(ran.out["problems"] == Json(Json::List()));
+        return ran.out["hash"].asText();
+    };
+
+    const auto dim = hashAt(100.0);
+    const auto bright = hashAt(200.0);
+
+    CHECK(dim != bright);
+    CHECK(hashAt(100.0) == dim);
+}
+
+TEST_CASE_FIXTURE(Workspace, "an instance whose prefab is missing is one problem that names it") {
+    saveInstance(folder, left, 100.0);
 
     auto ran = run("scene=Room ticks=10 sample");
+
     CHECK(ran.exit == 0);
     CHECK(ran.out["ticks"] == Json(10));
     REQUIRE(ran.out["problems"].asList().size() == 1);
+    CHECK(ran.out["problems"][0]["code"] == Json("notFound"));
     CHECK(ran.out["problems"][0]["path"] == Json("prefab"));
+    CHECK(ran.out["problems"][0]["detail"].asText().find(stand.text()) != std::string::npos);
+}
+
+TEST_CASE_FIXTURE(Workspace, "a hub's edit inside an instance lands in a linked runner") {
+    saveStand(folder, {{"transform", Json::Map()}, {"light", Json::Map()}});
+    saveInstance(folder, left, 100.0);
+    Serving serving(*this);
+
+    auto running = std::async(std::launch::async, [this] { return run("scene=Room ticks=600 sample hub pace=real --maker remy"); });
+    serving.await();
+    const auto inside = orrery::derive(left, bulb).text();
+    serving.send("object.set", Json::Map{{"id", inside}, {"path", "light.lumens"}, {"value", 300.0}});
+
+    auto ran = running.get();
+    INFO("The run printed ", orrery::write(ran.out));
+    CHECK(ran.exit == 0);
+    CHECK(ran.out["edits"] == Json(1));
 }
 
 TEST_CASE_FIXTURE(Workspace, "a change made in the hub reaches a linked runner") {
@@ -322,6 +442,95 @@ TEST_CASE_FIXTURE(Workspace, "a recording made while linked plays its edit back 
     CHECK(run("sample replay=" + quoted("without.replay")).exit == 1);
 }
 
+TEST_CASE_FIXTURE(Workspace, "a prefab a hub makes during a linked run can be placed and played back") {
+    const std::string made = "p_000000000002";
+    const Json::List changes{Json::Map{{"seq", 0},
+                                       {"maker", "kit"},
+                                       {"method", "prefab.create"},
+                                       {"params", Json::Map{{"from", lamp}, {"id", made}}},
+                                       {"scene", scene.text()}},
+                             Json::Map{{"seq", 0},
+                                       {"maker", "kit"},
+                                       {"method", "object.create"},
+                                       {"params", Json::Map{{"id", right.text()}, {"name", "Second"}, {"prefab", made}}},
+                                       {"scene", scene.text()}}};
+    Ran ran;
+    bool heard = false;
+
+    for (int ticks = firstTicks; !heard && ticks <= tickLimit; ticks *= 2) {
+        Scripted hub(*this, changes);
+        ran = run("scene=Room ticks=" + std::to_string(ticks) + " sample hub pace=real --maker remy record=" + quoted("run.replay"));
+        REQUIRE(ran.exit == 0);
+        heard = hub.heard();
+    }
+
+    REQUIRE(heard);
+    CHECK(ran.out["edits"] == Json(2));
+
+    auto played = run("sample replay=" + quoted("run.replay"));
+    CHECK(played.exit == 0);
+    CHECK(played.out["hash"] == ran.out["hash"]);
+}
+
+TEST_CASE_FIXTURE(Workspace, "a recording too long to play back is refused and not written") {
+    // Two of these are more than a replay file holds, and more than one answer from a hub does.
+    const std::string name(5 * 1024 * 1024, 'a');
+    Ran ran;
+    bool heard = false;
+
+    for (int ticks = firstTicks; !heard && ticks <= tickLimit; ticks *= 2) {
+        // An earlier go that ended before its changes were heard leaves a small recording behind.
+        files::remove(folder / "run.replay");
+        Scripted hub(*this, {change(lamp, "name", name)}, {change(lamp, "name", name)});
+        ran = run("scene=Room ticks=" + std::to_string(ticks) + " sample hub pace=real --maker remy record=" + quoted("run.replay"));
+        heard = hub.heard();
+    }
+
+    REQUIRE(heard);
+    CHECK(ran.exit == 1);
+    CHECK(ran.out["edits"] == Json(2));
+    CHECK(ran.err["code"] == Json("invalid"));
+    CHECK(ran.err["path"] == Json("frames"));
+    CHECK_FALSE(files::exists(folder / "run.replay"));
+}
+
+TEST_CASE_FIXTURE(Workspace, "a prefab made in another scene during a run can be placed and played back") {
+    const auto file = folder / orrery::Project::prefabFile(stand);
+    const Json::List changes{Json::Map{{"seq", 0},
+                                       {"maker", "kit"},
+                                       {"method", "prefab.create"},
+                                       {"params", Json::Map{{"from", base.text()}, {"id", stand.text()}}},
+                                       {"scene", "s_000000000000"}},
+                             Json::Map{{"seq", 0},
+                                       {"maker", "kit"},
+                                       {"method", "object.create"},
+                                       {"params", Json::Map{{"id", right.text()}, {"name", "Second"}, {"prefab", stand.text()}}},
+                                       {"scene", scene.text()}}};
+    Ran ran;
+    bool heard = false;
+
+    for (int ticks = firstTicks; !heard && ticks <= tickLimit; ticks *= 2) {
+        // A run has to load without the prefab, and an earlier go leaves its file behind.
+        files::remove(file);
+        Scripted hub(*this, changes);
+        // As a hub does, the file is written before anybody hears of the prefab.
+        hub.handing = [this] { saveStand(folder, {{"transform", Json::Map()}, {"light", Json::Map()}}); };
+        ran = run("scene=Room ticks=" + std::to_string(ticks) + " sample hub pace=real --maker remy record=" + quoted("run.replay"));
+        REQUIRE(ran.exit == 0);
+        heard = hub.heard();
+    }
+
+    REQUIRE(heard);
+    CHECK(ran.out["edits"] == Json(1));
+    for (const auto& event : ran.out["events"].asList()) {
+        CHECK(event["name"] != Json("edit.refused"));
+    }
+
+    auto played = run("sample replay=" + quoted("run.replay"));
+    CHECK(played.exit == 0);
+    CHECK(played.out["hash"] == ran.out["hash"]);
+}
+
 TEST_CASE_FIXTURE(Workspace, "a linked runner starts over with a new hub and takes its edits") {
     auto first = std::make_unique<Serving>(*this);
     auto running = std::async(std::launch::async, [this] { return run("scene=Room ticks=600 sample hub pace=real --maker remy"); });
@@ -337,6 +546,18 @@ TEST_CASE_FIXTURE(Workspace, "a linked runner starts over with a new hub and tak
     CHECK(ran.out["ticks"] == Json(600));
     CHECK(ran.out["edits"] == Json(1));
     CHECK(ran.out["problems"] == Json(Json::List()));
+}
+
+TEST_CASE_FIXTURE(Workspace, "a runner whose hub dies just before its last tick says so") {
+    Scripted hub(*this, {});
+    hub.dies = true;
+
+    // Too short a run for its link to have noticed anything.
+    auto ran = run("scene=Room ticks=2 sample hub --maker remy");
+
+    CHECK(ran.exit == 0);
+    REQUIRE(ran.out["problems"].asList().size() == 1);
+    CHECK(ran.out["problems"][0]["file"] == Json(".orrery/hub.json"));
 }
 
 TEST_CASE_FIXTURE(Workspace, "a runner whose hub never comes back finishes and says so") {

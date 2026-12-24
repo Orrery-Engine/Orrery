@@ -24,10 +24,11 @@ struct Event {
 };
 
 // A world stepped in fixed ticks. Nothing here reads a clock, so the same seed, presses and edits give the same run.
-// The world and the commands have to outlive it.
+// The world, the commands and the prefabs have to outlive it, and the prefabs have to be the ones the commands read: a prefab
+// made during the run is added to them.
 class Sim {
 public:
-    Sim(World& world, const Commands& commands, uint64_t seed, int tickRate = 60);
+    Sim(World& world, const Commands& commands, Prefabs& prefabs, uint64_t seed, int tickRate = 60);
 
     // Systems run in the order added. Throws for a name already there.
     void add(std::string name, std::function<void(Sim&)> system);
@@ -47,6 +48,7 @@ public:
 private:
     World& scene;
     const Commands& commands;
+    Prefabs& prefabs;
     Random numbers;
     int tickRate;
     uint64_t count = 0;
