@@ -19,7 +19,7 @@ set(YYJSON_READER_DEPTH_LIMIT 64)
 # SYSTEM keeps their headers out of our warnings. EXCLUDE_FROM_ALL builds only what we link.
 FetchContent_Declare(flecs
     GIT_REPOSITORY https://github.com/SanderMertens/flecs
-    GIT_TAG 6566d4b7bdc597d0b74d5e0a4104d4ae6ac49402 # v4.2.0
+    GIT_TAG v4.2.0 # v4.2.0
     SYSTEM EXCLUDE_FROM_ALL)
 FetchContent_Declare(yyjson
     GIT_REPOSITORY https://github.com/ibireme/yyjson
