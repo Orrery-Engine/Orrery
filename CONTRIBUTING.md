@@ -49,7 +49,7 @@ Your branch has to be up to date with `main` before it merges, because merging r
 
 A merge needs the check called `gate`. It passes when `rules` has passed, and `build` has either passed or had nothing to do.
 
-`rules` runs on Linux. It checks that only `engine/core/windows.cpp` includes `<windows.h>`, that includes between the engine's folders point one way, that every library in `cmake/deps.cmake` is pinned to a commit with its tag beside it, that the commit messages follow the rule above, and that the pull request has its issue line. If the issue line is all that's missing, fix the description and re-run the failed job.
+`rules` runs on Linux. It checks that only `engine/core/windows.cpp` includes `<windows.h>`, that includes between the engine's folders point one way, that every library in `cmake/deps.cmake` is pinned to a commit with its tag beside it, that the commit messages follow the rule above, and that the pull request has its issue line. If the issue line is all that's missing, fix the description and re-run the failed job. If CI refuses a commit on an open pull request, make the branch again with that message fixed and open a new one.
 
 `build` runs `tools/dev.ps1 test` on Windows from a clean build. It starts after `rules` passes, and it's skipped when a pull request only changes documents, pages or prototypes.
 
