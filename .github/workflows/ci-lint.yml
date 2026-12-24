@@ -1,0 +1,47 @@
+name: ci-lint
+
+# Super-Linter on the files a pull request changes.
+on:
+    workflow_call:
+
+permissions:
+    contents: read
+
+jobs:
+    lint:
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        steps:
+            # Super-Linter compares commits to find the changed files, and a shallow clone doesn't have them.
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+                  fetch-depth: 0
+
+            - uses: super-linter/super-linter@2da136927bd4a73596db63044b504547c62cb854 # v9.0.0
+              env:
+                  VALIDATE_ALL_CODEBASE: false
+                  # A prototype is thrown away once it has been looked at, and a report is a page whose pictures read as
+                  # misspelled words. Trivy reads the whole repo whatever this says, so secrets there are still found.
+                  FILTER_REGEX_EXCLUDE: ^/github/workspace/(prototypes|reports)/
+                  # Prettier and ESLint read the same files, and Biome wants tabs where we indent with spaces.
+                  VALIDATE_BIOME_FORMAT: false
+                  VALIDATE_BIOME_LINT: false
+                  # Prettier pads a table into columns, so one changed word rewrites all of it and two people's edits
+                  # stop merging.
+                  VALIDATE_MARKDOWN_PRETTIER: false
+                  # cpplint wants Google's naming and header guards, where we write camelCase and #pragma once.
+                  VALIDATE_CPP: false
+                  # textlint's word list wants "repository" for repo. how-we-write already says which words stay out.
+                  VALIDATE_NATURAL_LANGUAGE: false
+                  # The copy-paste counter reads the whole repo, so it can fail a pull request for lines it never touched.
+                  VALIDATE_JSCPD: false
+                  # Checkov reads the whole repo too. actionlint and zizmor already check our workflows.
+                  VALIDATE_CHECKOV: false
+                  # Our settings files are at the top of the repo. Without this, Super-Linter uses its own.
+                  LINTER_RULES_PATH: .
+                  # zizmor's settings stay in .github.
+                  GITHUB_ACTIONS_ZIZMOR_CONFIG_FILE: .github/zizmor.yml
+                  # Both need a token that can write. The results are in the log and the job summary.
+                  MULTI_STATUS: false
+                  ENABLE_GITHUB_PULL_REQUEST_SUMMARY_COMMENT: false

@@ -1,0 +1,48 @@
+name: ci-build
+
+# The engine, built from nothing and tested on Windows.
+on:
+    workflow_call:
+
+permissions:
+    contents: read
+
+jobs:
+    build:
+        # Named by version, so that the compiler changes when somebody changes this line.
+        runs-on: windows-2025-vs2026
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            # The libraries' sources, and nothing compiled: a build folder kept between runs could pass on old code. The
+            # subbuild folders are how FetchContent knows a source is already there, and without them it clones again.
+            # No fallback key, so a changed pin starts from nothing.
+            - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: |
+                      build/dev/_deps/*-src
+                      build/dev/_deps/*-subbuild
+                  key: deps-windows-2025-vs2026-${{ hashFiles('cmake/deps.cmake') }}
+
+            - shell: pwsh
+              run: ./tools/dev.ps1 test
+
+            - name: summary
+              if: ${{ !cancelled() }}
+              shell: pwsh
+              run: ./.github/scripts/summary.ps1 >> $env:GITHUB_STEP_SUMMARY
+
+            # The tests start real hubs and stop them. One still running means a test let it go.
+            - name: nothing is left running
+              if: ${{ !cancelled() }}
+              shell: pwsh
+              run: |
+                  $left = @(Get-Process orrery-hub, orrery -ErrorAction SilentlyContinue)
+                  foreach ($each in $left) {
+                      "::error::$($each.ProcessName) (process $($each.Id)) was still running after the tests. Find the test that started it and stop it there."
+                      Stop-Process -Id $each.Id -Force
+                  }
+                  if ($left.Count) { exit 1 }

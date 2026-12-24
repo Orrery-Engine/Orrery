@@ -4,6 +4,8 @@ name: ci
 # gate is the one check a merge waits for. Merging runs nothing again, so main has to be up to date before a merge.
 on:
     pull_request:
+        # Marking a draft ready has to start the build, and ready_for_review isn't among the types listened to unasked.
+        types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
     group: ci-${{ github.ref }}
@@ -14,168 +16,57 @@ permissions:
 
 jobs:
     # Everything that can be read from the files, on Linux, where a minute costs half what it does on Windows. A broken
-    # rule stops here, before anything is built. Each check runs whatever the one before it found, so that one run
-    # shows everything that's wrong.
+    # rule stops here, before anything is built.
     rules:
-        runs-on: ubuntu-24.04
-        timeout-minutes: 5
+        uses: ./.github/workflows/ci-rules.yml
+        # A called workflow gets no more than its caller grants, and the issue line is read from the pull request.
         permissions:
             contents: read
             pull-requests: read
-        outputs:
-            build: ${{ steps.changes.outputs.build }}
-        steps:
-            # The whole history, for the list of commits. What's checked out is the pull request already merged into
-            # its base: HEAD^1 is the base and HEAD^2 the branch's tip.
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-              with:
-                  persist-credentials: false
-                  fetch-depth: 0
 
-            # First, so that a change that weakens a rule is turned away by the rule's own test.
-            - name: the rules' own tests
-              shell: pwsh
-              run: ./tests/rules.ps1
-
-            # Renames stay off, or a source file moved into docs would show only under its new name.
-            - name: does this need a build
-              id: changes
-              if: ${{ !cancelled() }}
-              shell: pwsh
-              run: |
-                  $paths = git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD
-                  if ($LASTEXITCODE) { exit $LASTEXITCODE }
-                  $build = ./.github/scripts/builds.ps1 $paths
-                  "Build: $build"
-                  "build=$build" >> $env:GITHUB_OUTPUT
-
-            - name: engine rules
-              if: ${{ !cancelled() }}
-              shell: pwsh
-              run: ./.github/scripts/rules.ps1 .
-
-            # The rule lives in the hook, so a laptop with the hook on and this job can't disagree.
-            - name: commit messages
-              if: ${{ !cancelled() }}
-              run: |
-                  commits=$(git rev-list HEAD^1..HEAD^2)
-                  failed=0
-                  for commit in $commits; do
-                      git log -1 --format=%B "$commit" > "$RUNNER_TEMP/message"
-                      if ! said=$(sh .githooks/commit-msg "$RUNNER_TEMP/message"); then
-                          echo "::error::Commit $(git rev-parse --short "$commit") was refused. $said Make the branch again with that message fixed and open a new pull request, because an open one isn't rewritten."
-                          failed=1
-                      fi
-                  done
-                  exit $failed
-
-            # Fetched now rather than taken from the event, which keeps the description as it was. That way a re-run
-            # sees a fixed one. It goes into a variable and never into the script's text, where anybody could write
-            # shell.
-            - name: the pull request names its issue
-              if: ${{ !cancelled() }}
-              shell: pwsh
-              env:
-                  GH_TOKEN: ${{ github.token }}
-                  NUMBER: ${{ github.event.pull_request.number }}
-              run: |
-                  $description = gh api "repos/$env:GITHUB_REPOSITORY/pulls/$env:NUMBER" --jq '.body // ""'
-                  if ($LASTEXITCODE) { exit $LASTEXITCODE }
-                  ./.github/scripts/issue.ps1 ($description -join "`n")
-
-    # Super-Linter on the files that changed. build doesn't wait for it, so a style fault doesn't hold back the tests.
+    # build doesn't wait for this, so a style fault doesn't hold back the tests.
     lint:
-        runs-on: ubuntu-24.04
-        timeout-minutes: 15
-        steps:
-            # Super-Linter compares commits to find the changed files, and a shallow clone doesn't have them.
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-              with:
-                  persist-credentials: false
-                  fetch-depth: 0
+        uses: ./.github/workflows/ci-lint.yml
 
-            - uses: super-linter/super-linter@2da136927bd4a73596db63044b504547c62cb854 # v9.0.0
-              env:
-                  VALIDATE_ALL_CODEBASE: false
-                  # cpplint wants Google's naming and header guards, where we write camelCase and #pragma once.
-                  VALIDATE_CPP: false
-                  # textlint's word list wants "repository" for repo. how-we-write already says which words stay out.
-                  VALIDATE_NATURAL_LANGUAGE: false
-                  # The copy-paste counter reads the whole repo, so it can fail a pull request for lines it never touched.
-                  VALIDATE_JSCPD: false
-                  # Checkov reads the whole repo too. actionlint and zizmor already check our workflows.
-                  VALIDATE_CHECKOV: false
-                  # Our .clang-format is at the top of the repo. Without this, clang-format uses Super-Linter's own.
-                  LINTER_RULES_PATH: .
-                  # Both need a token that can write. The results are in the log and the job summary.
-                  MULTI_STATUS: false
-                  ENABLE_GITHUB_PULL_REQUEST_SUMMARY_COMMENT: false
-
-    # The build and the tests, by the script a person runs, so the two can't drift apart. Named by version, so that the
-    # compiler changes when somebody changes this line.
+    # A draft isn't built, since Windows minutes are paid for.
     build:
         needs: rules
-        if: needs.rules.outputs.build == 'true'
-        runs-on: windows-2025-vs2026
-        timeout-minutes: 30
-        steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-              with:
-                  persist-credentials: false
+        if: needs.rules.outputs.build == 'true' && !github.event.pull_request.draft
+        uses: ./.github/workflows/ci-build.yml
 
-            # The libraries' sources, and nothing compiled: a build folder kept between runs could pass on old code. The
-            # subbuild folders are how FetchContent knows a source is already there, and without them it clones again.
-            # No fallback key, so a changed pin starts from nothing.
-            - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-              with:
-                  path: |
-                      build/dev/_deps/*-src
-                      build/dev/_deps/*-subbuild
-                  key: deps-windows-2025-vs2026-${{ hashFiles('cmake/deps.cmake') }}
-
-            - shell: pwsh
-              run: ./tools/dev.ps1 test
-
-            - name: summary
-              if: ${{ !cancelled() }}
-              shell: pwsh
-              run: ./.github/scripts/summary.ps1 >> $env:GITHUB_STEP_SUMMARY
-
-            # The tests start real hubs and stop them. One still running means a test let it go.
-            - name: nothing is left running
-              if: ${{ !cancelled() }}
-              shell: pwsh
-              run: |
-                  $left = @(Get-Process orrery-hub, orrery -ErrorAction SilentlyContinue)
-                  foreach ($each in $left) {
-                      "::error::$($each.ProcessName) (process $($each.Id)) was still running after the tests. Find the test that started it and stop it there."
-                      Stop-Process -Id $each.Id -Force
-                  }
-                  if ($left.Count) { exit 1 }
-
-    # A build nothing needed may be skipped. Every other ending but success fails.
+    # Fails if a job did, or if a build was needed and didn't run.
     gate:
+        # GitHub counts a skipped check as passed, so a gate that was skipped would let a merge through.
         if: always()
         needs: [rules, lint, build]
         runs-on: ubuntu-24.04
         timeout-minutes: 2
         steps:
-            - env:
-                  RULES: ${{ needs.rules.result }}
-                  LINT: ${{ needs.lint.result }}
-                  BUILD: ${{ needs.build.result }}
-                  NEEDED: ${{ needs.rules.outputs.build }}
+            - shell: pwsh
+              env:
+                  NEEDS: ${{ toJSON(needs) }}
+                  DRAFT: ${{ github.event.pull_request.draft }}
               run: |
-                  if [ "$RULES" != success ]; then
-                      echo "::error::The rules job ended in $RULES. Its log says what to change."
-                      exit 1
-                  fi
-                  if [ "$LINT" != success ]; then
-                      echo "::error::The lint job ended in $LINT. Its log says what to change."
-                      exit 1
-                  fi
-                  if [ "$BUILD" = success ] || { [ "$BUILD" = skipped ] && [ "$NEEDED" = false ]; }; then
-                      exit 0
-                  fi
-                  echo "::error::The build job ended in $BUILD. Its log says why."
-                  exit 1
+                  $needs = $env:NEEDS | ConvertFrom-Json -AsHashtable
+                  $failed = $false
+                  foreach ($job in $needs.Keys) {
+                      $result = $needs[$job].result
+                      if ($result -notin 'success', 'skipped') {
+                          "::error::The $job job ended in $result. Its log says what to change."
+                          $failed = $true
+                      }
+                  }
+
+                  # A skipped build passes only when rules answered false. No answer at all isn't false.
+                  $answer = $needs.rules.outputs.build
+                  # A failed or cancelled rules skips the build by itself, and the loop above has already reported it.
+                  if ($needs.rules.result -notin 'failure', 'cancelled' -and
+                      $needs.build.result -eq 'skipped' -and $answer -ne 'false') {
+                      $failed = $true
+                      if ($env:DRAFT -eq 'true' -and $answer -eq 'true') {
+                          '::error::This pull request is a draft, so the build has not run. When the job is done and tools/dev.ps1 test passes on your own machine, mark it ready.'
+                      } else {
+                          "::error::The build was skipped, and rules didn't say it could be (its answer was '$answer'). Check the step 'does this need a build' in ci-rules.yml and the outputs that carry its answer here."
+                      }
+                  }
+                  exit [int]$failed

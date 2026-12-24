@@ -1,0 +1,10 @@
+# A paragraph is one line in the file.
+MD013: false
+# Agent pages, skill pages and the pull request template open with a sentence or a section, and have no title.
+MD041: false
+# The design lists its sources as plain addresses.
+MD034: false
+# A list sits right under the sentence that leads into it.
+MD032: false
+# The design labels its goals and non-goals with a bold line.
+MD036: false
