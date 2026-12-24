@@ -184,9 +184,19 @@ static Result<Found> find(const std::filesystem::path& workspace, const std::str
 }
 
 // Puts what a hub applied into the run, and into the recording under the same tick.
-static void feed(Game& game, std::vector<Change> changes) {
+static void feed(Game& game, const Project& project, std::vector<Change> changes, const Migrations& migrations) {
     for (auto& change : changes) {
-        if (change.scene != game.recording.scene) continue;
+        if (change.scene != game.recording.scene) {
+            // Prefabs belong to the whole project, and a replay reads this one's file at load, so the run has to have it too.
+            // One that can't be read is left out, and placing it is then refused.
+            if (change.method == "prefab.create") {
+                const auto id = Id::parse(std::as_const(change.params)["id"].asText());
+                if (!id.ok()) continue;
+                auto prefab = project.prefab(id.value(), game.schema, migrations);
+                if (prefab.ok()) game.prefabs.emplace(id.value(), std::move(prefab.value()));
+            }
+            continue;
+        }
         // The hub has already judged expect, and a system here may have moved the value since.
         if (change.method == "object.set") change.params.erase("expect");
         Command command{std::move(change.method), std::move(change.params), std::move(change.maker)};
@@ -282,7 +292,7 @@ static int run(const Typed& typed, const Project& project, const Migrations& mig
         if (link) {
             auto changes = link->take();
             if (changes.ok())
-                feed(*game, std::move(changes.value()));
+                feed(*game, project, std::move(changes.value()), migrations);
             else
                 link.reset();
         } else if (typed.hub && platform::now() >= look) {

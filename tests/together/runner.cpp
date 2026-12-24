@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <future>
 #include <iterator>
 #include <memory>
@@ -201,6 +202,7 @@ struct Scripted {
     int port = http.bind_to_any_port("127.0.0.1");
     std::atomic<int> calls = 0;
     std::thread listener;
+    std::function<void()> handing = [] {}; // runs just before the changes are handed out, when the runner has loaded
 
     Scripted(const Workspace& workspace, Json::List changes) {
         http.Post("/rpc", [this, changes](const httplib::Request& request, httplib::Response& response) {
@@ -209,7 +211,11 @@ struct Scripted {
             if (asked["method"] == Json("changes")) {
                 // As a hub does when it has nothing, so that the runner's link doesn't call in a tight loop.
                 std::this_thread::sleep_for(std::chrono::milliseconds(50));
-                result["changes"] = calls++ == quietCalls ? changes : Json::List();
+                const bool now = calls++ == quietCalls;
+                if (now) {
+                    handing();
+                }
+                result["changes"] = now ? changes : Json::List();
             }
             response.set_content(orrery::write(Json::Map{{"jsonrpc", "2.0"}, {"id", 1}, {"result", result}}), "application/json");
         });
@@ -445,6 +451,43 @@ TEST_CASE_FIXTURE(Workspace, "a prefab a hub makes during a linked run can be pl
 
     REQUIRE(heard);
     CHECK(ran.out["edits"] == Json(2));
+
+    auto played = run("sample replay=" + quoted("run.replay"));
+    CHECK(played.exit == 0);
+    CHECK(played.out["hash"] == ran.out["hash"]);
+}
+
+TEST_CASE_FIXTURE(Workspace, "a prefab made in another scene during a run can be placed and played back") {
+    const auto file = folder / orrery::Project::prefabFile(stand);
+    const Json::List changes{Json::Map{{"seq", 0},
+                                       {"maker", "kit"},
+                                       {"method", "prefab.create"},
+                                       {"params", Json::Map{{"from", base.text()}, {"id", stand.text()}}},
+                                       {"scene", "s_000000000000"}},
+                             Json::Map{{"seq", 0},
+                                       {"maker", "kit"},
+                                       {"method", "object.create"},
+                                       {"params", Json::Map{{"id", right.text()}, {"name", "Second"}, {"prefab", stand.text()}}},
+                                       {"scene", scene.text()}}};
+    Ran ran;
+    bool heard = false;
+
+    for (int ticks = firstTicks; !heard && ticks <= tickLimit; ticks *= 2) {
+        // A run has to load without the prefab, and an earlier go leaves its file behind.
+        files::remove(file);
+        Scripted hub(*this, changes);
+        // As a hub does, the file is written before anybody hears of the prefab.
+        hub.handing = [this] { saveStand(folder, {{"transform", Json::Map()}, {"light", Json::Map()}}); };
+        ran = run("scene=Room ticks=" + std::to_string(ticks) + " sample hub pace=real --maker remy record=" + quoted("run.replay"));
+        REQUIRE(ran.exit == 0);
+        heard = hub.heard();
+    }
+
+    REQUIRE(heard);
+    CHECK(ran.out["edits"] == Json(1));
+    for (const auto& event : ran.out["events"].asList()) {
+        CHECK(event["name"] != Json("edit.refused"));
+    }
 
     auto played = run("sample replay=" + quoted("run.replay"));
     CHECK(played.exit == 0);
