@@ -3,6 +3,7 @@
 #include <TaskScheduler.h>
 
 #include <cstdint>
+#include <windows.h>
 
 namespace orrery {
 
