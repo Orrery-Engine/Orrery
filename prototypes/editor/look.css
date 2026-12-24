@@ -202,7 +202,7 @@ input::placeholder { color: var(--faint); }
 .icon .solid { display: none; }
 :is(
     .toggles [aria-pressed="true"], .dock :is([aria-checked="true"], [aria-pressed="true"]), .options [aria-pressed="true"],
-    .through[aria-pressed="true"], .care [aria-pressed="true"], .value .link[aria-pressed="true"], #seek[aria-expanded="true"],
+    .through[aria-pressed="true"], .care [aria-pressed="true"], #seek[aria-expanded="true"],
     .row[aria-selected="true"], .row[aria-selected="true"] > .bulb, .track[aria-current="true"], .label, .play span, .transport .tool
 ) > .icon, .icon.on {
     .solid { display: inline; }
