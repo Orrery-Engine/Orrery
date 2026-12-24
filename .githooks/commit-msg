@@ -16,7 +16,7 @@ fi
 # An editor on Windows can leave a carriage return, which would count as a character and hide a full stop.
 subject=$(head -n 1 "$1" | tr -d '\r')
 case "$subject" in
-    Merge\ * | Revert\ *) exit 0 ;;
+    Merge\ branch\ * | Merge\ remote-tracking\ * | Merge\ pull\ request\ * | Merge\ commit\ * | Revert\ \"*) exit 0 ;;
 esac
 
 length=$(printf '%s' "$subject" | wc -m | tr -d ' ')

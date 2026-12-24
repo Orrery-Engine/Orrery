@@ -155,7 +155,12 @@ try {
     Confirm-Message 'a scoped prefix is turned away' 'fix(hub): the lamp' 'prefix'
     Confirm-Message 'a subject that only starts with a prefix''s letters is let through' 'Fixtures: keep one per test' ''
     Confirm-Message 'a merge commit keeps its long subject' "Merge branch 'main' into $('a' * 80)" ''
-    Confirm-Message 'a revert keeps its full stop' 'Revert "Say what broke."' ''
+    Confirm-Message 'a revert keeps its long subject' "Revert `"$('a' * 80)`"" ''
+    foreach ($start in 'Merge remote-tracking branch', 'Merge pull request', 'Merge commit') {
+        Confirm-Message "a subject starting $start keeps its length" "$start $('a' * 80)" ''
+    }
+    Confirm-Message 'a long subject about merging two things is turned away' "Merge two undo entries $('a' * 60)" 'characters'
+    Confirm-Message 'a long subject about reverting something is turned away' "Revert the $('a' * 70)" 'characters'
 
     $refused = 'no AI tool'
     # The first eight are known by the address or the bot's name alone, and the rest by the name alone.
