@@ -472,6 +472,8 @@ TEST_CASE_FIXTURE(Workspace, "a recording too long to play back is refused and n
     bool heard = false;
 
     for (int ticks = firstTicks; !heard && ticks <= tickLimit; ticks *= 2) {
+        // An earlier go that ended before its changes were heard leaves a small recording behind.
+        files::remove(folder / "run.replay");
         Scripted hub(*this, {change(lamp, "name", name)}, {change(lamp, "name", name)});
         ran = run("scene=Room ticks=" + std::to_string(ticks) + " sample hub pace=real --maker remy record=" + quoted("run.replay"));
         heard = hub.heard();
