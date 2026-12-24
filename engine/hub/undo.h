@@ -1,0 +1,44 @@
+#pragma once
+
+#include "command/command.h"
+#include "core/error.h"
+#include "core/id.h"
+#include "hub/notices.h"
+#include "world/world.h"
+
+#include <cstdint>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace orrery {
+
+// Each maker's stacks of what can be reversed. Nothing here locks, so the caller has to.
+class Undo {
+public:
+    // One command, undo or redo that went in, and what it takes to reverse it.
+    struct Entry {
+        Id scene;
+        uint64_t seq = 0;              // the last one it took
+        std::vector<Command> commands; // what reverses it, in the order to apply
+        std::vector<Touch> touched;    // what it wrote
+        std::vector<Held> held;        // who had written that before, to give it back to
+    };
+
+    void did(const std::string& maker, Entry entry); // a new command, which ends what the maker could redo
+    // The maker's next undo, or redo, and null when there's none.
+    const Entry* next(const std::string& maker, bool redo) const;
+    // A conflict if reversing entry would throw away what another maker has done since. world is the entry's scene.
+    Result<Ok> allows(const std::string& maker, const Entry& entry, const World& world) const;
+    // The next entry has been reversed, and made is what reverses that.
+    void moved(const std::string& maker, bool redo, Entry made);
+
+private:
+    struct Stacks {
+        std::vector<Entry> undo, redo;
+    };
+
+    std::map<std::string, Stacks> stacks; // by maker. An undo stack is what still stands.
+};
+
+} // namespace orrery

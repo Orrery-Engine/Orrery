@@ -1,0 +1,354 @@
+/* Where everything sits: the bar along the top, then the scene, the view, the side column and the shelf.
+   stage.js sets `--left`, `--bottom`, `--right` and `--bar` between 0, away, and 1, in place. Each panel is held
+   by the edge that faces the view, so as its track closes it slides out past the side of the window and the view takes the room.
+   The 8 pixels between things belong to the tracks, and they close along with them.
+
+   A panel keeps its size while it slides, or everything in it would be laid out and painted again for every frame. The scene is
+   only taller, and the shelf only wider, when the panel beside it has been put away: `--floor` and `--wall` say how much.
+
+   They are set on the few elements that read them and aren't inherited. Set once on the body, every change made the browser work
+   out the style of the whole page again, which took longer than a frame. */
+@property --left { syntax: "<number>"; inherits: false; initial-value: 0; }
+@property --bottom { syntax: "<number>"; inherits: false; initial-value: 0; }
+@property --right { syntax: "<number>"; inherits: false; initial-value: 0; }
+@property --bar { syntax: "<number>"; inherits: false; initial-value: 0; }
+@property --marks { syntax: "<number>"; inherits: false; initial-value: 0; }
+@property --floor { syntax: "<number>"; inherits: false; initial-value: 1; }
+@property --wall { syntax: "<number>"; inherits: false; initial-value: 1; }
+@property --tall { syntax: "<number>"; inherits: false; initial-value: 0; }
+@property --game { syntax: "<number>"; inherits: false; initial-value: 1; }
+@property --play { syntax: "<number>"; inherits: false; initial-value: 0; }
+
+/* How large the panels are. They were drawn for a window 1920 wide and give up width evenly down to 1366, so the view keeps its share.
+   The words stay the same size. `--low` is the shelf's height and `--more` what the timeline adds to it. */
+:root {
+    --list: clamp(216px, round(216px + (100vw - 1366px) * 0.0722, 1px), 256px);
+    --column: clamp(312px, round(312px + (100vw - 1366px) * 0.0867, 1px), 360px);
+    --low: 184px;
+    --more: 52px;
+    /* The space at the sides of a panel, and the column of names in the inspector. */
+    --side: 16px;
+    --names: 76px;
+}
+
+body { display: grid; grid-template-rows: calc(44px * var(--bar)) minmax(0, 1fr); padding: 0 calc(8px * var(--bar)) calc(8px * var(--bar)); }
+
+.frame {
+    display: grid;
+    grid-template: "scene view side" minmax(0, 1fr) "shelf shelf side" calc((var(--low) + 8px + var(--more) * var(--tall)) * var(--bottom)) / calc((var(--list) + 8px) * var(--left)) minmax(0, 1fr) calc((var(--column) + 8px) * var(--right));
+    min-height: 0;
+}
+/* Each one is a layer of its own, so sliding it doesn't paint it again. */
+.bar, .scene, .side > .panel, .shelf, .spill { will-change: transform; }
+.scene { grid-area: scene; justify-self: end; width: var(--list); height: calc(100vh - 52px - (var(--low) + 8px + var(--more) * var(--tall)) * var(--floor)); margin-right: 8px; }
+.view { grid-area: view; }
+.side { grid-area: side; display: flex; flex-direction: column; gap: 8px; width: var(--column); height: calc(100vh - 52px); margin-left: 8px; }
+.shelf { grid-area: shelf; align-self: start; width: calc(100vw - 16px - (var(--column) + 8px) * var(--wall)); height: calc(var(--low) + var(--more) * var(--tall)); margin-top: 8px; }
+
+/* The bar rests on the backdrop itself. Its controls are pills, like everything that belongs to the whole window.
+   Play sits over its right end, in the space left for it. */
+.bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; align-self: end; gap: 16px; height: 44px; padding: 0 0 0 8px; }
+.bar .left, .bar .right { display: flex; align-items: center; gap: 8px; }
+/* Said once, quietly, over the tools at the foot of the view, when Windows has asked for no movement and nobody has chosen. */
+.quiet { position: fixed; bottom: calc(76px + (var(--low) + 8px + var(--more) * var(--tall)) * var(--bottom)); left: calc((100vw + (var(--list) + 8px) * var(--left) - (var(--column) + 8px) * var(--right)) / 2); z-index: 1; display: flex; align-items: center; gap: 4px; height: 32px; padding: 0 4px 0 14px; border-radius: 999px; background: var(--float); color: var(--dim); box-shadow: var(--floating); font-size: var(--small); white-space: nowrap; opacity: var(--bar); translate: -50% 0; }
+.quiet[hidden] { display: none; }
+.quiet button { height: 24px; padding: 0 10px; border-radius: 999px; transition: background 150ms, color 150ms; }
+.quiet button:hover { background: var(--fillHover); color: var(--ink); }
+.quiet #move { margin-left: 8px; background: var(--fillHover); color: var(--ink); font-weight: var(--strong); }
+.quiet #move:hover { background: var(--thumb); }
+
+.settings { top: 44px; right: 88px; width: 348px; padding: 12px 12px 12px 16px; transform-origin: top right; }
+.settings .value { margin: 0 0 8px; }
+.settings .value:last-child { margin: 0; }
+.accents { display: flex; gap: 12px; padding: 0 4px; }
+.accents button { width: 20px; height: 20px; border-radius: 50%; background: var(--accent); box-shadow: inset 0 0 0 1px var(--ring); transition: box-shadow 150ms, transform 150ms var(--ease); }
+.accents button:hover { transform: scale(1.1); }
+.accents [aria-checked="true"] { box-shadow: 0 0 0 2px var(--float), 0 0 0 4px var(--accent); }
+.settings .segments button { padding: 0 8px; }
+
+.bar .right { justify-content: flex-end; padding-right: 80px; }
+
+.mark { fill: var(--ink); }
+.mark .orbit { fill: none; stroke: var(--faint); stroke-width: 1.5; }
+.mark .planet { stroke: var(--backdrop); stroke-width: 1.5; }
+
+.crumbs { display: flex; align-items: center; gap: 4px; margin: 0 12px 0 2px; }
+.crumbs span { color: var(--dim); }
+.crumbs .icon { color: var(--faint); }
+
+.pill { display: flex; align-items: center; height: 28px; border-radius: 999px; background: var(--pill); box-shadow: var(--pillShadow); color: var(--dim); }
+.pill button { display: flex; align-items: center; gap: 6px; height: 28px; min-width: 32px; padding: 0 8px; border-radius: 999px; justify-content: center; transition: background 150ms, color 150ms; }
+.pill button:hover:enabled { background: var(--fill); color: var(--ink); }
+.pill button:disabled { color: var(--off); }
+
+.history span { padding-right: 4px; font-size: var(--small); }
+.toggles button { color: var(--faint); }
+.toggles button .icon { transition: opacity 150ms; }
+.toggles [aria-pressed="true"] { color: var(--ink); }
+.toggles [aria-pressed="false"] .icon { opacity: 0.6; }
+
+.command { gap: 8px; width: 400px; padding: 0 6px 0 12px; text-align: left; transition: background 150ms; }
+.command:hover { background: var(--pillHover); }
+.command span { flex: 1; color: var(--faint); }
+.command kbd + kbd { margin-left: -4px; }
+
+.presence { gap: 8px; padding: 0 12px 0 10px; font-size: var(--small); transition: background 150ms; }
+.presence:hover { background: var(--pillHover); }
+.presence .dots { display: flex; }
+.presence .dot { box-shadow: 0 0 0 2px var(--float); }
+.presence .dot + .dot { margin-left: -2px; }
+
+.play { position: fixed; top: 8px; right: 8px; z-index: 1; display: grid; width: 72px; height: 28px; border-radius: 999px; background: var(--start); color: var(--startInk); font-weight: 600; opacity: var(--play); translate: 0 calc(-44px * (1 - var(--play))); box-shadow: inset 0 -1px 0 rgb(0 0 0 / 0.18), 0 1px 2px rgb(0 0 0 / 0.5); transition: background 300ms, color 300ms, transform 150ms; }
+.play:hover { background: var(--startHover); }
+.play:active { transform: scale(0.97); }
+.play span { grid-area: 1 / 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding-right: 4px; transition: opacity 300ms; }
+.play .icon { fill: currentColor; stroke-width: 2; }
+.play span + span, .play.stop span { opacity: 0; }
+
+/* While the game runs the same button, in the same place, is Stop. It turns to dark glass and fades back when the pointer rests. */
+.play.stop { background: rgb(26 26 28 / 0.55); color: rgb(255 255 255 / 0.85); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1); backdrop-filter: blur(24px) saturate(1.6); }
+.play.stop:hover { background: rgb(44 44 46 / 0.7); }
+.play.stop span + span { opacity: 1; transition: opacity 300ms; }
+.play.stop.resting:not(:hover, :focus-visible) span { opacity: 0.45; }
+.play.stop.resting:not(:hover, :focus-visible) span:first-child { opacity: 0; }
+
+/* The scene: one row for each object, set in by how deep it sits. What holds others is set in bold, a light's bulb burns in its own
+   colour, and a plain mesh stands back, so the shape of the scene can be seen before any of it is read. */
+.tree { flex: 1; overflow: auto; padding: 0 8px 8px; scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
+.row { position: relative; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 6px 0 calc(8px + var(--depth) * 16px); border-radius: var(--tight); transition: background 150ms; }
+.row:hover { background: var(--fill); }
+.row.apart { margin-top: 10px; }
+.row::before { content: ""; position: absolute; top: 0; bottom: 0; left: 16px; width: calc(var(--depth) * 16px); background: repeating-linear-gradient(to right, var(--guide) 0 1px, transparent 1px 16px); pointer-events: none; }
+.row .twist[title]:hover { color: var(--ink); }
+.row .twist { display: grid; place-items: center; width: 16px; margin-right: -4px; color: var(--faint); }
+.row > .icon { width: 16px; color: var(--dim); }
+.row.plain { color: var(--dim); }
+.row.plain > .icon { color: var(--faint); opacity: 0.75; }
+.row.holds { font-weight: var(--strong); }
+.bulb { display: grid; color: color-mix(in srgb, color-mix(in srgb, var(--paint) calc(var(--power) * 200%), var(--faint)), #000 var(--shade)); }
+.bulb .icon { fill: rgb(from var(--paint) r g b / calc(var(--power) * 0.6)); }
+.row .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .care { display: flex; opacity: 0; transition: opacity 150ms; }
+.row .care button { display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--tight); color: var(--faint); }
+.row .care button:hover { color: var(--ink); }
+.row:is(:hover, :focus-visible, :has(:focus-visible)) .care { opacity: 1; }
+/* A row that hides or locks its object keeps saying so, with only the button that is on. */
+.row .care:has([aria-pressed="true"]) { opacity: 1; }
+.row:not(:hover, :focus-visible, :has(:focus-visible)) .care button { opacity: 0; }
+.row .care button { transition: opacity 150ms, color 150ms; }
+.row .care button[aria-pressed="true"], .row:not(:hover, :focus-visible, :has(:focus-visible)) .care button[aria-pressed="true"] { opacity: 1; color: var(--dim); }
+.row.away > :not(.care) { opacity: 0.4; }
+.row.passed > :not(.care) { opacity: 0.55; }
+.row[aria-expanded="false"] .twist .icon { transform: rotate(-90deg); }
+.tree .none { padding: 8px; color: var(--faint); }
+/* Find takes the place of the panel's title, from the right. */
+.scene > header .search { position: absolute; right: 80px; left: 8px; opacity: 0; clip-path: inset(0 0 0 100% round var(--round)); transition: clip-path 200ms var(--ease), opacity 150ms; }
+.scene > header h2, .scene > header .count { transition: opacity 150ms; }
+.scene.seeking > header :is(h2, .count) { opacity: 0; }
+.scene.seeking > header .search { opacity: 1; clip-path: inset(-3px round var(--round)); }
+.tool[aria-expanded="true"] { background: var(--fill); color: var(--ink); }
+.row .dot { width: 6px; height: 6px; margin-right: 4px; }
+.row[aria-selected="true"] { background: var(--accentWash); color: var(--ink); }
+.row[aria-selected="true"] > .icon { color: var(--accentBright); opacity: 1; }
+
+/* The inspector: a heading for the object, then one folding section for each of its components.
+   It is as tall as what it holds, up to the point where the makers below would be squeezed. */
+.inspector { flex: none; max-height: calc(100% - 320px); }
+.inspector .body { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden auto; padding-bottom: 16px; border-radius: inherit; scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
+.inspector .arriving { overflow: hidden; }
+.inspector .arriving > * { animation: arrive 200ms var(--ease) both; }
+@keyframes arrive {
+    from { opacity: 0; transform: translateY(6px); }
+}
+
+.inspector .title { display: flex; align-items: center; gap: 12px; padding: var(--side); }
+.inspector .title .portrait { width: 56px; height: 56px; }
+.inspector .title h2 { margin-bottom: 2px; font-size: var(--title); line-height: 22px; }
+.inspector .title code { color: var(--faint); user-select: text; }
+.inspector .title .tool { margin-left: auto; }
+
+.nothing { padding: 20px 16px 4px; }
+.nothing p { margin: 4px 0 0; color: var(--dim); }
+
+.part { padding: 4px var(--side); border-top: 1px solid var(--line); }
+.fold { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 36px; padding-right: 2px; font-weight: var(--strong); }
+.fold .icon { color: var(--faint); transition: transform 200ms var(--ease); }
+.fold[aria-expanded="false"] .icon { transform: rotate(-90deg); }
+
+/* A section shuts by squeezing its one grid row to nothing, which a browser can ease where it can't ease a height of "auto". */
+.rows { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 200ms var(--ease); }
+.fold[aria-expanded="false"] + .rows { grid-template-rows: 0fr; }
+.rows > div { min-height: 0; overflow: hidden; }
+
+/* Every control runs from the end of the names to the edge of the panel, so the rows line up with each other and with the button under them. */
+.value { display: grid; grid-template-columns: var(--names) minmax(0, 1fr); align-items: center; gap: 8px; min-height: 28px; margin-bottom: 8px; }
+.value .name { display: flex; align-items: center; gap: 6px; color: var(--dim); font-size: var(--small); }
+.value .dot { width: 6px; height: 6px; }
+.value .link, .value .lead { display: grid; place-items: center; width: 20px; height: 20px; margin-left: auto; border-radius: var(--tight); color: var(--faint); transition: color 150ms, background 150ms; }
+.value .link:hover, .value .lead:hover { background: var(--fill); }
+.value .lead:hover { color: var(--ink); }
+.value .lead[hidden] { display: none; }
+.value .link[aria-pressed="true"] { color: var(--ink); }
+
+/* The three rows of a transform each have a shape of their own: letters for a position, dials for a rotation, and one number
+   for a scale until it is unlinked. The letters and dials carry the colours of the gizmo's arrows. */
+.trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.trio .all { grid-column: 1 / -1; }
+.field:has(.number) { cursor: ew-resize; }
+.field:has(.number:focus) { cursor: text; }
+/* A number being dragged stays lit after the pointer has left it. */
+.field.scrubbing { background: var(--fillHover); }
+.field .number { text-align: right; }
+.field .axis { color: var(--axis, var(--faint)); font-size: var(--small); font-weight: var(--strong); }
+.field .axis b { color: var(--axis); }
+.field .unit { color: var(--faint); font-size: var(--small); }
+.dial { flex: none; fill: none; stroke: var(--axis); stroke-width: 1.5; stroke-linecap: round; }
+.dial circle { opacity: 0.4; }
+.dial line { transform: rotate(var(--turn)); transform-origin: 7px 7px; }
+
+.colour { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 4px; }
+.colour .swatch { width: 28px; height: 28px; border-radius: var(--round); box-shadow: inset 0 0 0 1px var(--ring); transition: transform 150ms var(--ease); }
+.colour .swatch:hover { transform: scale(1.06); }
+.colour .hex { text-transform: uppercase; }
+.swatch { display: inline-block; background: var(--paint); }
+
+/* A slider with some weight: a thick track, a filled run, and a knob that casts a shadow. The number beside it sits in the
+   same column as z in the rows above. */
+.range { display: grid; grid-template-columns: minmax(0, 1fr) calc((100% - 8px) / 3); align-items: center; gap: 4px; }
+.slider { position: relative; height: 28px; margin-right: 12px; border-radius: var(--tight); cursor: ew-resize; touch-action: none; }
+.slider::before, .slider::after { content: ""; position: absolute; top: 12px; left: 0; height: 4px; border-radius: 2px; }
+.slider::before { right: 0; background: var(--track); }
+.slider::after { width: var(--at); background: var(--accent); transition: width 200ms var(--ease); }
+.slider i { position: absolute; top: 6px; left: var(--at); z-index: 1; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: #f4f4f5; box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.3), 0 1px 2px rgb(0 0 0 / 0.5), 0 3px 6px rgb(0 0 0 / 0.3); transition: left 200ms var(--ease), transform 150ms var(--ease); }
+.slider:active i { transform: scale(1.12); }
+/* While the pointer holds it, or a maker's change is counting through it, a control keeps up and nothing else eases it. */
+.slider.scrubbing::after, .slider.scrubbing i, .travelling .slider::after, .travelling .slider i { transition: transform 150ms var(--ease); }
+
+/* A value somebody was led to: a ring closes in on it, stays a moment and lets go. */
+.value { position: relative; }
+.fold[aria-expanded="true"] + .rows > div:has(.sought) { overflow: visible; }
+.value.sought::after { content: ""; position: absolute; inset: -4px -8px; border-radius: 10px; box-shadow: inset 0 0 0 2px var(--accentBright); background: var(--accentWash); pointer-events: none; animation: sought 2200ms var(--ease) both; }
+@keyframes sought {
+    from { opacity: 0; transform: scale(1.06, 1.7); }
+    14%, 72% { opacity: 1; transform: none; }
+    to { opacity: 0; transform: none; }
+}
+
+.note { margin: -2px 0 10px calc(var(--names) + 8px); color: var(--faint); font-size: var(--small); line-height: 16px; }
+.note:empty { display: none; }
+
+.toggle { justify-self: start; width: 36px; height: 20px; padding: 2px; border-radius: 999px; background: var(--track); transition: background 200ms; }
+.toggle::before { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: #f4f4f5; box-shadow: 0 1px 2px rgb(0 0 0 / 0.5); transition: transform 200ms var(--ease); }
+.toggle[aria-checked="true"] { background: var(--accent); }
+.toggle[aria-checked="true"]::before { transform: translateX(16px); }
+
+.add, .unroll { display: flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: 28px; margin: 12px var(--side) 0; border-radius: var(--round); background: var(--fill); color: var(--dim); transition: background 150ms, color 150ms; }
+:is(.add, .unroll):hover { background: var(--fillHover); color: var(--ink); }
+
+/* The colour picker: a square of every strength and brightness of one hue, and a strip to choose the hue. */
+.picker { width: 232px; padding: 12px; }
+.shade, .hue { position: relative; border-radius: var(--round); touch-action: none; }
+.shade { height: 136px; background: linear-gradient(transparent, #000), linear-gradient(to right, #fff, hsl(var(--hue) 100% 50%)); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1); }
+.hue { height: 12px; margin: 12px 0 2px; border-radius: 6px; background: linear-gradient(to right, hsl(0 100% 50%), hsl(60 100% 50%), hsl(120 100% 50%), hsl(180 100% 50%), hsl(240 100% 50%), hsl(300 100% 50%), hsl(360 100% 50%)); }
+.shade i, .hue i { position: absolute; width: 14px; height: 14px; margin: -7px; border-radius: 50%; box-shadow: 0 0 0 2px #fff, 0 1px 4px rgb(0 0 0 / 0.6); }
+.shade i { top: var(--down); left: var(--across); }
+.hue i { top: 50%; left: calc(var(--hue) / 360 * 100%); background: hsl(var(--hue) 100% 50%); }
+
+/* The list of components to add. Typing narrows it, and Enter takes the first. */
+.adder { width: 328px; }
+.adder ul { margin-top: 8px; }
+.adder li button { display: flex; flex-direction: column; width: 100%; padding: 8px; border-radius: var(--tight); text-align: left; transition: background 150ms; }
+.adder li:first-child button, .adder li button:hover { background: var(--fill); }
+.adder li b { font-weight: 400; }
+.adder li span, .adder .none { color: var(--faint); font-size: var(--small); line-height: 16px; }
+.adder .none { padding: 8px; }
+
+/* The makers: a picture of what each one has in hand, then every change as it lands, newest first. */
+.makers { position: relative; flex: 1; }
+.makers .me { display: flex; align-items: center; gap: 6px; padding-right: 8px; font-size: var(--small); }
+.makers .me .dot { width: 6px; height: 6px; }
+.makers .me span:last-child { color: var(--faint); }
+.roster { display: grid; flex: none; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0 var(--side) 12px; }
+.hand { position: relative; display: block; width: 100%; border-radius: var(--round); text-align: left; }
+.hand .portrait { height: 68px; margin-bottom: 8px; transition: box-shadow 150ms; }
+.hand .pool { background-position: 0 -6px, 0 0; }
+.hand:hover .portrait { box-shadow: inset 0 0 0 1px var(--frameHover); }
+/* What they have in hand is written on its picture, over enough shade to be read on any of them. */
+.hand .on { position: absolute; top: 28px; right: 0; left: 0; height: 40px; padding: 20px 8px 0; border-radius: 0 0 var(--round) var(--round); background: linear-gradient(transparent, rgb(0 0 0 / 0.72) 70%); color: rgb(255 255 255 / 0.92); font-size: var(--small); line-height: 16px; text-shadow: 0 0 4px #000; }
+.hand .name { display: flex; align-items: center; gap: 6px; font-weight: var(--strong); }
+.hand .job { display: block; padding-left: 14px; color: var(--faint); font-size: var(--small); line-height: 16px; }
+.hand.lit .portrait { animation: taken 1800ms ease-out both; }
+@keyframes taken {
+    from, 60% { box-shadow: inset 0 0 0 2px var(--maker); }
+}
+
+/* The pill at the top points here. */
+.makers::before { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 2px var(--frameHover); opacity: 0; transition: opacity 500ms; pointer-events: none; }
+.makers.called::before { opacity: 1; transition: opacity 150ms; }
+
+/* The last line can be scrolled clear of the fade at the bottom. The scrollbar takes the place of the padding on the right. */
+.feed { flex: 1; min-height: 0; overflow: hidden auto; padding: 8px 0 48px 8px; border-top: 1px solid var(--line); scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
+/* A fade in the panel's own colour, laid over the lines. A mask looks the same and doubled the cost of moving the frame. */
+.makers::after { content: ""; position: absolute; right: 12px; bottom: 1px; left: 1px; height: 56px; border-radius: 0 0 0 var(--wide); background: linear-gradient(rgb(from var(--panel) r g b / 0), var(--panel)); pointer-events: none; }
+/* A new line fades in at the top while the lines under it move down by its height. */
+.feed.landing li { animation: drop 250ms var(--ease); }
+.feed.landing li:first-child { animation: arrive 250ms var(--ease); }
+@keyframes drop {
+    from { transform: translateY(calc(-1 * var(--drop))); }
+}
+.feed li { position: relative; display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 2px 8px; padding: 7px 8px; border-radius: var(--round); }
+/* A thread runs from each change to the one before it. */
+.feed li:not(:last-child)::after { content: ""; position: absolute; top: 24px; bottom: -8px; left: 11.5px; width: 1px; background: var(--guide); }
+.feed .dot { margin-top: 5px; }
+.feed .what { color: var(--faint); }
+.feed .what b { color: var(--dim); font-weight: 400; }
+.feed time { color: var(--faint); font-size: var(--small); }
+.feed .change, .feed .aside { grid-column: 2 / 4; }
+.feed .change { display: flex; align-items: center; gap: 6px; }
+.feed .change .was, .feed .change .icon { color: var(--faint); }
+.feed .swatch, .note .swatch { width: 12px; height: 12px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--ring); vertical-align: -2px; }
+.feed .aside { color: var(--faint); font-size: var(--small); line-height: 16px; }
+/* The newest change is the news, and the value it left behind is the headline. The rest stand back. */
+.feed li:first-child { margin-bottom: 6px; padding: 10px 8px; background: var(--fill); }
+.feed li:first-child::after { bottom: -14px; }
+.feed li:first-child .what b { color: var(--ink); font-weight: var(--strong); }
+.feed li:first-child .now { font-size: var(--title); font-weight: var(--strong); line-height: 24px; }
+.feed li:first-child .swatch { width: 18px; height: 18px; border-radius: var(--tight); }
+.feed li:first-child .aside { color: var(--dim); }
+
+/* The shelf under the view: content, the timeline and the console take turns in it. */
+.shelf > header { padding-left: 8px; }
+.shelf .search { width: 200px; margin-left: auto; }
+/* A red dot on the console's tab until its errors have been seen. */
+.shelf .alert { display: inline-block; width: 6px; height: 6px; margin: 0 -2px 1px 6px; border-radius: 50%; background: var(--error); transition: opacity 300ms 500ms, scale 300ms 500ms var(--ease); }
+.shelf .alert.seen { opacity: 0; scale: 0; }
+
+/* A low window, such as a laptop's 1366 by 768. The shelf and the inspector close up, and the makers' pictures become strips with the
+   name under each, so more of the feed can be read and the view keeps its height. */
+@media (max-height: 860px) {
+    :root { --low: 156px; --more: 80px; --side: 14px; }
+    .inspector { max-height: calc(100% - 268px); }
+    .inspector .title { padding-block: 12px; }
+    .inspector .title .portrait { width: 44px; height: 44px; }
+    .inspector .body { padding-bottom: 14px; }
+    .part { padding-block: 2px; }
+    .fold { height: 34px; }
+    .value { margin-bottom: 6px; }
+    .note { margin-bottom: 6px; }
+    .add, .unroll { margin-top: 8px; }
+    .makers > header { height: 40px; }
+    .roster { padding-bottom: 10px; }
+    .hand .portrait { height: 40px; margin-bottom: 5px; }
+    .hand .pool { background-position: 0 -4px, 0 0; }
+    .hand .on { top: 0; padding-top: 20px; }
+    .hand .job { display: none; }
+    .feed { padding-top: 6px; }
+    .feed li { padding-block: 5px; }
+    .feed li:first-child { padding-block: 7px; }
+    .shelf > header { height: 42px; }
+}
+/* The narrow columns: three numbers side by side, and names in the scene that have the room their buttons take until those show. */
+@media (max-width: 1500px) {
+    .row:not(:hover, :focus-visible, :has(:focus-visible)) .care:not(:has([aria-pressed="true"])) { width: 0; margin-left: -8px; overflow: hidden; }
+    .trio .field { gap: 4px; padding: 0 7px; }
+}

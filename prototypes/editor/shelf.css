@@ -1,0 +1,142 @@
+/* The shelf's three pages, and the two that aren't content: the timeline and the console. */
+
+:root {
+    /* A track's bed, the line its value draws, what has been played of it, and what lies under that. */
+    --bed: rgb(255 255 255 / 0.035);
+    --curve: rgb(255 255 255 / 0.34);
+    --curvePast: rgb(255 255 255 / 0.92);
+    --curveUnder: rgb(255 255 255 / 0.05);
+    --tick: rgb(255 255 255 / 0.2);
+    --keyFace: #d6d6da;
+    --keyEdge: rgb(0 0 0 / 0.6);
+    /* A warning in the console. An error has `--error`. */
+    --warning: #f0b64a;
+    --warningInk: #f5cf8a;
+    --headFace: #f2f2f3;
+    --headShade: rgb(0 0 0 / 0.5);
+}
+.day {
+    --bed: rgb(20 20 40 / 0.045);
+    --curve: rgb(20 20 40 / 0.48);
+    --curvePast: rgb(20 20 34 / 0.88);
+    --curveUnder: rgb(20 20 40 / 0.05);
+    --tick: rgb(20 20 40 / 0.26);
+    --keyFace: #4b4b52;
+    --keyEdge: rgb(255 255 255 / 0.95);
+    --warning: #a96200;
+    --warningInk: #764300;
+    --headFace: #232326;
+    --headShade: rgb(20 20 40 / 0.22);
+}
+
+.shelf > header { position: relative; }
+.shelf .own { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; }
+.shelf .page { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; }
+.shelf [data-page][hidden] { display: none; }
+/* A page on its way out lies over the one coming in, and takes no room. */
+.shelf .page.leaving { position: absolute; inset: 44px 0 0; }
+.shelf .own.leaving { position: absolute; right: 44px; left: var(--beside); }
+.shelf #tabs { flex: none; }
+
+/* The timeline's own controls: play, stop, and the time as the largest thing in the row. */
+.transport .tool { color: var(--ink); }
+.transport .tool .icon { fill: currentColor; }
+.transport .tool:disabled { color: var(--faint); opacity: 0.45; }
+.transport #roll { margin-left: 4px; background: var(--fill); }
+.transport #roll:hover { background: var(--fillHover); }
+.transport .now { min-width: 62px; margin-left: 4px; color: var(--dim); }
+.transport .now b { color: var(--ink); font-size: var(--title); font-weight: var(--strong); }
+.transport #whole { color: var(--faint); }
+.transport .waiting { margin-left: auto; padding-right: 8px; color: var(--dim); font-size: var(--small); white-space: nowrap; opacity: 0; visibility: hidden; transition: opacity 200ms, visibility 200ms; }
+.transport .waiting.said { opacity: 1; visibility: visible; }
+
+.shelf .reel { flex-direction: row; gap: 12px; padding: 0 24px 0 8px; }
+.tracks { flex: none; width: 320px; padding-top: 44px; }
+.tracks li { height: 36px; }
+.track { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 8px; border-radius: var(--round); text-align: left; transition: background 150ms; }
+.track:hover { background: var(--fill); }
+.track > .icon { color: var(--faint); }
+.track .whose { display: flex; align-items: center; gap: 6px; }
+.track .dot { width: 6px; height: 6px; }
+.track code { flex: 1; color: var(--faint); white-space: nowrap; }
+.track .reading { color: var(--dim); font-size: var(--small); white-space: nowrap; }
+.track[aria-current="true"] { background: var(--accentWash); }
+.track[aria-current="true"] > .icon { color: var(--accentBright); }
+.track[aria-current="true"] .reading { color: var(--ink); }
+/* The numbers of a rotation in the colours of its axes, here and beside a key. */
+.reel b:is(.x, .y, .z) { color: var(--axis); font-weight: 400; }
+
+.lanes { position: relative; flex: 1; min-width: 0; touch-action: none; }
+.ruler { position: relative; height: 22px; }
+.ruler i { position: absolute; bottom: 0; width: 1px; height: 4px; background: var(--tick); font-style: normal; }
+.ruler i.whole { height: 7px; }
+.ruler span { position: absolute; bottom: 7px; left: 50%; color: var(--faint); font-size: var(--small); line-height: 14px; white-space: nowrap; translate: -50% 0; }
+/* A named moment: its name on the ruler's line and a thread down through every track. */
+.cues { position: relative; height: 22px; }
+.cue { position: absolute; top: 3px; height: 16px; padding: 0 6px; border-radius: 0 var(--tight) var(--tight) 0; background: var(--fillHover); color: var(--dim); font-size: var(--small); line-height: 16px; white-space: nowrap; }
+.cue::before { content: ""; position: absolute; top: 0; left: 0; width: 1px; height: 163px; background: var(--tick); }
+
+.strips { position: relative; }
+.lane { position: relative; height: 32px; margin-bottom: 4px; border-radius: var(--tight); background: var(--bed); }
+.lane svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; border-radius: inherit; }
+.lane path { stroke: var(--axis, var(--curve)); stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.lane .under { fill: var(--curveUnder); stroke: none; }
+.lane .ahead path[class]:not(.under) { opacity: 0.55; }
+.lane .past path { stroke: var(--axis, var(--curvePast)); }
+.lane .past .under { stroke: none; }
+.lane .past { opacity: 0; transition: opacity 200ms; }
+.lanes.running .past { opacity: 1; }
+
+.key { position: absolute; display: grid; place-items: center; width: 20px; height: 24px; margin: -12px 0 0 -10px; cursor: grab; }
+.key:active { cursor: grabbing; }
+.key i { width: 9px; height: 9px; border-radius: 2px; background: var(--keyFace); box-shadow: 0 0 0 1px var(--keyEdge), 0 1px 3px var(--keyEdge); transform: rotate(45deg); transition: transform 150ms var(--ease), background 150ms; }
+.key:hover i { transform: rotate(45deg) scale(1.25); }
+.key[aria-pressed="true"] { z-index: 3; }
+.key[aria-pressed="true"] i { background: var(--accentBright); transform: rotate(45deg) scale(1.25); }
+.key:focus-visible { outline: none; }
+.key:focus-visible i { outline: 2px solid var(--accentBright); outline-offset: 2px; }
+.key .tip { position: absolute; bottom: 24px; left: 50%; display: flex; gap: 8px; height: 24px; padding: 0 10px; border-radius: var(--round); background: var(--float); box-shadow: var(--floating); color: var(--dim); font-size: var(--small); line-height: 24px; white-space: nowrap; translate: -50% 0; animation: arrive 180ms var(--ease) both; pointer-events: none; }
+.key .tip > b:first-child { color: var(--ink); font-weight: var(--strong); }
+/* At either end of the timeline it stays on the panel. */
+.key[style^="left: 0%"] .tip { left: 0; translate: 0 0; }
+
+/* The playhead: a cap to take hold of on the ruler, and a line down through the tracks. It turns the accent's colour while the scene
+   shows what the timeline says. */
+.playhead { position: absolute; top: 0; left: 0; z-index: 2; width: 0; height: 186px; outline: none; will-change: transform; pointer-events: none; }
+.playhead::before { content: ""; position: absolute; top: 14px; bottom: 0; left: -0.75px; width: 1.5px; background: var(--headFace); box-shadow: 0 0 3px var(--headShade); }
+.playhead i { position: absolute; top: 4px; left: -6.5px; width: 13px; height: 16px; border-radius: 4px 4px 7px 7px; background: var(--headFace); box-shadow: 0 1px 3px var(--headShade); transition: background 150ms, transform 150ms var(--ease); }
+.playhead::before { transition: background 150ms; }
+.lanes.running .playhead i, .lanes.running .playhead::before { background: var(--accentBright); }
+.lanes.dragging .playhead i { transform: scale(1.15); }
+.playhead:focus-visible i { outline: 2px solid var(--accentBright); outline-offset: 2px; }
+.ruler, .cues { cursor: ew-resize; }
+
+/* The console. What went wrong is told by a mark at the start of its line and the engine's word for it, and the words stay plain. */
+/* As tall as five lines, so none is cut in half where the list begins. */
+.shelf .lines { flex: none; height: 130px; padding: 0 8px; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
+.lines li > * { display: flex; align-items: center; gap: 12px; width: 100%; height: 26px; padding: 0 12px 0 8px; border-radius: var(--tight); text-align: left; transition: background 150ms; }
+.lines button:hover { background: var(--fill); }
+.lines button:focus-visible { outline-offset: -2px; }
+.lines .level { display: grid; flex: none; width: 14px; }
+.lines time, .lines .from { flex: none; color: var(--faint); font-size: var(--small); }
+.lines .from { width: 48px; }
+.lines .text { flex: 1; min-width: 0; overflow: hidden; color: var(--dim); text-overflow: ellipsis; white-space: nowrap; }
+.lines button > .icon { color: var(--faint); opacity: 0; transition: opacity 150ms; }
+.lines button:is(:hover, :focus-visible) > .icon { opacity: 1; }
+.lines .error { --told: var(--error); --toldInk: var(--errorInk); }
+.lines .warning { --told: var(--warning); --toldInk: var(--warningInk); }
+.lines :is(.error, .warning) .level { color: var(--told); }
+.lines :is(.error, .warning) .text { color: var(--ink); }
+.lines :is(.error, .warning) .code { margin-right: 8px; padding: 2px 6px; border-radius: 5px; background: rgb(from var(--told) r g b / 0.16); color: var(--toldInk); }
+.lines .none { padding: 5px 34px; color: var(--dim); }
+
+@media (max-height: 860px) {
+    /* Four lines and a little, as five no longer fit. */
+    .shelf .lines { height: 104px; }
+    .shelf .page.leaving { top: 42px; }
+}
+@media (max-width: 1600px) {
+    .tracks { width: 236px; }
+    .track code span { display: none; }
+    .transport .waiting { overflow: hidden; text-overflow: ellipsis; }
+}

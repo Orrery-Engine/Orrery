@@ -1,0 +1,104 @@
+/* The command box. It is the one sheet of glass in the editor: the room shows through it as light and never as shapes. palette.js
+   sets its place, its size and `--open`, which goes from 0 in the pill to 1. */
+
+:root {
+    --pane: rgb(30 30 32 / 0.6);
+    /* How much brighter and richer the room is as it comes through. */
+    --paneGlow: 1.4;
+    --paneRich: 2;
+    --paneRim: rgb(255 255 255 / 0.13);
+    --paneTop: rgb(255 255 255 / 0.2);
+    --paneShadow: 0 2px 6px rgb(0 0 0 / 0.35), 0 24px 70px rgb(0 0 0 / 0.55);
+    --paneInk: rgb(255 255 255 / 0.94);
+    --paneDim: rgb(255 255 255 / 0.76);
+    --paneFaint: rgb(255 255 255 / 0.64);
+    --paneLine: rgb(255 255 255 / 0.09);
+    /* The line the keys are on, and the answers already given. */
+    --paneLit: rgb(255 255 255 / 0.12);
+    --paneChip: rgb(255 255 255 / 0.13);
+    /* The line round a key's name and a patch of colour. */
+    --paneKey: rgb(255 255 255 / 0.13);
+    /* What the rest of the window sinks under while the box is open, and an error's own word on its red. */
+    --dimming: rgb(0 0 0 / 0.26);
+    --errorInk: #ffafab;
+}
+/* Frosted white. The room behind it is nearly black, so it has to be thicker than the dark sheet or it would come out grey. */
+.day {
+    --pane: rgb(251 251 253 / 0.84);
+    --paneGlow: 1.5;
+    --paneRich: 1.5;
+    --paneRim: rgb(255 255 255 / 0.75);
+    --paneTop: #fff;
+    --paneShadow: 0 0 0 0.5px rgb(0 0 0 / 0.3), 0 2px 6px rgb(0 0 0 / 0.14), 0 26px 70px rgb(0 0 0 / 0.38);
+    --paneInk: #161618;
+    --paneDim: #37373c;
+    --paneFaint: #4c4c52;
+    --paneLine: rgb(20 20 40 / 0.12);
+    --paneLit: rgb(20 20 40 / 0.1);
+    --paneChip: rgb(20 20 40 / 0.1);
+    --paneKey: rgb(20 20 40 / 0.2);
+    --dimming: rgb(24 24 32 / 0.16);
+    --errorInk: #8c120b;
+}
+
+@property --open { syntax: "<number>"; inherits: false; initial-value: 0; }
+
+/* The whole window, so a press outside the sheet is a press on this. It stays drawn for as long as the sheet takes to leave, and
+   answers nothing in that time. */
+.palette { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; background: rgb(from var(--dimming) r g b / calc(alpha * var(--open))); color: var(--paneInk); pointer-events: none; transition: display 540ms allow-discrete, overlay 540ms allow-discrete; }
+.palette:popover-open { display: block; pointer-events: auto; }
+.palette::backdrop { display: none; }
+
+.sheet { position: absolute; top: 0; left: 0; overflow: hidden; background: var(--pane); box-shadow: var(--paneShadow); backdrop-filter: blur(44px) saturate(var(--paneRich)) brightness(var(--paneGlow)); will-change: transform; }
+.sheet::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--paneRim), inset 0 1px 0 var(--paneTop); pointer-events: none; }
+
+.ask { position: absolute; top: 0; right: 0; left: 0; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 var(--inset); }
+.ask > .icon { color: var(--paneDim); transform: scale(calc(0.3 + 0.7 * var(--grown) / 0.765)); }
+.ask input { flex: 1; height: 100%; margin-left: 4px; font-size: var(--title); line-height: 24px; transform: scale(var(--grown)); transform-origin: left; }
+.ask input:focus-visible { outline: none; }
+.ask input::placeholder { color: var(--paneFaint); }
+.ask .aside { color: var(--paneFaint); }
+.chips { display: flex; gap: 6px; margin-left: 4px; }
+.chips:empty { display: none; }
+.chip { height: 28px; padding: 0 10px; border-radius: var(--round); background: var(--paneChip); line-height: 28px; white-space: nowrap; }
+.chip code, .offer code { font-size: var(--text); }
+
+/* The answers keep the width they'll have, so nothing in them is laid out again while the sheet opens round them. */
+.answers { position: absolute; left: 0; width: clamp(540px, 540px + (100vw - 1366px) * 0.253, 680px); max-height: min(464px, 43vh); padding: 8px; overflow: hidden auto; border-top: 1px solid var(--paneLine); scrollbar-width: thin; scrollbar-color: var(--paneChip) transparent; }
+.answers .lit { position: absolute; top: 0; right: 8px; left: 8px; border-radius: 10px; background: var(--paneLit); transition: transform 170ms var(--ease), height 170ms var(--ease); }
+.answers .lit[hidden] { display: none; }
+
+.offer { position: relative; display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 12px; }
+.offer .face { display: grid; flex: none; place-items: center; width: 24px; height: 24px; color: var(--paneDim); }
+.offer .face :is(.portrait, .still) { width: 24px; height: 24px; border-radius: var(--tight); }
+.offer .face .still { aspect-ratio: 1; }
+.offer .face .still .code { display: none; }
+.offer .face .portrait .icon { width: 14px; height: 14px; }
+.offer .face > .swatch { width: 16px; height: 16px; border-radius: 5px; box-shadow: inset 0 0 0 1px var(--paneKey); }
+.offer .accent { width: 14px; height: 14px; border-radius: 50%; background: var(--accent); }
+.offer .name { flex: none; white-space: nowrap; }
+.offer .name b { font-weight: var(--strong); }
+.offer .rest { color: var(--paneDim); }
+.offer mark { background: none; color: var(--paneInk); font-weight: var(--strong); }
+.offer .about { flex: 1; min-width: 0; overflow: hidden; color: var(--paneFaint); text-overflow: ellipsis; white-space: nowrap; }
+.offer .about .rest { color: inherit; }
+.offer .worth { flex: none; color: var(--paneFaint); font-size: var(--small); }
+.offer .swatch { width: 12px; height: 12px; border-radius: 4px; vertical-align: -1px; }
+.palette kbd { flex: none; box-shadow: inset 0 0 0 1px var(--paneKey); color: var(--paneDim); }
+.offer kbd { margin-left: -4px; }
+.offer .worth + kbd { margin-left: 0; }
+/* Only the lit line says that Enter takes it. */
+.offer .enter { display: none; }
+.offer[aria-selected="true"] .enter { display: inline-grid; }
+.offer[aria-selected="true"] .rest { color: var(--paneInk); }
+
+.answers .group { position: relative; padding: 12px 12px 4px; color: var(--paneFaint); font-size: var(--small); line-height: 16px; }
+.answers .group:first-child { padding-top: 4px; }
+.answers .none { padding: 11px 12px; color: var(--paneDim); }
+
+/* The engine's own word for what went wrong, then what to do about it. */
+.refusal { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; padding: 11px 12px; }
+.refusal code { padding: 2px 8px; border-radius: var(--tight); background: rgb(from var(--error) r g b / 0.2); color: var(--errorInk); }
+@supports not (backdrop-filter: blur(1px)) {
+    .sheet { background: var(--float); }
+}

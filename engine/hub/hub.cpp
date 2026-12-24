@@ -1,0 +1,423 @@
+#include "hub/hub.h"
+
+#include "core/platform.h"
+
+#include <algorithm>
+#include <chrono>
+#include <set>
+#include <system_error>
+#include <utility>
+
+namespace orrery {
+
+namespace disk = std::filesystem;
+
+// In changes. A client further behind than this reads the project again, and the log stays a bounded size.
+constexpr size_t logLimit = 100'000;
+// In ms. The most a call to changes holds on for, so that a client that has gone frees its thread.
+constexpr int64_t waitLimit = 30'000;
+
+// The methods the hub adds, with the params each takes.
+static const std::map<std::string, std::set<std::string>> own = {
+    {"changes", {"since", "wait"}},
+    {"notices", {}},
+    {"redo", {}},
+    {"scene.create", {"name"}},
+    {"scene.list", {}},
+    {"status", {}},
+    {"undo", {}},
+};
+
+// A value as the world holds it. path is one that object.set has just taken.
+static Json held(const World& world, Id object, const std::string& path) {
+    if (path == "name") return world.name(object);
+    if (path == "parent") {
+        auto parent = world.parent(object);
+        return parent ? Json(parent.text()) : Json();
+    }
+    auto dot = path.find('.');
+    return world.get(object, path.substr(0, dot), path.substr(dot + 1)).value();
+}
+
+static Error invalid(std::string path, std::string want) {
+    return {"invalid", std::move(path), "A param is missing or isn't what goes there.", std::move(want), ""};
+}
+
+Hub::Hub(Project project, const Schema& schema, const Migrations& migrations)
+    : project(std::move(project)), schema(schema), migrations(migrations), commands(schema, migrations), nowhere(schema) {}
+
+Result<std::unique_ptr<Hub>> Hub::open(const disk::path& workspace, const Schema& schema, const Migrations& migrations) {
+    auto project = Project::open(workspace);
+    if (!project.ok()) return project.error();
+    project.value().sweep();
+    std::unique_ptr<Hub> hub(new Hub(std::move(project.value()), schema, migrations));
+    const auto& files = hub->project;
+
+    // validate finds every file that's at fault, and what's left to add is what a world won't take.
+    hub->faults = validate(files, schema, migrations);
+    for (const auto& document : files.contents().documents)
+        if (document.kind == "scene") hub->folders.push_back(document.scene);
+
+    for (const auto& scene : files.scenes(migrations)) {
+        auto world = std::make_unique<World>(schema);
+        for (const auto& record : ordered(gather(files, scene.id, schema, migrations).records)) {
+            // An object's scene is found from its ID alone, so the later of two loses. validate has listed both.
+            if (hub->holding(record.id)) continue;
+            auto loaded = put(*world, record);
+            if (loaded.ok()) continue;
+            const auto& refusal = loaded.error();
+            hub->faults.push_back({hub->place(scene.id, record.id), 0, refusal.code, refusal.path, refusal.detail});
+        }
+        hub->scenes.emplace(scene.id, Opened{scene.name, std::move(world)});
+    }
+    return hub;
+}
+
+Result<Json> Hub::run(const Command& command) {
+    if (command.maker.empty()) return Error{"invalid", "maker", "Every command says who sent it. Set maker.", "", ""};
+
+    std::unique_lock lock(guard);
+    notices.meet(command.maker);
+    std::vector<std::shared_ptr<const Change>> found;
+    auto result = answer(command, lock, found);
+    if (result.ok()) {
+        // changes shows every write after since, up to the seq it answers with. It counts under the same hold of the lock as the
+        // answer, so that no write lands in between.
+        if (command.method == "changes") notices.saw(command.maker, static_cast<uint64_t>(command.params["since"].asInt()), latest);
+        // A refusal has nowhere to carry notices, and they wait.
+        auto waiting = notices.take(command.maker);
+        if (command.method == "notices" || !waiting.empty()) result.value()["notices"] = std::move(waiting);
+    }
+    lock.unlock();
+
+    // Only the pointers were copied under the lock. Laying out a long log would hold up every writer.
+    if (command.method == "changes" && result.ok()) {
+        Json::List listed;
+        for (const auto& change : found)
+            listed.push_back(Json::Map{{"seq", change->seq},
+                                       {"maker", change->maker},
+                                       {"method", change->method},
+                                       {"params", change->params},
+                                       {"scene", change->scene.text()}});
+        result.value()["changes"] = std::move(listed);
+    }
+    return result;
+}
+
+Result<Json> Hub::answer(const Command& command, std::unique_lock<std::mutex>& lock, std::vector<std::shared_ptr<const Change>>& found) {
+    if (auto method = own.find(command.method); method != own.end())
+        for (const auto& [name, value] : command.params.asMap())
+            if (!method->second.contains(name))
+                return Error{"unknown", name, "The method has no param by that name. Take it out or check the spelling.", "", ""};
+
+    if (command.method == "changes") return changes(command.params, lock, found);
+    // run puts the list on, as it does on any result.
+    if (command.method == "notices") return Json(Json::Map());
+    if (command.method == "scene.create") return createScene(command);
+    if (command.method == "scene.list") return listScenes();
+    if (command.method == "status") return status();
+    if (command.method == "undo" || command.method == "redo") return revert(command);
+    return object(command);
+}
+
+uint64_t Hub::seq() const {
+    std::lock_guard lock(guard);
+    return latest;
+}
+
+uint64_t Hub::hash(Id scene) const {
+    std::lock_guard lock(guard);
+    return orrery::hash(*scenes.at(scene).world);
+}
+
+std::vector<Problem> Hub::problems() const {
+    std::lock_guard lock(guard);
+    return faults;
+}
+
+Result<Json> Hub::object(const Command& command) {
+    const bool creating = command.method == "object.create", listing = command.method == "object.list";
+    const Json& params = command.params;
+    Command sent = command;
+
+    // The object a command names decides its scene.
+    const std::string key = creating ? "parent" : listing ? "under" : "id";
+    const bool pointed = creating ? !params[key].isNull() : params.has(key);
+    auto target = Id::parse(params[key].asText());
+    Id scene = target.ok() ? holding(target.value()) : Id{};
+
+    // Only these two take a scene. Any other method keeps it, and apply refuses it.
+    if ((creating || listing) && params.has("scene")) {
+        auto wanted = named(params["scene"]);
+        if (!wanted.ok()) return wanted.error();
+        if (scene && scene != wanted.value())
+            return Error{"invalid", "scene", "The object it goes under is in another scene. Leave scene out.", scene.text(),
+                         wanted.value().text()};
+        if (!pointed) scene = wanted.value();
+        sent.params.erase("scene");
+    }
+
+    if (creating) {
+        if (!pointed && !scene) return invalid("scene", "a scene's ID or name, or else a parent");
+        // Written in before apply, so that the log holds the ID the object got.
+        if (sent.params.isMap() && !sent.params.has("id")) sent.params["id"] = Id::make(Id::Kind::object, ids).text();
+    }
+
+    if (listing && !scene && !pointed) return listAll(sent);
+    if (!scene) {
+        // No scene has what it names. apply says so in its own words, and can't succeed in a world with nothing in it.
+        return commands.apply(nowhere, sent, ids).error();
+    }
+
+    if (!commands.writes(sent.method)) {
+        auto read = commands.apply(*scenes.at(scene).world, sent, ids);
+        if (!read.ok()) return read.error();
+        // object.get shows the whole object. The other reads show too little of one to count.
+        if (sent.method == "object.get") notices.saw(sent.maker, target.value(), latest);
+        return std::move(read.value().result);
+    }
+
+    // Asked before the write is recorded, or its own maker would be the last to have written there.
+    const auto& path = std::as_const(sent.params)["path"].asText();
+    auto loser = sent.method == "object.set" ? notices.unseen(target.value(), path, sent.maker) : "";
+
+    auto done = commit(scene, {sent});
+    if (!done.ok()) return done.error();
+    stacks.did(sent.maker, std::move(done.value().reverse));
+    Json result = std::move(done.value().result);
+    result["seq"] = latest;
+    if (!loser.empty()) {
+        const Json& was = std::as_const(result)["was"];
+        result["replaced"] = Json::Map{{"by", loser}, {"value", was}};
+        notices.tell(loser, Json::Map{{"object", target.value().text()},
+                                      {"path", path},
+                                      {"yours", was},
+                                      {"theirs", held(*scenes.at(scene).world, target.value(), path)},
+                                      {"by", sent.maker},
+                                      {"seq", latest}});
+    }
+    return result;
+}
+
+Result<Json> Hub::listAll(const Command& command) {
+    // Against an empty world first, so that a bad param is refused when there are no scenes too.
+    auto checked = commands.apply(nowhere, command, ids);
+    if (!checked.ok()) return checked.error();
+
+    std::map<std::string, Json> found; // IDs sort the same as text
+    for (const auto& [id, scene] : scenes) {
+        const Json listed = commands.apply(*scene.world, command, ids).value().result;
+        for (const auto& each : listed["objects"].asList()) found.emplace(each["id"].asText(), each);
+    }
+    Json::List objects;
+    for (auto& [id, each] : found) objects.push_back(std::move(each));
+    return Json(Json::Map{{"objects", std::move(objects)}});
+}
+
+Result<Json> Hub::revert(const Command& command) {
+    const bool redo = command.method == "redo";
+    const auto* entry = stacks.next(command.maker, redo);
+    if (!entry) return Error{"notFound", "", redo ? "There's nothing to redo." : "There's nothing to undo.", "", ""};
+    auto allowed = stacks.allows(command.maker, *entry, *scenes.at(entry->scene).world);
+    if (!allowed.ok()) return allowed.error();
+
+    // A refusal from here leaves the entry where it is, to be tried again.
+    auto done = commit(entry->scene, entry->commands);
+    if (!done.ok()) return done.error();
+    notices.restore(entry->held, latest);
+    stacks.moved(command.maker, redo, std::move(done.value().reverse));
+    return Json(Json::Map{{"seq", latest}});
+}
+
+Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted) {
+    World& world = *scenes.at(scene).world;
+    std::vector<Applied> done;
+    auto back = [&] {
+        // An inverse of what just went in can't be refused, and value() throws if one ever is.
+        for (auto step = done.rbegin(); step != done.rend(); ++step)
+            for (const auto& inverse : step->inverse) commands.apply(world, inverse, ids).value();
+    };
+
+    for (const auto& command : wanted) {
+        if (command.method == "object.create") {
+            auto id = Id::parse(command.params["id"].asText());
+            if (id.ok() && taken(id.value())) {
+                back();
+                return Error{"taken", "id",
+                             "An object or a file already has that ID, or the disk couldn't say. Leave id out to get a new one.", "",
+                             id.value().text()};
+            }
+        }
+        auto step = commands.apply(world, command, ids);
+        if (!step.ok()) {
+            back();
+            return step.error();
+        }
+        done.push_back(std::move(step.value()));
+    }
+
+    std::set<Id> changed;
+    for (const auto& step : done) {
+        changed.insert(step.saved.begin(), step.saved.end());
+        changed.insert(step.erased.begin(), step.erased.end());
+    }
+    // Every file is measured before the disk is touched, as one too big could be saved and never loaded again.
+    for (auto object : changed) {
+        if (!world.has(object)) continue;
+        auto record = take(world, object, migrations);
+        if (!record.ok()) {
+            back();
+            return record.error();
+        }
+        auto size = writeObject(record.value()).size();
+        if (size > textLimit) {
+            back();
+            return Error{"invalid", "", "The object's file would be too big to load again. Make its values smaller.",
+                         "at most " + std::to_string(textLimit) + " bytes", std::to_string(size) + " bytes"};
+        }
+    }
+
+    std::vector<Id> written;
+    for (auto object : changed) {
+        auto stored = store(scene, object);
+        if (stored.ok()) {
+            written.push_back(object);
+            continue;
+        }
+        back();
+        for (auto each : written) {
+            auto restored = store(scene, each);
+            if (restored.ok()) continue;
+            const auto& error = restored.error();
+            faults.push_back({place(scene, each), 0, error.code, "",
+                              "It couldn't be put back after a command failed, so it no longer matches the hub. " + error.detail});
+        }
+        return stored.error();
+    }
+
+    Committed made{std::move(done.front().result), {}};
+    auto& reverse = made.reverse;
+    reverse.scene = scene;
+    for (auto step = done.rbegin(); step != done.rend(); ++step)
+        reverse.commands.insert(reverse.commands.end(), step->inverse.begin(), step->inverse.end());
+    for (const auto& step : done) reverse.touched.insert(reverse.touched.end(), step.touched.begin(), step.touched.end());
+    reverse.held = notices.holders(reverse.touched);
+
+    for (size_t each = 0; each < wanted.size(); each++) {
+        append(wanted[each], scene);
+        notices.wrote(done[each].touched, wanted[each].maker, latest);
+        for (auto object : done[each].erased) notices.forget(object);
+    }
+    reverse.seq = latest;
+    return made;
+}
+
+Result<Ok> Hub::store(Id scene, Id object) {
+    const World& world = *scenes.at(scene).world;
+    Result<Ok> stored = Ok{};
+    if (!world.has(object)) {
+        stored = project.erase(scene, object);
+    } else {
+        auto record = take(world, object, migrations);
+        if (!record.ok()) return record.error();
+        stored = project.save(scene, record.value());
+    }
+    // What was wrong with the old file went with it. A shared ID is the other scene's file too, so it stays.
+    if (stored.ok())
+        std::erase_if(faults, [&, file = place(scene, object)](const Problem& each) { return each.file == file && each.code != "taken"; });
+    return stored;
+}
+
+std::string Hub::place(Id scene, Id object) const {
+    return platform::spell(project.file(scene, object).lexically_relative(project.root()).generic_wstring());
+}
+
+void Hub::append(const Command& command, Id scene) {
+    log.push_back(std::make_shared<const Change>(Change{++latest, command.maker, command.method, command.params, scene}));
+    if (log.size() > logLimit) log.pop_front();
+    arrived.notify_all();
+}
+
+Result<Json> Hub::createScene(const Command& command) {
+    if (!command.params["name"].isText()) return invalid("name", "text");
+    const auto& name = command.params["name"].asText();
+    auto id = project.addScene(name, migrations);
+    if (!id.ok()) return id.error();
+
+    scenes.emplace(id.value(), Opened{name, std::make_unique<World>(schema)});
+    folders.push_back(id.value());
+    append({command.method, Json::Map{{"id", id.value().text()}, {"name", name}}, command.maker}, id.value());
+    return Json(Json::Map{{"id", id.value().text()}, {"seq", latest}});
+}
+
+Result<Json> Hub::listScenes() const {
+    Json::List listed;
+    for (const auto& [id, scene] : scenes)
+        listed.push_back(Json::Map{{"id", id.text()}, {"name", scene.name}, {"objects", scene.world->count()}});
+    return Json(Json::Map{{"scenes", std::move(listed)}});
+}
+
+Result<Json> Hub::status() const {
+    Json::List found;
+    for (const auto& problem : faults)
+        found.push_back(Json::Map{
+            {"file", problem.file}, {"line", problem.line}, {"code", problem.code}, {"path", problem.path}, {"detail", problem.detail}});
+    const auto names = notices.makers();
+    return Json(Json::Map{{"seq", latest},
+                          {"makers", Json::List(names.begin(), names.end())},
+                          {"problems", std::move(found)},
+                          {"memory", platform::memory()}});
+}
+
+Result<Json> Hub::changes(const Json& params, std::unique_lock<std::mutex>& lock, std::vector<std::shared_ptr<const Change>>& found) {
+    if (!params["since"].isInt() || params["since"].asInt() < 0) return invalid("since", "a seq, 0 or more");
+    if (params.has("wait") && !params["wait"].isInt()) return invalid("wait", "milliseconds");
+    auto wait = params["wait"].asInt();
+    if (wait < 0 || wait > waitLimit)
+        return Error{"range", "wait", "That's longer or shorter than a call can wait.", "0 to " + std::to_string(waitLimit),
+                     std::to_string(wait)};
+
+    auto since = static_cast<uint64_t>(params["since"].asInt());
+    auto stale = [&] {
+        return Error{"stale", "since", "The log doesn't have every change since then. Read the project again and go on from seq.", "",
+                     std::to_string(since)};
+    };
+    // A number from before the hub was restarted can be ahead of it.
+    if (since > latest) return stale();
+    arrived.wait_for(lock, std::chrono::milliseconds(wait), [&] { return latest > since; });
+    if (latest - since > log.size()) return stale();
+
+    found.assign(log.end() - static_cast<ptrdiff_t>(latest - since), log.end());
+    return Json(Json::Map{{"seq", latest}});
+}
+
+Result<Id> Hub::named(const Json& scene) const {
+    if (!scene.isText()) return invalid("scene", "a scene's ID or name");
+    if (auto id = Id::parse(scene.asText()); id.ok() && scenes.contains(id.value())) return id.value();
+
+    std::vector<Id> found;
+    for (const auto& [id, opened] : scenes)
+        if (opened.name == scene.asText()) found.push_back(id);
+    if (found.empty()) return Error{"notFound", "scene", "No scene has that ID or name. scene.list gives them.", "", scene.asText()};
+    // A git merge can leave two scenes with one name.
+    if (found.size() > 1)
+        return Error{"invalid", "scene", "More than one scene has that name. Use the scene's ID.", "a scene's ID", scene.asText()};
+    return found.front();
+}
+
+Id Hub::holding(Id object) const {
+    for (const auto& [id, scene] : scenes)
+        if (scene.world->has(object)) return id;
+    return {};
+}
+
+bool Hub::taken(Id object) const {
+    if (holding(object)) return true;
+    // A file that didn't load is in no world, and saving over it would destroy what somebody could still repair.
+    return std::ranges::any_of(folders, [&](Id scene) {
+        std::error_code failed;
+        return disk::status(project.file(scene, object), failed).type() != disk::file_type::not_found;
+    });
+}
+
+} // namespace orrery

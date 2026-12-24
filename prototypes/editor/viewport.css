@@ -1,0 +1,176 @@
+/* The view: the game's picture, the marks drawn on it, and the controls that float over it. */
+
+.view { position: relative; color: var(--ink); }
+
+/* The two views stand side by side, and `--game` says how much of the width is the game's. The gap between them opens as they share. */
+.pane { --gap: calc(32px * var(--game) * (1 - var(--game))); position: absolute; top: 0; bottom: 0; overflow: hidden; container-type: size; border-radius: calc(var(--wide) * var(--bar)); background: #000; }
+.pane.game { left: 0; width: calc((100% - var(--gap)) * var(--game)); }
+.pane.free { --unit: 1; right: 0; display: none; width: calc((100% - var(--gap)) * (1 - var(--game))); background: var(--backdrop); touch-action: none; }
+.pane.free.there { display: block; }
+.pane.free:focus-visible { outline-offset: -2px; }
+.pane.free.turning { cursor: grabbing; }
+/* The canvas is as large as the view has ever been and keeps to the lower left, which is where WebGL counts from. */
+.pane.free canvas { position: absolute; bottom: 0; left: 0; }
+
+/* What lies round the view on the backdrop: the dark line of the recess it sits in, with a lip along the bottom. The gaps beside and under the view take a little of its light too. The two at the sides run in behind the view as far as its round
+   corners, and the one below goes on under the scene list until the light gives out. edges.js puts it where the view comes to rest, and
+   it fades there while the view moves, since stretching it along with the view cost Play several frames a second. */
+.spill { position: fixed; border-radius: var(--wide); box-shadow: 0 0 0 1px var(--well), 0 1px 0 1px var(--edge); opacity: var(--bar); }
+.spill i { position: absolute; background: var(--lit); opacity: var(--spilt); }
+/* In a bright room the view is a deep window, and what says so is the thickness of the wall it's cut through: in shade under the top,
+   and catching the daylight along the sill. */
+.day .spill { box-shadow: none; }
+.day .spill::before { content: ""; position: absolute; inset: -3px; border-radius: calc(var(--wide) + 3px); background: linear-gradient(#8e8e97, #b4b4bb 24px, #cfcfd5 60%, #f4f4f6); box-shadow: 0 1px 0 #fff, 0 0 0 0.5px rgb(20 20 40 / 0.16); }
+.spill [data-lit="left"] { top: 0; bottom: 0; left: -8px; width: calc(8px + var(--wide)); }
+.spill [data-lit="right"] { top: 0; right: -8px; bottom: 0; width: calc(8px + var(--wide)); }
+.spill [data-lit="bottom"] { right: -8px; bottom: -8px; left: calc(-8px - var(--list)); height: 8px; }
+
+/* The picture covers the view whatever shape the view is, and everything drawn on it is placed in the picture's own 1600 by 900.
+   When the sides are cut off, more is cut from the right, where the room is dark. It runs a pixel or two past the view, or its
+   last row falls between two of the screen's and the layers of light over it don't agree on who covers it. */
+.picture { --unit: 1; --across: calc(max(100cqw, 100cqh * 16 / 9) + 4px); position: absolute; top: calc((100cqh - var(--across) * 9 / 16) / 2); left: calc((100cqw - var(--across)) * 0.3); width: var(--across); aspect-ratio: 16 / 9; }
+/* The photograph keeps its own size and is scaled to fit, which the graphics card can do without painting it again. Nothing drawn
+   on it is scaled, so lines and names keep their weight. */
+.photo { position: absolute; isolation: isolate; width: 1600px; height: 900px; transform: scale(calc(1 / var(--unit))); transform-origin: 0 0; will-change: transform; }
+.photo img { display: block; }
+/* light.js draws what the light does to the picture: how much each spot is dimmed, then how much it is lifted. */
+.light { position: absolute; inset: 0; mix-blend-mode: multiply; pointer-events: none; }
+.light + .light { mix-blend-mode: color-dodge; }
+/* The view is let into the frame like a window, so the frame throws a thin shadow on the top of it. The rim keeps an edge where the
+   room is as dark as the backdrop. */
+.pane::after { --bar: inherit; content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(rgb(0 0 0 / 0.55), transparent) 0 0 / 100% 5px no-repeat; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07); opacity: var(--bar); pointer-events: none; }
+
+/* `--marks` goes from 1 to 0 as the game starts, and everything that belongs to the editor leaves the picture with it. */
+/* The grid is scaled with the photograph, so its lines aren't painted again for every frame of Play. */
+.ruled { position: absolute; inset: 0; display: none; width: 1600px; height: 900px; fill: none; stroke: #fff; stroke-width: 1.25; will-change: opacity; opacity: 0; transition: opacity 220ms, display 220ms allow-discrete; pointer-events: none; }
+.ruled.on { display: block; opacity: var(--marks); }
+@starting-style {
+    .ruled.on { opacity: 0; }
+}
+.marks, .tags { position: absolute; inset: 0; width: 100%; height: 100%; opacity: var(--marks); pointer-events: none; }
+.view > .glass, .through { opacity: var(--marks); }
+
+/* Line weights are in screen pixels. `--unit` is how many of the picture's pixels one screen pixel covers. */
+.marks * { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+
+/* Every object in the picture has an unseen shape that takes the click, with a wide edge so a thing as thin as the ribbon
+   can still be hit. A faint line shows which object is under the pointer. */
+.hit .grab { fill: transparent; stroke: transparent; stroke-width: calc(10px * var(--unit)); pointer-events: all; }
+.hit .glow { stroke: transparent; stroke-width: calc(1px * var(--unit)); transition: stroke 150ms; }
+.hit .light { stroke: rgb(255 255 255 / 0.5); stroke-width: 1.25px; transition: stroke 150ms; }
+.hit:hover .light { stroke: #fff; }
+.hit:hover .glow { stroke: rgb(255 255 255 / 0.4); }
+
+/* Every line is drawn twice, with a soft dark line underneath, so it holds on candlelight as well as on shadow. */
+.marks .under { stroke: rgb(0 0 0 / 0.45); stroke-width: calc(4px * var(--unit)); }
+
+/* The selection is the strongest line on the picture. It draws itself round the object when the object is selected. */
+.mine .line { stroke: var(--accentBright); stroke-width: calc(2px * var(--unit)); }
+.mine.draw .line, .mine.draw > .under { stroke-dasharray: 1; animation: draw 250ms ease-out both; }
+.mine.draw .handles, .label.draw { animation: appear 200ms 100ms ease-out both; }
+@keyframes draw {
+    from { stroke-dashoffset: 1; }
+    to { stroke-dashoffset: 0; }
+}
+@keyframes appear {
+    from { opacity: 0; }
+}
+
+/* A maker's outline is thin and half faded while nothing is happening, so the selection wins. It brightens when that maker's
+   change lands and settles back over a couple of seconds. */
+.theirs { opacity: 0.7; }
+.theirs .line { stroke: var(--maker); stroke-width: calc(1px * var(--unit)); }
+.theirs .under { stroke-width: calc(3px * var(--unit)); }
+.theirs.lit { animation: settle 1800ms ease-out both; }
+.theirs.lit .line { animation: bright 1800ms ease-out both; }
+@keyframes settle {
+    from, 60% { opacity: 1; }
+}
+@keyframes bright {
+    from, 60% { fill: color-mix(in srgb, var(--maker) 10%, transparent); stroke-width: calc(2px * var(--unit)); }
+}
+
+/* The handles. Each is one group with an unseen wide line that takes the pointer. The one being held stays and the rest stand back. */
+.handle { cursor: grab; transition: opacity 150ms; }
+.handle .grab { stroke: transparent; stroke-width: calc(16px * var(--unit)); pointer-events: all; }
+.handle polygon.end, .handle rect.end { fill: var(--axis); }
+.handle .line { stroke: var(--axis); stroke-width: calc(2px * var(--unit)); }
+.handle .behind { stroke: var(--axis); stroke-width: calc(1.25px * var(--unit)); opacity: 0.32; }
+.handle .under { stroke-width: calc(5px * var(--unit)); }
+.handle:hover, .handle.held { --axis: var(--axisLit); }
+.handle:is(:hover, .held) .line { stroke-width: calc(3px * var(--unit)); }
+.handle.aside { opacity: 0.22; }
+.handle.x { --axisLit: var(--axisXLit); }
+.handle.y { --axisLit: var(--axisYLit); }
+.handle.z { --axisLit: var(--axisZLit); }
+.handle.all { --axis: #f4f4f5; --axisLit: #fff; }
+.handles.fresh { animation: take 200ms var(--ease) both; }
+@keyframes take {
+    from { opacity: 0; transform: scale(0.7); }
+}
+.rail { stroke: var(--axis); stroke-width: calc(1px * var(--unit)); stroke-dasharray: calc(1px * var(--unit)) calc(5px * var(--unit)); opacity: 0.75; }
+.slice { fill: color-mix(in srgb, var(--axis) 26%, transparent); stroke: var(--axis); stroke-width: calc(1px * var(--unit)); }
+.view.dragging, .view.dragging * { cursor: grabbing; }
+/* What the game's camera sees, drawn in the scene view. */
+.sees { stroke: rgb(255 255 255 / 0.34); stroke-width: 1px; }
+/* On pale clay the white marks turn dark. */
+.day .free .sees { stroke: rgb(20 20 40 / 0.42); }
+.day .free .hit .light { stroke: rgb(20 20 40 / 0.5); }
+.day .free .hit:hover .light { stroke: #1c1c1f; }
+.day .free .sees.chosen { stroke: var(--accent); }
+.sees.chosen { stroke: var(--accentBright); }
+.origin { fill: #fff; stroke: rgb(0 0 0 / 0.5); stroke-width: calc(1px * var(--unit)); }
+
+/* Controls over the picture are the only glass in the frame. They float over something worth seeing through to. In light mode the
+   clay room behind them is pale, and thin glass would let in too much of it to read by. */
+.view { --thick: 0.55; }
+.day .view { --thick: 0.8; }
+.glass { position: absolute; border-radius: 999px; background: rgb(26 26 28 / var(--thick)); box-shadow: var(--floating); backdrop-filter: blur(24px) saturate(1.6); }
+@supports not (backdrop-filter: blur(1px)) {
+    .glass { background: var(--float); }
+}
+
+.view .segments[hidden] { display: none; }
+.view .segments.views { top: 12px; left: 12px; padding: 3px; }
+.view .segments button { height: 26px; border-radius: 999px; }
+.view .segments .thumb { top: 3px; bottom: 3px; border-radius: 999px; background: rgb(255 255 255 / 0.16); }
+
+.options { top: 12px; right: 12px; display: flex; padding: 3px; }
+.through { bottom: 24px; left: 12px; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 10px; color: rgb(255 255 255 / 0.9); transition: background 150ms; }
+.through:hover { background: rgb(44 44 46 / 0.7); }
+.through span { color: rgb(255 255 255 / 0.6); }
+.options button, .dock button { display: grid; place-items: center; border-radius: 999px; color: rgb(255 255 255 / 0.78); transition: background 150ms, color 150ms; }
+.options button { width: 28px; height: 26px; }
+.options button:hover, .dock button:hover { background: rgb(255 255 255 / 0.12); color: #fff; }
+
+.dock { bottom: 16px; left: 50%; display: flex; align-items: center; gap: 2px; padding: 5px; transform: translateX(-50%); }
+.dock button { width: 34px; height: 34px; }
+.dock .wide { display: flex; gap: 6px; width: 88px; justify-content: center; padding: 0 12px 0 10px; }
+.dock hr { width: 1px; height: 18px; margin: 0 6px; border: 0; background: rgb(255 255 255 / 0.14); }
+/* The accent slides from one tool to the next. */
+.dock .thumb { position: absolute; top: 5px; bottom: 5px; left: 0; border-radius: 999px; background: var(--accent); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 1px 3px rgb(0 0 0 / 0.4); transition: transform 220ms var(--ease), width 220ms var(--ease); }
+.dock button { position: relative; }
+.dock [aria-checked="true"], .dock [aria-checked="true"]:hover { background: none; color: #fff; }
+.dock [aria-pressed="true"], .options [aria-pressed="true"] { color: #fff; }
+.dock [aria-pressed="true"] .icon, .options [aria-pressed="true"] .icon { color: var(--accentBright); }
+
+.through[aria-pressed="true"] .icon { color: var(--accentBright); }
+
+/* A few words over the view when something asked for can't be done. */
+.view > .notice { top: 56px; left: 50%; max-width: calc(100% - 24px); margin: 0; padding: 7px 16px; color: rgb(255 255 255 / 0.92); opacity: 0; translate: -50% -6px; transition: opacity 200ms, translate 200ms var(--ease); pointer-events: none; }
+.view > .notice.said { opacity: 1; translate: -50% 0; }
+
+/* Names on the picture. The selected object gets a glass label beside its arrows. A maker's work gets a small tag, quiet until
+   that maker's change lands. */
+.tags > * { position: absolute; white-space: nowrap; }
+.label { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 8px; font-weight: 600; translate: 0 -50%; }
+.label .icon { color: var(--accentBright); }
+.label span { color: rgb(255 255 255 / 0.62); font-weight: 400; }
+.label b { color: var(--axis); font-weight: 600; }
+.label .dot { width: 6px; height: 6px; margin-left: 2px; }
+.tag { display: flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 6px 6px 6px 0; background: rgb(20 20 22 / 0.72); color: rgb(255 255 255 / 0.8); font-size: var(--small); line-height: 20px; translate: 0 calc(-100% - 4px); }
+.tag .dot { width: 6px; height: 6px; }
+.tag.lit { animation: named 1800ms ease-out both; }
+@keyframes named {
+    from, 60% { background: var(--maker); color: #0d0d0e; }
+}

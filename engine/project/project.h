@@ -1,0 +1,79 @@
+#pragma once
+
+#include "core/error.h"
+#include "core/id.h"
+#include "core/json.h"
+#include "describe/describe.h"
+#include "project/files.h"
+#include "project/migrate.h"
+
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace orrery {
+
+struct Scene {
+    Id id;
+    std::string name; // empty when its scene.json can't be read
+};
+
+// A project on disk, as a folder of small files. Every file is written beside its target and swapped in, so a program killed
+// partway leaves the old file or the new one. The path in an Error is relative to the root, with forward slashes. Opening
+// and reading never change the disk.
+class Project {
+public:
+    // Refuses with taken when a file it would write is there already.
+    static Result<Project> create(const std::filesystem::path& root, std::string name, const Migrations& migrations);
+    static Result<Project> open(const std::filesystem::path& root);
+
+    const std::filesystem::path& root() const { return base; }
+    std::vector<Scene> scenes(const Migrations& migrations) const; // sorted by ID
+    Result<Id> addScene(std::string name, const Migrations& migrations);
+    // Sorted by ID. Fails on the first invalid file by name, with where in it at the front of detail.
+    Result<std::vector<Record>> read(Id scene, const Schema& schema, const Migrations& migrations) const;
+    Result<Ok> save(Id scene, const Record& record);
+    Result<Ok> erase(Id scene, Id object);
+    std::filesystem::path file(Id scene, Id object) const;
+    // A key the file lacks has its default, and so does every key when the file is absent or can't be used.
+    Json settings(std::string_view topic, const Migrations& migrations) const;
+    // Removes the temporary files that killed writes left. Only the hub calls this, once as it starts. A runner or a check
+    // can open a project while the hub is saving, and would delete the file the hub was about to swap in.
+    void sweep();
+
+    // What validate and migrate go through every file with. Paths are from the root.
+
+    // One of the files that isn't an object's, with the kind its migrations go under.
+    struct Document {
+        std::filesystem::path file;
+        std::string kind;
+        Id scene; // the folder's, for a scene.json
+    };
+    struct Contents {
+        // project.json, the settings, then a scene.json for every folder named by a scene ID, whether it's there or not.
+        std::vector<Document> documents;
+        // Folders that couldn't be listed, and ones with a scene.json that aren't named by a scene ID. Each path is the folder.
+        std::vector<Error> faults;
+    };
+    Contents contents() const;
+    // The object files of a scene, by name. None when there's no folder for them, as Git drops empty ones.
+    Result<std::vector<std::filesystem::path>> objects(Id scene) const;
+    static std::filesystem::path sceneFile(Id scene);                  // from the root
+    Result<std::string> text(const std::filesystem::path& file) const; // notFound when it isn't there
+    // Writes over a file the way save does.
+    Result<Ok> rewrite(const std::filesystem::path& file, const std::string& text);
+    // What a topic's settings are when the file says nothing. Empty for a topic the engine doesn't know.
+    static Json defaults(std::string_view topic, const Migrations& migrations);
+
+private:
+    explicit Project(std::filesystem::path root) : base(std::move(root)) {}
+
+    std::filesystem::path base;
+};
+
+// A fault in one of a project's files as an Error about the project has it: the file, from the root, in path, and where in
+// the file it went wrong at the front of detail.
+Error within(Error fault, const std::filesystem::path& file);
+
+} // namespace orrery

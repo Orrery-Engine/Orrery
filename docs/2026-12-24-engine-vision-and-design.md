@@ -2,7 +2,7 @@
 
 Author: Alejandro Vicente Vasquez
 Date: 24 December 2026
-Revision: 3
+Revision: 5
 Status: proposal. Nothing is built and nothing in it is approved.
 
 ## Tags and terms
@@ -118,7 +118,7 @@ The gap is an engine where many makers write to one project and each proves a ch
 9. **No duplicate systems.** One game UI system, one lighting path, one object model, one timeline. Interchangeable back ends behind one interface, such as an upscaler per GPU vendor, don't count.
 10. **Budgets are measured.** Each performance budget in section 9 has a benchmark, and a change that breaks a budget fails. The figures are guesses until first measured. After that only the owner changes one.
 
-The engine's own source follows `docs/how-we-write-code.md`: short whole-word names, one topic per file, and a function or class only where it has earned its place.
+The engine's own source follows `.claude/skills/how-we-write-code/SKILL.md`: short whole-word names, one topic per file, and a function or class only where it has earned its place.
 
 ## 7. Approaches considered
 
@@ -183,7 +183,7 @@ Files also change outside the hub: a git pull, a hand edit, or the CLI working w
 - **Same job, same workspace.** Makers sharing a job connect to one hub and see each other's commands as they land. Each starts its own runner.
 - **Watching.** The editor can attach to any workspace's hub.
 
-Claims on an object ("Remy is working on this") and per-maker drafts inside a shared workspace come in stage 6.
+Claims on an object ("Remy is working on this") and per-maker drafts inside a shared workspace come in stage 6. So does live editing across computers. Until then a hub answers only its own machine, and people on other machines work in workspaces of their own and merge.
 
 ### Simulation, captures and checks
 
@@ -302,7 +302,9 @@ The list it has to pass comes from the differences between the two engines in th
 - Scene and game views side by side.
 - A command palette listing the commands agents use.
 
-Look: dark and flat, one accent colour, text labels over icons, no gradients. Mockups of the editor come before any of its UI is built.
+Look: modern, with the kind of taste Apple's pro apps have. Rounded corners, layered surfaces with soft depth, one type family, one consistent icon set, one accent colour, and movement on every change of state. Dark first, with a light mode. The owner turned down a flatter first prototype on 24 December 2026. A prototype of the editor is agreed before any of its UI is built.
+
+This look asks more of the UI toolkit than the first plan did. Rounded panels are easy in Dear ImGui. Soft shadows, blur behind floating panels and animation all have to be drawn by hand there. Stage 1 starts with a check of whether Dear ImGui can carry the agreed look, and the editor is drawn another way if it can't [call].
 
 ## 11. Zombies2 on this engine
 
@@ -367,7 +369,10 @@ Each stage answers one question and ends in something that runs. No stage has a 
 - The second and third graphics tiers, settings menu, export.
 - Done when the owner accepts the front room against the target picture in Zombies2's roadmap, the stage 5 budgets pass, and an exported build starts on a second PC.
 
-**6. Wider.** Claims and drafts on the hub, graph editors beyond state machines, the 2D toolkit, and a report for each change with before and after captures.
+**6. Wider.** Can people on different computers edit one level together, each with their own agents?
+- Live editing across computers. A hub accepts connections over a network, each person signs in, and a person's agents work under that person's name. Commands are ordered and merged as they are on one machine.
+- Claims and drafts on the hub, graph editors beyond state machines, the 2D toolkit, and a report for each change with before and after captures.
+- Done when two people on two computers, each with an agent, edit one scene at once and every command is applied or reported back to its maker.
 
 **7. Other platforms.** Linux first.
 
@@ -381,6 +386,7 @@ Each stage answers one question and ends in something that runs. No stage has a 
 - **Luau.** The only debugger found is a small third-party project, and the bindings have to be generated in-house [summary].
 - **The HUD system.** Text layout and rendering are a lot of work to do well. If it stalls in stage 3, the fallback is RmlUi with the rule breaks written down.
 - **macOS.** NVRHI has no Metal backend [summary]. A Mac version needs MoltenVK or a second renderer.
+- **A hub on a network.** Live editing across computers means the hub accepts connections from outside its own machine. That needs sign-in, encryption and a decision about who may run commands, none of which the local hub has [call]. It is stage 6 work and gets a design of its own first.
 - **Upkeep.** Each library is a dependency somebody has to keep current.
 
 ## 14. Open decisions

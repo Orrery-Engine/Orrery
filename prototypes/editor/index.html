@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orrery, front-room</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="look.css">
+<link rel="stylesheet" href="frame.css">
+<link rel="stylesheet" href="viewport.css">
+<link rel="stylesheet" href="content.css">
+<link rel="stylesheet" href="shelf.css">
+<link rel="stylesheet" href="palette.css">
+<script src="movement.js"></script>
+<script src="looks.js"></script>
+</head>
+<body>
+
+<header class="bar">
+    <div class="left">
+        <svg class="mark" width="20" height="20" viewBox="0 0 20 20" role="img" aria-label="Orrery">
+            <circle class="orbit" cx="10" cy="10" r="7.25"/>
+            <circle cx="10" cy="10" r="2.25"/>
+            <circle class="planet" cx="15.13" cy="4.87" r="2.5"/>
+        </svg>
+        <nav class="crumbs" aria-label="Project and scene">
+            <strong>Zombies2</strong><i data-icon="chevron-right" data-size="12"></i><span>front-room</span>
+        </nav>
+        <div class="pill history">
+            <button id="undo"><i data-icon="undo-2"></i><span></span></button>
+            <button id="redo" title="Nothing to redo" disabled><i data-icon="redo-2"></i></button>
+        </div>
+    </div>
+
+    <button class="pill command" id="command" title="Run a command (Ctrl+K)" aria-haspopup="dialog">
+        <i data-icon="search"></i><span>Run a command</span><kbd>Ctrl</kbd><kbd>K</kbd>
+    </button>
+
+    <div class="right">
+        <button class="pill presence" id="presence" title="Show what the makers are doing"></button>
+        <div class="pill toggles" role="group" aria-label="Panels">
+            <button data-side="left" aria-pressed="true" title="Scene"><i data-icon="panel-left"></i></button>
+            <button data-side="bottom" aria-pressed="true" title="Shelf"><i data-icon="panel-bottom"></i></button>
+            <button data-side="right" aria-pressed="true" title="Inspector and makers"><i data-icon="panel-right"></i></button>
+        </div>
+        <div class="pill">
+            <button popovertarget="settings" title="How the editor looks"><svg class="icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h9"/><path d="M18 7h3"/><circle cx="15" cy="7" r="3"/><path d="M3 17h3"/><path d="M12 17h9"/><circle cx="9" cy="17" r="3"/></svg></button>
+        </div>
+    </div>
+</header>
+
+<button class="play" id="play">
+    <span><i data-icon="play" data-size="14"></i>Play</span>
+    <span><svg class="icon" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>Stop</span>
+</button>
+
+<main class="frame">
+    <section class="panel scene" aria-label="Scene">
+        <i class="surface" data-lit="left"></i>
+        <header>
+            <h2>Scene</h2><span class="count" id="count"></span>
+            <label class="field search" inert><i data-icon="search"></i><input id="seeker" placeholder="Find an object" aria-label="Find an object" spellcheck="false"></label>
+            <button class="tool" id="seek" aria-expanded="false" title="Find an object" aria-label="Find an object"><i data-icon="search"></i></button>
+            <button class="tool" id="make" title="Make an object" aria-label="Make an object"><i data-icon="plus"></i></button>
+        </header>
+        <ul class="tree" id="tree" role="tree"></ul>
+    </section>
+
+    <div class="spill" aria-hidden="true"><i data-lit="left"></i><i data-lit="bottom"></i><i data-lit="right"></i></div>
+    <section class="view" id="view" aria-label="View">
+        <div class="pane game">
+            <div class="picture">
+                <div class="photo">
+                    <img src="front-room.png" width="1600" height="900" alt="A candle-lit front room: a boarded window on the left, a table under a sheet, a door at the far end.">
+                    <canvas class="light" width="1600" height="900" aria-hidden="true"></canvas>
+                    <canvas class="light" width="1600" height="900" aria-hidden="true"></canvas>
+                    <svg class="ruled" id="ruled" viewBox="0 0 1600 900" aria-hidden="true"></svg>
+                </div>
+                <svg class="marks" id="marks" viewBox="0 0 1600 900" aria-hidden="true"></svg>
+                <div class="tags" id="tags"></div>
+            </div>
+            <button class="glass through" id="through" title="The game view looks through this camera. Select it"></button>
+        </div>
+
+        <div class="pane free" id="free" tabindex="0" role="group" aria-label="Scene view: the same room as plain clay. The arrow keys turn it, and plus and minus come closer and go back">
+            <canvas id="room" aria-hidden="true"></canvas>
+            <svg class="marks" aria-hidden="true"></svg>
+            <div class="tags"></div>
+        </div>
+
+        <div class="glass segments views" id="views" role="radiogroup" aria-label="View">
+            <i class="thumb"></i>
+            <button role="radio" data-view="game" aria-checked="true">Game</button>
+            <button role="radio" data-view="scene" aria-checked="false">Scene</button>
+            <button role="radio" data-view="both" aria-checked="false">Side by side</button>
+        </div>
+
+        <div class="glass options" role="group" aria-label="View options">
+            <button id="grid" aria-pressed="false" title="Grid" aria-label="Grid"><i data-icon="grid-3x3"></i></button>
+            <button id="focus" title="Focus on the selection (F)" aria-label="Focus on the selection"><i data-icon="focus"></i></button>
+            <button id="alone" aria-pressed="false" title="Show only the view (Tab)" aria-label="Show only the view"><i data-icon="expand"></i></button>
+        </div>
+
+        <div class="glass dock" id="dock" role="toolbar" aria-label="Tools">
+            <i class="thumb"></i>
+            <button role="radio" data-tool="select" aria-checked="false" title="Select (Q)" aria-label="Select"><i data-icon="mouse-pointer-2" data-size="18"></i></button>
+            <button role="radio" data-tool="move" aria-checked="true" title="Move (W)" aria-label="Move"><i data-icon="move-3d" data-size="18"></i></button>
+            <button role="radio" data-tool="rotate" aria-checked="false" title="Rotate (E)" aria-label="Rotate"><i data-icon="rotate-3d" data-size="18"></i></button>
+            <button role="radio" data-tool="scale" aria-checked="false" title="Scale (R)" aria-label="Scale"><i data-icon="scale-3d" data-size="18"></i></button>
+            <hr>
+            <button class="wide" id="magnet" aria-pressed="false" title="Snap while you drag (or hold Ctrl)"><i data-icon="magnet"></i><span>0.25 m</span></button>
+            <button class="wide" id="space"></button>
+        </div>
+
+        <p class="glass notice" id="notice" role="status"></p>
+    </section>
+
+    <aside class="side">
+        <section class="panel inspector" aria-label="Inspector">
+            <i class="surface" data-lit="right"></i>
+            <div class="body" id="inspector"></div>
+        </section>
+        <section class="panel makers" aria-label="Makers">
+            <i class="surface" data-lit="right"></i>
+            <header><h2>Makers</h2><span class="count">3 at work</span><span class="me" id="me"></span></header>
+            <ul class="roster" id="roster"></ul>
+            <ol class="feed" id="feed"></ol>
+        </section>
+    </aside>
+
+    <section class="panel shelf" aria-label="Shelf">
+        <i class="surface" data-lit="bottom"></i>
+        <header>
+            <div class="segments" id="tabs" role="tablist" aria-label="Shelf">
+                <i class="thumb"></i>
+                <button role="tab" data-tab="content" aria-controls="pageContent" aria-selected="true">Content</button>
+                <button role="tab" data-tab="timeline" aria-controls="pageTimeline" aria-selected="false" tabindex="-1">Timeline</button>
+                <button role="tab" data-tab="console" aria-controls="pageConsole" aria-selected="false" tabindex="-1">Console<span class="alert"></span></button>
+            </div>
+            <div class="own" data-page="content">
+                <div class="segments kinds" id="kinds" role="radiogroup" aria-label="Kind of content"></div>
+                <label class="field search"><i data-icon="search"></i><input id="finder" placeholder="Find" aria-label="Find content" spellcheck="false"></label>
+            </div>
+            <div class="own transport" data-page="timeline" hidden inert>
+                <button class="tool" id="roll"></button>
+                <button class="tool" id="halt" title="Stop, and put everything back (Esc)" aria-label="Stop, and put everything back"><i data-icon="stop" data-size="14"></i></button>
+                <span class="now"><b id="clock">0.00</b> s</span><span id="whole"></span>
+                <span class="waiting" id="waiting" role="status">Only a preview. Makers' changes wait until you stop.</span>
+            </div>
+            <div class="own" data-page="console" hidden inert>
+                <div class="segments kinds" id="levels" role="radiogroup" aria-label="Which messages">
+                    <i class="thumb"></i>
+                    <button role="radio" data-level="all" aria-checked="true">All<span></span></button>
+                    <button role="radio" data-level="error" aria-checked="false">Errors<span></span></button>
+                    <button role="radio" data-level="warning" aria-checked="false">Warnings<span></span></button>
+                </div>
+                <label class="field search"><i data-icon="search"></i><input id="comb" placeholder="Find" aria-label="Find a message" spellcheck="false"></label>
+            </div>
+            <button class="tool" id="shut" title="Close the shelf"><i data-icon="chevron-down"></i></button>
+        </header>
+        <div class="page" id="pageContent" data-page="content" role="tabpanel" aria-label="Content">
+            <ul class="assets" id="assets" role="listbox" aria-label="Content" aria-orientation="horizontal"></ul>
+            <p class="missing" id="missing" role="status"></p>
+        </div>
+        <div class="page reel" id="pageTimeline" data-page="timeline" role="tabpanel" aria-label="Timeline" hidden inert>
+            <ul class="tracks" id="tracks"></ul>
+            <div class="lanes" id="lanes">
+                <div class="ruler" aria-hidden="true"></div>
+                <div class="cues"></div>
+                <div class="strips"></div>
+                <div class="playhead" role="slider" tabindex="0" aria-label="Playhead" aria-valuemin="0" aria-valuemax="8"><i></i></div>
+            </div>
+        </div>
+        <div class="page" id="pageConsole" data-page="console" role="tabpanel" aria-label="Console" hidden inert>
+            <ol class="lines" id="lines" role="log"></ol>
+        </div>
+    </section>
+</main>
+
+<div class="quiet" id="quiet" role="status" hidden>
+    <span>Windows has animations turned off.</span>
+    <button id="move">Show movement</button>
+    <button id="leave">Keep still</button>
+</div>
+
+<div class="float settings" id="settings" popover aria-label="How the editor looks">
+    <div class="value"><span class="name">Appearance</span>
+        <div class="segments" role="radiogroup" aria-label="Appearance">
+            <i class="thumb"></i>
+            <button role="radio" data-appearance="system" aria-checked="false">Follow Windows</button>
+            <button role="radio" data-appearance="light" aria-checked="false">Light</button>
+            <button role="radio" data-appearance="dark" aria-checked="true">Dark</button>
+        </div>
+    </div>
+    <div class="value"><span class="name">Accent</span>
+        <div class="accents" role="radiogroup" aria-label="Accent">
+            <button role="radio" data-accent="blue" aria-checked="true" title="Blue" aria-label="Blue"></button>
+            <button role="radio" data-accent="cyan" aria-checked="false" title="Cyan" aria-label="Cyan"></button>
+            <button role="radio" data-accent="amber" aria-checked="false" title="Amber" aria-label="Amber"></button>
+            <button role="radio" data-accent="graphite" aria-checked="false" title="Graphite" aria-label="Graphite"></button>
+        </div>
+    </div>
+    <div class="value"><span class="name">Movement</span>
+        <div class="segments" role="radiogroup" aria-label="Movement">
+            <i class="thumb"></i>
+            <button role="radio" data-movement="system" aria-checked="true">Follow Windows</button>
+            <button role="radio" data-movement="on" aria-checked="false">On</button>
+            <button role="radio" data-movement="off" aria-checked="false">Off</button>
+        </div>
+    </div>
+</div>
+
+<div class="float picker" id="picker" popover aria-label="Colour">
+    <div class="shade"><i></i></div>
+    <div class="hue"><i></i></div>
+</div>
+
+<div class="float adder" id="adder" popover aria-label="Add component">
+    <label class="field"><i data-icon="search"></i><input placeholder="Find a component" aria-label="Find a component" spellcheck="false"></label>
+    <ul></ul>
+</div>
+
+<div class="palette" id="palette" popover="manual" role="dialog" aria-label="Run a command">
+    <div class="sheet">
+        <div class="ask">
+            <i data-icon="search"></i><span class="chips"></span>
+            <input role="combobox" aria-expanded="true" aria-controls="offers" aria-autocomplete="list" aria-label="Command" spellcheck="false" autocomplete="off">
+            <span class="aside"></span>
+        </div>
+        <div class="answers"><i class="lit"></i><ul id="offers" role="listbox" aria-label="What it could be"></ul></div>
+    </div>
+</div>
+
+<script src="icons.js"></script>
+<script src="scene.js"></script>
+<script src="assets.js"></script>
+<script src="values.js"></script>
+<script src="portraits.js"></script>
+<script src="studio.js"></script>
+<script src="stills.js"></script>
+<script src="space.js"></script>
+<script src="past.js"></script>
+<script src="tree.js"></script>
+<script src="inspector.js"></script>
+<script src="facts.js"></script>
+<script src="content.js"></script>
+<script src="picker.js"></script>
+<script src="camera.js"></script>
+<script src="light.js"></script>
+<script src="tools.js"></script>
+<script src="handles.js"></script>
+<script src="viewport.js"></script>
+<script src="floor.js"></script>
+<script src="clay.js"></script>
+<script src="scenery.js"></script>
+<script src="orbit.js"></script>
+<script src="edges.js"></script>
+<script src="makers.js"></script>
+<script src="stage.js"></script>
+<script src="tabs.js"></script>
+<script src="offers.js"></script>
+<script src="preview.js"></script>
+<script src="reel.js"></script>
+<script src="logbook.js"></script>
+<script src="palette.js"></script>
+<script src="keys.js"></script>
+<script src="editor.js"></script>
+</body>
+</html>
