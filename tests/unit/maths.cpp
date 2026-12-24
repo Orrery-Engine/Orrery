@@ -147,6 +147,22 @@ TEST_CASE("a matrix with no inverse comes back as the identity") {
 }
 
 
+TEST_CASE("a matrix flattened by rounding comes back as the identity") {
+    // A zero scale between two turned objects. The determinant rounds to something tiny that isn't 0.
+    Mat4 above = placed({1, 1, 1}, rotation({10, 20, 30}), {});
+    Mat4 flat = placed({0, 1, 1}, {}, {});
+    Mat4 below = placed({1, 1, 1}, rotation({40, 50, 60}), {1, 2, 3});
+    CHECK(inverse(above * flat * below) == Mat4{});
+}
+
+
+TEST_CASE("two small scales on turned objects still have an inverse") {
+    Mat4 parent = placed({0.001, 1, 1}, rotation({10, 20, 30}), {});
+    Mat4 matrix = parent * placed({0.001, 1, 1}, rotation({40, 50, 60}), {1, 2, 3});
+    CHECK(apart(matrix * inverse(matrix), Mat4{}) < tripSlack);
+}
+
+
 TEST_CASE("a moved box is the box round its turned corners") {
     Box box = moved({{1, 2, 3}, {4, 5, 6}}, placed({1, 1, 1}, about({0, 1, 0}, 90), {10, 0, 0}));
     CHECK(length(box.least - Vec3{13, 2, -4}) < turnSlack);

@@ -16,6 +16,11 @@ inline constexpr double radiansPerDegree = std::numbers::pi / 180;
 // 1e-16 there instead of 0.
 inline constexpr double straightUp = 1e-12;
 
+// A matrix's determinant as a share of its three columns' lengths multiplied, under which inverse()
+// takes it to be flat. Rounding leaves about 1e-16 on a flat one, which a hundred levels of parents
+// can multiply, and two scales of a thousandth on turned objects are still far above it.
+inline constexpr double flatShare = 1e-12;
+
 
 struct Vec3 {
     double x = 0, y = 0, z = 0;
@@ -244,6 +249,11 @@ inline Mat4 inverse(const Mat4& matrix) {
     Vec3 third{cell[8], cell[9], cell[10]};
     Vec3 move{cell[12], cell[13], cell[14]};
 
+    // The share is measured on columns of length 1, as multiplying three lengths can overflow.
+    if (std::abs(dot(unit(first), cross(unit(second), unit(third)))) < flatShare) {
+        return {};
+    }
+
     double determinant = dot(first, cross(second, third));
     Vec3 top = cross(second, third) / determinant;
     Vec3 middle = cross(third, first) / determinant;
@@ -256,8 +266,8 @@ inline Mat4 inverse(const Mat4& matrix) {
         -dot(top, move), -dot(middle, move), -dot(bottom, move), 1 // where the origin goes
     }};
 
-    // A scale of 0 saved in a file, or one too small to divide by, leaves infinity or NaN here.
-    // Either would reach a transform, and writing that throws.
+    // A scale too small to divide by leaves infinity or NaN here. Either would reach a transform,
+    // and writing that throws.
     if (!std::ranges::all_of(undone.cell, [](double each) { return std::isfinite(each); })) {
         return {};
     }
