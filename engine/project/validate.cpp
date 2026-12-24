@@ -1,5 +1,6 @@
 #include "project/validate.h"
 
+#include "core/hash.h"
 #include "core/jobs.h"
 #include "core/platform.h"
 
@@ -32,20 +33,7 @@ static Problem folderProblem(Error fault) {
 
 static Problem notCanonical(const std::string& file) { return {file, 0, "invalid", "", "not canonical"}; }
 
-// One object's file, as far as it could be read. Not called Object, which world.cpp has in this namespace.
-struct Entry {
-    std::string file;
-    Id name; // the ID the file is named by, or empty
-    std::optional<Reading> reading;
-    bool gone = false, canonical = true;
-    std::vector<Problem> problems;
-
-    // The ID it says it has, or failing that the one it's named by.
-    Id claim() const { return reading && reading->record.id ? reading->record.id : name; }
-    Id parent() const { return reading ? reading->record.parent : Id{}; }
-};
-
-static Entry open(const Project& project, const std::filesystem::path& path, const Schema& schema, const Migrations& migrations) {
+Entry checkObject(const Project& project, const std::filesystem::path& path, const Schema& schema, const Migrations& migrations) {
     Entry object;
     object.file = platform::spell(path.generic_wstring());
     auto name = Id::parse(platform::spell(path.stem()));
@@ -59,6 +47,7 @@ static Entry open(const Project& project, const std::filesystem::path& path, con
         return object;
     }
     object.reading = examine(text.value(), schema, migrations);
+    object.hash = fnv(text.value());
     for (const auto& fault : object.reading->faults) object.problems.push_back(problem(object.file, fault));
 
     // An old file stays old until something writes it, so it's held against its own data laid out our way. So is one with
@@ -87,7 +76,7 @@ static Scan scan(const Project& project, Id scene, const Schema& schema, const M
     }
 
     std::vector<Entry> objects(listed.value().size());
-    each(objects.size(), [&](size_t index) { objects[index] = open(project, listed.value()[index], schema, migrations); });
+    each(objects.size(), [&](size_t index) { objects[index] = checkObject(project, listed.value()[index], schema, migrations); });
     std::erase_if(objects, [](const Entry& object) { return object.gone; });
 
     // Which file stands for each ID: the one named by it, or else the first that claims it. names has the IDs of files that
@@ -170,7 +159,10 @@ static Scan scan(const Project& project, Id scene, const Schema& schema, const M
         if (!object.canonical) object.problems.push_back(notCanonical(object.file));
         problems.insert(problems.end(), object.problems.begin(), object.problems.end());
 
-        if (kept.contains(claim) && holder.at(claim) == index) found.loaded.records.push_back(std::move(object.reading->record));
+        if (kept.contains(claim) && holder.at(claim) == index) {
+            found.loaded.hashes[claim] = object.hash;
+            found.loaded.records.push_back(std::move(object.reading->record));
+        }
     }
     std::ranges::sort(found.loaded.records, {}, &Record::id);
     return found;
@@ -187,8 +179,8 @@ static const char* kind(const Json& value) {
 }
 
 // What's wrong with project.json, a scene.json or a settings file.
-static void inspect(const Project& project, const Project::Document& document, const Migrations& migrations,
-                    std::vector<Problem>& problems) {
+void checkDocument(const Project& project, const Project::Document& document, const Migrations& migrations,
+                   std::vector<Problem>& problems) {
     auto file = platform::spell(document.file.generic_wstring());
     auto report = [&](const char* code, const std::string& path, std::string detail) {
         problems.push_back({file, 0, code, path, std::move(detail)});
@@ -263,7 +255,7 @@ std::vector<Problem> validate(const Project& project, const Schema& schema, cons
     // Every file that claims each ID, with its scene. The hub finds an object's scene from its ID alone.
     std::map<Id, std::vector<std::pair<Id, std::string>>> claimed;
     for (const auto& document : contents.documents) {
-        inspect(project, document, migrations, problems);
+        checkDocument(project, document, migrations, problems);
         if (document.kind != "scene") continue;
 
         auto found = scan(project, document.scene, schema, migrations);

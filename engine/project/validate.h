@@ -2,6 +2,10 @@
 
 #include "project/project.h"
 
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -18,7 +22,27 @@ struct Problem {
 struct Loaded {
     std::vector<Record> records; // by ID, every object that can go into a world with its parents
     std::vector<Problem> problems;
+    std::map<Id, uint64_t> hashes; // of the bytes each record was read from
 };
+
+// One object's file, as far as it could be read. Not called Object, which world.cpp has in this namespace.
+struct Entry {
+    std::string file;
+    Id name; // the ID the file is named by, or empty
+    std::optional<Reading> reading;
+    bool gone = false, canonical = true;
+    std::vector<Problem> problems;
+    uint64_t hash = 0; // of the bytes reading is of
+
+    // The ID it says it has, or failing that the one it's named by.
+    Id claim() const { return reading && reading->record.id ? reading->record.id : name; }
+    Id parent() const { return reading ? reading->record.parent : Id{}; }
+};
+
+// The checks on one object's file, and on project.json, a scene.json or a settings file. path is from the root.
+Entry checkObject(const Project& project, const std::filesystem::path& path, const Schema& schema, const Migrations& migrations);
+void checkDocument(const Project& project, const Project::Document& document, const Migrations& migrations,
+                   std::vector<Problem>& problems);
 
 // Neither of these writes anything. Problems come by file, and the same project gives the same ones in the same order.
 
