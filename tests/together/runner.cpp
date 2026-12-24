@@ -206,18 +206,19 @@ struct Scripted {
     bool dies = false;                     // answers one status and fails every one after it
     std::atomic<int> statuses = 0;
 
-    Scripted(const Workspace& workspace, Json::List changes) {
-        http.Post("/rpc", [this, changes](const httplib::Request& request, httplib::Response& response) {
+    // then is handed out in the call after the one with changes, for what is too big for one answer.
+    Scripted(const Workspace& workspace, Json::List changes, Json::List then = {}) {
+        http.Post("/rpc", [this, changes, then](const httplib::Request& request, httplib::Response& response) {
             const Json asked = orrery::parse(request.body).value();
             Json result = Json::Map{{"seq", 0}};
             if (asked["method"] == Json("changes")) {
                 // As a hub does when it has nothing, so that the runner's link doesn't call in a tight loop.
                 std::this_thread::sleep_for(std::chrono::milliseconds(50));
-                const bool now = calls++ == quietCalls;
-                if (now) {
+                const int call = calls++;
+                if (call == quietCalls) {
                     handing();
                 }
-                result["changes"] = now ? changes : Json::List();
+                result["changes"] = call == quietCalls ? changes : call == quietCalls + 1 ? then : Json::List();
             }
             if (asked["method"] == Json("status") && dies && statuses++ > 0) {
                 response.status = httplib::StatusCode::InternalServerError_500;
@@ -461,6 +462,26 @@ TEST_CASE_FIXTURE(Workspace, "a prefab a hub makes during a linked run can be pl
     auto played = run("sample replay=" + quoted("run.replay"));
     CHECK(played.exit == 0);
     CHECK(played.out["hash"] == ran.out["hash"]);
+}
+
+TEST_CASE_FIXTURE(Workspace, "a recording too long to play back is refused and not written") {
+    // Two of these are more than a replay file holds, and more than one answer from a hub does.
+    const std::string name(5 * 1024 * 1024, 'a');
+    Ran ran;
+    bool heard = false;
+
+    for (int ticks = firstTicks; !heard && ticks <= tickLimit; ticks *= 2) {
+        Scripted hub(*this, {change(lamp, "name", name)}, {change(lamp, "name", name)});
+        ran = run("scene=Room ticks=" + std::to_string(ticks) + " sample hub pace=real --maker remy record=" + quoted("run.replay"));
+        heard = hub.heard();
+    }
+
+    REQUIRE(heard);
+    CHECK(ran.exit == 1);
+    CHECK(ran.out["edits"] == Json(2));
+    CHECK(ran.err["code"] == Json("invalid"));
+    CHECK(ran.err["path"] == Json("frames"));
+    CHECK_FALSE(files::exists(folder / "run.replay"));
 }
 
 TEST_CASE_FIXTURE(Workspace, "a prefab made in another scene during a run can be placed and played back") {
