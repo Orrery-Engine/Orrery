@@ -42,9 +42,7 @@ TEST_CASE("more threads than there are slots can hand out work at once") {
 
 TEST_CASE("work can hand out more work") {
     std::vector<std::atomic<int>> runs(64 * 64);
-    auto nest = [&] {
-        orrery::each(64, [&](size_t outer) { orrery::each(64, [&](size_t inner) { runs[outer * 64 + inner]++; }); });
-    };
+    auto nest = [&] { orrery::each(64, [&](size_t outer) { orrery::each(64, [&](size_t inner) { runs[outer * 64 + inner]++; }); }); };
 
     nest();
     CHECK(wrong(runs) == 0);

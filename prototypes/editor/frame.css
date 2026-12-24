@@ -102,7 +102,6 @@ body { display: grid; grid-template-rows: calc(44px * var(--bar)) minmax(0, 1fr)
 .play:hover { background: var(--startHover); }
 .play:active { transform: scale(0.97); }
 .play span { grid-area: 1 / 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding-right: 4px; transition: opacity 300ms; }
-.play .icon { fill: currentColor; stroke-width: 2; }
 .play span + span, .play.stop span { opacity: 0; }
 
 /* While the game runs the same button, in the same place, is Stop. It turns to dark glass and fades back when the pointer rests. */
@@ -126,7 +125,10 @@ body { display: grid; grid-template-rows: calc(44px * var(--bar)) minmax(0, 1fr)
 .row.plain > .icon { color: var(--faint); opacity: 0.75; }
 .row.holds { font-weight: var(--strong); }
 .bulb { display: grid; color: color-mix(in srgb, color-mix(in srgb, var(--paint) calc(var(--power) * 200%), var(--faint)), #000 var(--shade)); }
-.bulb .icon { fill: rgb(from var(--paint) r g b / calc(var(--power) * 0.6)); }
+/* The light in the glass. Phosphor's outline is one filled shape, so the colour inside it is a round patch behind, where the glass
+   of the bulb or the middle of the sun is. */
+.bulb { --middle: 41%; --glass: 4.5px; background: radial-gradient(circle at 50% var(--middle), rgb(from var(--paint) r g b / calc(var(--power) * 0.6)) var(--glass), transparent calc(var(--glass) + 0.5px)); }
+.bulb.sun { --middle: 50%; --glass: 3px; }
 .row .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .care { display: flex; opacity: 0; transition: opacity 150ms; }
 .row .care button { display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--tight); color: var(--faint); }

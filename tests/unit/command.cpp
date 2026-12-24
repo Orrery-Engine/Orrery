@@ -84,8 +84,8 @@ struct Desk {
             {"object.set", params(lit, "parent", "null")},
             {"object.add", component(lit, "transform")},
             {"object.remove", component(book, "light")},
-            {"object.create", "{\"name\": \"Desk\", \"parent\": " + quoted(room) +
-                                  ", \"components\": {\"light\": {\"lumens\": 90}, \"transform\": {}}}"},
+            {"object.create",
+             "{\"name\": \"Desk\", \"parent\": " + quoted(room) + ", \"components\": {\"light\": {\"lumens\": 90}, \"transform\": {}}}"},
             {"object.delete", idOnly(room)},
         };
     }
@@ -176,8 +176,8 @@ TEST_CASE_FIXTURE(Desk, "a create with a bad value in its last component leaves 
     schema.add<Zone>("zone", "", {orrery::field("radius", &Zone::radius)});
     REQUIRE(schema.all().back()->name == "zone");
     auto before = orrery::hash(world);
-    auto made = run("object.create",
-                    R"({"name": "Lamp", "components": {"light": {"lumens": 1}, "transform": {}, "zone": {"radius": "wide"}}})");
+    auto made =
+        run("object.create", R"({"name": "Lamp", "components": {"light": {"lumens": 1}, "transform": {}, "zone": {"radius": "wide"}}})");
     CHECK(made.error().code == "mismatch");
     CHECK(made.error().path == "zone.radius");
     CHECK(orrery::hash(world) == before);

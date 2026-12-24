@@ -14,6 +14,8 @@ const steps = { degrees: 1, lm: 5 };
 const folded = new Set();
 // Scale is one number for all three axes until somebody unlinks it.
 let together = true;
+// The button beside Scale says with its shape whether the axes are linked.
+const chain = () => icon(together ? "link-simple-horizontal" : "link-simple-horizontal-break", 14);
 // True while the pointer is holding a control, so a maker's change waits its turn.
 let held = false;
 
@@ -61,13 +63,13 @@ function section(object, component) {
     const rows = Object.keys(components[component]).map((name) => {
         const path = `${component}.${name}`;
         let link = "";
-        if (path === "transform.scale") link = `<button class="link" aria-pressed="${together}" title="Keep the three axes the same" aria-label="Keep the three axes the same">${icon("link-2", 14)}</button>`;
-        if (schema(path).type === "text") link = `<button class="lead" title="Show it in the shelf" aria-label="Show it in the shelf" ${named(object.values[path]) ? "" : "hidden"}>${icon("panel-bottom", 14)}</button>`;
+        if (path === "transform.scale") link = `<button class="link" aria-pressed="${together}" title="Keep the three axes the same" aria-label="Keep the three axes the same">${chain()}</button>`;
+        if (schema(path).type === "text") link = `<button class="lead" title="Show it in the shelf" aria-label="Show it in the shelf" ${named(object.values[path]) ? "" : "hidden"}>${icon("sidebar-simple", 14, "turned")}</button>`;
         return `<div class="value" data-path="${path}"><span class="name">${words(name)}<span class="who"></span>${link}</span>${control(object, path)}</div><p class="note"></p>`;
     });
     const open = !folded.has(component);
     return `<section class="part" data-component="${component}">
-        <button class="fold" aria-expanded="${open}">${words(component)}${icon("chevron-down", 12)}</button>
+        <button class="fold" aria-expanded="${open}">${words(component)}${icon("caret-down", 12)}</button>
         <div class="rows" ${open ? "" : "inert"}><div>${rows.join("")}</div></div>
     </section>`;
 }
@@ -338,6 +340,7 @@ panel.addEventListener("click", (event) => {
         const was = chosen.values["transform.scale"];
         together = !together;
         button.setAttribute("aria-pressed", together);
+        button.innerHTML = chain();
         if (together) chosen.values["transform.scale"] = [was[0], was[0], was[0]];
         sync(chosen, "transform.scale");
         record("You", chosen, "transform.scale", was);

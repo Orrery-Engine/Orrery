@@ -2,8 +2,8 @@
 
 Author: Alejandro Vicente Vasquez
 Date: 24 December 2026
-Revision: 5
-Status: proposal. Nothing is built and nothing in it is approved.
+Revision: 11
+Status: approved by the owner. Stage 0 is being built.
 
 ## Tags and terms
 
@@ -35,6 +35,8 @@ A C++ game engine for first-person, third-person, top-down and 2D games, made fo
 Its main feature is that many makers change one game at the same time, and each can run the game to check their own change. No engine found in the research does this [summary]. Unreal's and Unity's MCP servers, and the community ones for Godot, each connect to one editor process [source 1, 15, 13].
 
 The owner set two further aims on 24 December: high-quality graphics, and speed in the game, the editor and the makers' runners. Section 9 turns both into targets.
+
+The owner added a third aim the same day: nobody waits to see a colleague's work. The level is a shared board, the way a Miro board is for a team. Every maker is on it at once, each sees where the others are, and each sees what the others are making while it's still half made. The wait this removes is the one where a colleague's work can't be seen until they've finished it and handed it over.
 
 ## 2. Evidence from Zombies2
 
@@ -90,6 +92,7 @@ The gap is an engine where many makers write to one project and each proves a ch
 5. The editor stays inside its frame budget on the largest scene and never waits on an import or a build. It also passes the list in section 10.
 6. Zombies2's reload, HUD, audio and zombies can be built to the standard its design asks for.
 7. First-person, third-person, top-down and 2D games use the same engine, with the camera as a component.
+8. Every maker sees every other maker's work in the level as it's made, finished or not. Nobody waits for a hand-over to see it.
 
 **Non-goals** (not now)
 
@@ -117,6 +120,7 @@ The gap is an engine where many makers write to one project and each proves a ch
 8. **Reads change nothing, and a failure is a structured error.** Loading an old file doesn't rewrite it.
 9. **No duplicate systems.** One game UI system, one lighting path, one object model, one timeline. Interchangeable back ends behind one interface, such as an upscaler per GPU vendor, don't count.
 10. **Budgets are measured.** Each performance budget in section 9 has a benchmark, and a change that breaks a budget fails. The figures are guesses until first measured. After that only the owner changes one.
+11. **One shared level by default.** Makers work in the same live level and see each other's unfinished work. A workspace of one's own is the exception (section 8).
 
 The engine's own source follows `.claude/skills/how-we-write-code/SKILL.md`: short whole-word names, one topic per file, and a function or class only where it has earned its place.
 
@@ -179,11 +183,39 @@ Files also change outside the hub: a git pull, a hand edit, or the CLI working w
 
 ### Workspaces
 
-- **Different jobs, different workspaces.** A maker's unfinished work stays out of everyone else's checks. Finished work joins by a git merge. A validate command then reads every merged file, since a merge can produce a file that parses and is still wrong.
-- **Same job, same workspace.** Makers sharing a job connect to one hub and see each other's commands as they land. Each starts its own runner.
+- **One shared workspace is where the team works.** Every maker on a game connects to the same hub and works in the same level. Each sees the others' commands as they land and where the others are (Presence, below). Unfinished work is visible to everybody from its first change. Each maker starts their own runner.
+- **A workspace of one's own is the exception.** It's for work that would break the level for everybody while it's half done, such as restructuring a whole scene. It joins the shared one by a git merge. A validate command then reads every merged file, since a merge can produce a file that parses and is still wrong.
 - **Watching.** The editor can attach to any workspace's hub.
 
-Claims on an object ("Remy is working on this") and per-maker drafts inside a shared workspace come in stage 6. So does live editing across computers. Until then a hub answers only its own machine, and people on other machines work in workspaces of their own and merge.
+This is about the game: its levels, objects, assets, settings and scripts. The engine's own C++ still goes through a branch and a pull request, because half-written code compiles for nobody.
+
+Sharing has a cost, and the first version of this design gave each job its own workspace to avoid it. A maker's check now runs in a level that holds everybody's unfinished work, so it can fail because of something a neighbour has half made. Three things keep that workable [call]. A check's report names the maker who last changed each object it failed on, so a maker can tell their own fault from somebody else's. A runner started for a check takes the level as it stood at one point in the hub's order, so the level doesn't change under a check halfway through. And drafts, where a maker's unfinished change is seen by everybody and counted by nobody's checks until they call it ready, are planned for stage 6 and move earlier if this starts to hurt.
+
+Claims on an object ("Remy is working on this") come in stage 6. So does live editing across computers. Until then a hub answers only its own machine, and people on other machines work in workspaces of their own and merge.
+
+### History and review
+
+Seeing each other's work is live and needs no commit. Git and GitHub keep doing what they're good at: history, review, backup and releases. A research pass on 24 December 2026 found no tool that has both live editing and Git's kind of history, and no team that has written about running a live level on Git [source 25]. So what follows is a direction reasoned from how Git and GitHub are documented to work. Nobody has built it, and four tests on a scratch repository come before anything is built on it [call].
+
+- **The hub writes Git's history.** In the shared workspace the hub is the only writer to Git, for the same reason it's the only route to the world. Makers don't run `git commit` there.
+- **A commit is one maker's piece.** The hub cuts its one order of changes into commits, each a run of changes by one maker, with that maker as the commit's author and the hub as its committer. The hub's own log stays the full record and the commits are checkpoints of it. `git blame` then gives a maker for each property, and one object's history is one file's log. None of the live tools in the research records who changed which object.
+- **A live branch and `main`.** The hub's commits go to a live branch that only the hub may push to. Work reaches `main` through a pull request opened from a snapshot of the live branch, which holds still while it's reviewed and the level carries on. CI checks it as it checks any pull request.
+- **Merges happen at the edges.** A workspace of one's own coming back, or a maker who worked offline, is merged in the hub by object ID and property, and then validated, since a file can merge cleanly as text and still be wrong as a world.
+- **Source art is the only part that needs large-file storage.** Models, textures and sounds are binary. Each has a small text file beside it, so everything else stays in plain Git.
+
+The four tests are these. The hub's way of committing is run with two makers changing files at once, to count the commits an hour of editing makes and find what upkeep the hub owes Git. A folder is pushed past 3,000 entries, which GitHub lists as a limit, because the answer decides how object files are split into folders. A signed commit whose author differs from its committer is pushed, to see how GitHub treats it. And two snapshots are promoted one after the other, by squash and by merge commit, to see what the second pull request shows.
+
+One problem is left over that Git doesn't solve. A list of changed lines tells a reviewer little about a level, and every tool in the research is weak here. The editor will need a way to show what changed between two commits in a form a person can judge [call].
+
+### Presence
+
+A maker can see where the others in the workspace are. Each editor tells the hub where its camera is and what it has selected, a few times a second [guess]. The hub passes that to every other client. In the viewport a colleague shows as a named camera in their own colour, with their selection outlined in it. Clicking one makes your view follow theirs. No picture is sent. Your machine draws the scene from their position, so following costs one more camera and no video [call].
+
+An agent has no camera, so the hub gives it a place from what it does. Its marker sits at the objects it last read or changed, and it carries a line the agent can set, such as "moving the lamps in the hall". Following an agent takes your view to wherever it works, as it works. Agents show as quiet markers until you hover over one or follow it, because twenty of them moving at once would hide the scene [call].
+
+Presence is no part of the world. It's never written to a file, it takes no place in the order of commands, and it's left out of replays and the state hash. A client that stops sending drops from view after a few seconds [call].
+
+When an agent starts a runner to check its change, the editor can show that run live in a small window. That comes in stage 2, when there's a game to run. Until stage 6 the makers you see are the editors and agents on your own machine. People on other computers appear when live editing across computers does.
 
 ### Simulation, captures and checks
 
@@ -205,7 +237,7 @@ Stage numbers refer to section 12. Every library named in the research is permis
 | Jobs | Spreads simulation, animation, import and render command recording across CPU cores. | enkiTS | 0 |
 | Window and input | Keyboard, mouse and gamepad through named actions in a text file. | SDL3. GLFW has no gamepad rumble [summary]. | 1, 2 |
 | Objects | Objects with components, parent and child transforms, prefabs. | flecs (an entity library with reflection), confirmed or replaced by EnTT in stage 0. | 0 |
-| Model import | glTF meshes, materials, skeletons and clips. | fastgltf | 1 |
+| Model import | glTF meshes and materials in stage 1. Skeletons and clips are imported in stage 3, with the animation that plays them. In stage 1 a material is whatever the model file says, and how a surface becomes a text file is decided before stage 3. | fastgltf | 1 and 3 |
 | Physics | Character controller, ray casts, triggers, ragdolls. | Jolt | 2 |
 | Scripts | Gameplay in typed scripts that reload when saved. A type checker runs before the game does. C++ is for the engine and heavy game systems. | Luau (typed Lua from Roblox), with bindings generated from the component descriptions. | 2 |
 | Timeline | Animates any property of any object, plays clips, sounds and effects, and carries named marks. Can start from a mark and run at any speed. | Written for this engine | 3 |
@@ -289,9 +321,11 @@ Windows can also render captures on its software renderer with no GPU, at a spee
 
 ## 10. The editor
 
-Built on Dear ImGui's docking branch with a custom style, ImGuizmo for the move, rotate and scale gizmos, and imgui-node-editor for graphs [call]. In the video, the engine The Cherno said looks and feels good was built this way [source 19].
+Built on Dear ImGui's docking branch with a custom style, and imgui-node-editor for graphs [call]. The move, rotate and scale gizmos are our own, drawn by the renderer, so they can be tested with exact numbers and they show in captures. The owner chose that over ImGuizmo on 24 December 2026. In the video, the engine The Cherno said looks and feels good was built this way [source 19].
 
 Panels: 3D viewport, game view, scene tree, inspector, content browser with thumbnails, timeline, HUD designer, state machine graph, console, and an activity panel showing which maker changed what.
+
+The viewport shows the other makers in the workspace, people and agents, and the activity panel lists them with what each is doing. Section 8 says how presence works.
 
 The list it has to pass comes from the differences between the two engines in that video, one built by GPT and one by Claude:
 
@@ -302,7 +336,7 @@ The list it has to pass comes from the differences between the two engines in th
 - Scene and game views side by side.
 - A command palette listing the commands agents use.
 
-Look: modern, with the kind of taste Apple's pro apps have. Rounded corners, layered surfaces with soft depth, one type family, one consistent icon set, one accent colour, and movement on every change of state. Dark first, with a light mode. The owner turned down a flatter first prototype on 24 December 2026. A prototype of the editor is agreed before any of its UI is built.
+Look: modern, with the kind of taste Apple's pro apps have. Rounded corners, layered surfaces with soft depth, one type family, one consistent icon set (Phosphor), one accent colour, and movement on every change of state. Dark first, with a light mode. The owner turned down a flatter first prototype on 24 December 2026. A prototype of the editor is agreed before any of its UI is built.
 
 This look asks more of the UI toolkit than the first plan did. Rounded panels are easy in Dear ImGui. Soft shadows, blur behind floating panels and animation all have to be drawn by hand there. Stage 1 starts with a check of whether Dear ImGui can carry the agreed look, and the editor is drawn another way if it can't [call].
 
@@ -351,10 +385,14 @@ Each stage answers one question and ends in something that runs. No stage has a 
 
 **1. See and edit.** Can a person and an agent see the same change?
 - The first graphics tier, glTF import, editor with viewport, scene tree, inspector, content browser, gizmos and undo. Captures.
-- Done when an agent changes a lamp's colour and it shows in a running game, a capture of a room lit by ray-traced shadows matches its approved capture, and the stage 1 budgets pass.
+- Presence. The other makers show in the viewport, and a view can follow one.
+- The four tests of the hub writing Git's history (section 8), on a scratch repository.
+- Done when an agent changes a lamp's colour and it shows in a running game, a person following that agent in the editor is taken to the lamp as it changes, a capture of a room lit by ray-traced shadows matches its approved capture, and the stage 1 budgets pass.
 
 **2. Play.** Can an agent prove a gameplay change?
 - Input, physics, character controller, cameras, scripts with reload, events, input scripts, checks.
+- A live window in the editor onto the run an agent starts to check its change.
+- The hub writes Git's history, if the four tests pass: a commit for each maker's piece, a live branch, and a pull request from a snapshot.
 - Done when a first-person room can be walked and shot in, its check passes headless, faster than real time, and the stage 2 budgets pass.
 
 **3. The reload.** Does the engine carry Zombies2's hardest feature?
@@ -371,6 +409,7 @@ Each stage answers one question and ends in something that runs. No stage has a 
 
 **6. Wider.** Can people on different computers edit one level together, each with their own agents?
 - Live editing across computers. A hub accepts connections over a network, each person signs in, and a person's agents work under that person's name. Commands are ordered and merged as they are on one machine.
+- Presence across computers. Each person sees the cameras, selections and agents of the others.
 - Claims and drafts on the hub, graph editors beyond state machines, the 2D toolkit, and a report for each change with before and after captures.
 - Done when two people on two computers, each with an agent, edit one scene at once and every command is applied or reported back to its maker.
 
@@ -386,7 +425,8 @@ Each stage answers one question and ends in something that runs. No stage has a 
 - **Luau.** The only debugger found is a small third-party project, and the bindings have to be generated in-house [summary].
 - **The HUD system.** Text layout and rendering are a lot of work to do well. If it stalls in stage 3, the fallback is RmlUi with the rule breaks written down.
 - **macOS.** NVRHI has no Metal backend [summary]. A Mac version needs MoltenVK or a second renderer.
-- **A hub on a network.** Live editing across computers means the hub accepts connections from outside its own machine. That needs sign-in, encryption and a decision about who may run commands, none of which the local hub has [call]. It is stage 6 work and gets a design of its own first.
+- **A hub on a network.** Live editing across computers means the hub accepts connections from outside its own machine. That needs sign-in, encryption and a decision about who may run commands, none of which the local hub has [call]. Presence then shows people what each other is looking at, so who may see whom is part of that decision. It is stage 6 work and gets a design of its own first.
+- **History for a live level.** No tool found has both live editing and Git's kind of history, so the hub writing Git's history is new ground [source 25]. GitHub's limits on folder size and push rate, and its review rules, were written for branches that hold still.
 - **Upkeep.** Each library is a dependency somebody has to keep current.
 
 ## 14. Open decisions
@@ -398,9 +438,10 @@ Approval of this design is the one thing needed to start. The rest can be settle
 3. **Zombies2 while the engine is built.** Recommended: keep it going in Unreal until stage 3 passes, then move the reload across first.
 4. **Gameplay language.** Recommended: typed scripts (Luau) for gameplay and C++ for the engine. The alternative is gameplay in C++ as Zombies2 has now, with slower iteration.
 5. **A name.** Decided by the owner on 24 December 2026: Orrery, with the repository at `C:\Orrery`. No trademark search has been done.
-6. **Private or open source.** Sets the licence file and where the repository lives. NVIDIA's libraries can't be open-sourced with the engine [source 21] and would ship as optional binaries.
-7. **Minimum GPU.** Recommended: ray tracing required (RTX 20-series, RX 6000, Arc, or newer). Supporting older GPUs means building shadow maps as a second lighting path, which rule 9 rules out.
+6. **Private or open source.** Sets the licence file and where the repository lives. The repository has been private on GitHub since 24 December 2026, and whether it becomes open source is still open. NVIDIA's libraries can't be open-sourced with the engine [source 21] and would ship as optional binaries.
+7. **Minimum GPU.** Decided by the owner on 24 December 2026: ray tracing is required (RTX 20-series, RX 6000, Arc, or newer). There is one lighting path and no shadow maps.
 8. **Pace.** Stage 0 in one session with a review at each step, or stages 0 to 2 run unattended by many agents. Recommended: stage 0 with review, then unattended.
+9. **Agents as commit authors.** Under the direction in section 8 a game's level history names each maker as the author of their changes, agents included. Orrery's own repository carries no AI co-author lines. To be decided before the hub writes its first commit.
 
 ## 15. Left to the builder
 
@@ -433,5 +474,6 @@ File extensions and folder layout, the full command list, the wire format betwee
 22. DLSS licence: https://raw.githubusercontent.com/NVIDIA/DLSS/main/LICENSE.txt
 23. Microsoft, Direct3D 12 residency and memory budgets: https://learn.microsoft.com/en-us/windows/win32/direct3d12/residency
 24. Bevy Solari, a ray-traced renderer in a small engine: https://jms55.github.io/posts/2026-04-12-solari-bevy-0-19
+25. Orrery research report, "Let the hub write Git's history", 24 December 2026: `reports/Version control in game engines.md`
 
 Sources 1 to 18 and 20 to 24 were read by the research pass and not opened again for this document. Source 19 was read in full. Reported by the research pass with the original not opened: the study figures in section 4 (arXiv 2611.39516 and 2609.33678), The Cherno's November code review, the write-up on parallel agents in Godot (ziva.sh), and the library versions and licences behind section 9.

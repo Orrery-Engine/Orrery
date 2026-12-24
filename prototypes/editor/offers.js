@@ -243,7 +243,7 @@ const deleting = (object) => ({
     check: () => kept(object) && { code: "invalid", why: `The room's picture was taken with ${object.name} in it, so the prototype keeps it. You can hide it.`, asked: `You asked to delete ${object.name}.`, instead: hiding(object) },
 });
 
-const hiding = (object) => ({ passing: true, name: `${object.values["editor.hidden"] ? "Show" : "Hide"} ${object.name}`, picture: icon(object.values["editor.hidden"] ? "eye" : "eye-off"), run: () => keep(object, "hidden") });
+const hiding = (object) => ({ passing: true, name: `${object.values["editor.hidden"] ? "Show" : "Hide"} ${object.name}`, picture: icon(object.values["editor.hidden"] ? "eye" : "eye-slash"), run: () => keep(object, "hidden") });
 
 const sceneStep = {
     chip: mono("scene.create"),
@@ -266,45 +266,45 @@ const doings = {
     // Reading an object lists its values, and any of them can be gone on with.
     "object.get": { next: () => objectStep("object.get", (object) => ({ next: () => ({ ...fieldStep(object), hint: "Its values" }) })) },
     "object.list": { next: () => ({ ...objectStep("object.list", () => ({})), hint: `${objects.length} objects` }) },
-    "scene.list": { next: () => ({ chip: mono("scene.list"), hint: "1 scene", list: (typed) => sift(typed, [{ name: "front-room", picture: icon("boxes"), about: `open now, with ${objects.length} objects`, run: () => tell("front-room is open already.") }]) }) },
+    "scene.list": { next: () => ({ chip: mono("scene.list"), hint: "1 scene", list: (typed) => sift(typed, [{ name: "front-room", picture: icon("folder-simple"), about: `open now, with ${objects.length} objects`, run: () => tell("front-room is open already.") }]) }) },
     "scene.create": { next: () => sceneStep },
     "undo": { run: () => (past.done.length ? past.undo() : tell("Nothing to undo.")), keys: ["Ctrl", "Z"] },
     "redo": { run: () => (past.undone.length ? past.redo() : tell("Nothing to redo.")), keys: ["Ctrl", "Shift", "Z"] },
 };
-const commandOffers = () => commands.map((command) => ({ ...command, id: command.name, code: true, picture: icon("chevron-right", 14), ...doings[command.name] }));
+const commandOffers = () => commands.map((command) => ({ ...command, id: command.name, code: true, picture: icon("caret-right", 14), ...doings[command.name] }));
 
 // The editor's own actions. Each calls what its button calls.
 function actionOffers() {
-    const tool = (name, label, key, mark) => ({ name: `${label} tool`, picture: icon(mark), side: tools.chosen === name ? "In hand" : "", keys: [key], run: () => tools.pick(name) });
-    const sight = (name, label, about) => ({ name: label, picture: icon("image"), about, side: views.chosen === name ? "Showing" : "", run: () => views.show(name) });
-    const side = (name, label) => ({ name: `${wanted[name] ? "Hide" : "Show"} ${label}`, picture: icon(`panel-${name}`), run: () => turn(name) });
-    const movement = (choice, label, about) => ({ name: label, about, picture: icon("rotate-3d"), side: calm.choice === choice ? "Chosen" : "", run: () => choose(choice) });
+    const tool = (name, label, key, mark) => ({ name: `${label} tool`, picture: icon(mark, 16, tools.chosen === name ? "on" : ""), side: tools.chosen === name ? "In hand" : "", keys: [key], run: () => tools.pick(name) });
+    const sight = (name, label, about) => ({ name: label, picture: icon("image", 16, views.chosen === name ? "on" : ""), about, side: views.chosen === name ? "Showing" : "", run: () => views.show(name) });
+    const side = (name, label) => ({ name: `${wanted[name] ? "Hide" : "Show"} ${label}`, picture: icon("sidebar-simple", 16, { bottom: "turned", right: "mirrored" }[name]), run: () => turn(name) });
+    const movement = (choice, label, about) => ({ name: label, about, picture: icon("arrows-clockwise", 16, calm.choice === choice ? "on" : ""), side: calm.choice === choice ? "Chosen" : "", run: () => choose(choice) });
     const pill = document.getElementById("command");
-    const appearance = (choice, label, about, mark) => ({ name: label, about, picture: icon(mark), side: looks.appearance === choice ? "Chosen" : "", run: () => decide("appearance", choice, pill) });
+    const appearance = (choice, label, about, mark) => ({ name: label, about, picture: icon(mark, 16, looks.appearance === choice ? "on" : ""), side: looks.appearance === choice ? "Chosen" : "", run: () => decide("appearance", choice, pill) });
     const accent = (choice) => ({ name: `${titled(choice)} accent`, about: "The colour of what's selected", picture: `<span class="accent" data-accent="${choice}"></span>`, side: looks.accent === choice ? "Chosen" : "", run: () => decide("accent", choice, pill) });
-    const page = (name, about) => ({ name: `Open the ${name}`, picture: icon("panel-bottom"), about, side: tabs.chosen === name ? "Showing" : "", run: () => tabs.show(name) });
+    const page = (name, about) => ({ name: `Open the ${name}`, picture: icon("sidebar-simple", 16, tabs.chosen === name ? "turned on" : "turned"), about, side: tabs.chosen === name ? "Showing" : "", run: () => tabs.show(name) });
     const actions = [
         { name: "Play", picture: icon("play"), about: "Run the game in the whole window", run: () => turn("playing") },
         page("content", "What the game is made of"),
         page("timeline", `${timeline.name}, and what it does to the room`),
         page("console", "What the engine has said"),
         { name: `Preview ${timeline.name}`, picture: icon("play"), about: "Play the timeline over the scene", keys: ["Space"], run: () => (tabs.show("timeline"), preview.play()) },
-        tool("select", "Select", "Q", "mouse-pointer-2"),
-        tool("move", "Move", "W", "move-3d"),
-        tool("rotate", "Rotate", "E", "rotate-3d"),
-        tool("scale", "Scale", "R", "scale-3d"),
-        { name: "Snap while dragging", picture: icon("magnet"), side: tools.snapping ? "On" : "Off", run: () => tools.snap() },
-        { name: `Use ${tools.local ? "the world's" : "the object's own"} axes`, picture: icon(tools.local ? "globe" : "box"), run: () => tools.turn() },
+        tool("select", "Select", "Q", "cursor"),
+        tool("move", "Move", "W", "arrows-out-cardinal"),
+        tool("rotate", "Rotate", "E", "arrows-clockwise"),
+        tool("scale", "Scale", "R", "arrows-out-simple"),
+        { name: "Snap while dragging", picture: icon("magnet", 16, tools.snapping ? "on" : ""), side: tools.snapping ? "On" : "Off", run: () => tools.snap() },
+        { name: `Use ${tools.local ? "the world's" : "the object's own"} axes`, picture: icon(tools.local ? "globe-simple" : "cube"), run: () => tools.turn() },
         sight("game", "Game view", "What the player sees"),
         sight("scene", "Scene view", "The room from the editor's own camera"),
         sight("both", "Side by side", "Both views at once"),
-        { name: "Grid", picture: icon("grid-3x3"), about: "Lines on the floor", side: floorGrid.on ? "On" : "Off", run: () => floorGrid.turn() },
-        { name: "Focus on the selection", picture: icon("focus"), keys: ["F"], run: focus },
-        { name: wanted.alone ? "Bring the panels back" : "Show only the view", picture: icon("expand"), keys: ["Tab"], run: () => turn("alone") },
+        { name: "Grid", picture: icon("grid-nine", 16, floorGrid.on ? "on" : ""), about: "Lines on the floor", side: floorGrid.on ? "On" : "Off", run: () => floorGrid.turn() },
+        { name: "Focus on the selection", picture: icon("crosshair"), keys: ["F"], run: focus },
+        { name: wanted.alone ? "Bring the panels back" : "Show only the view", picture: icon("arrows-out"), keys: ["Tab"], run: () => turn("alone") },
         side("left", "the scene list"),
         side("bottom", "the shelf"),
         side("right", "the inspector and makers"),
-        { name: "Find an object", picture: icon("search"), about: "Narrow the scene list", focuses: true, run: seekOut },
+        { name: "Find an object", picture: icon("magnifying-glass"), about: "Narrow the scene list", focuses: true, run: seekOut },
         appearance("light", "Light mode", "Whatever Windows says", "sun"),
         appearance("dark", "Dark mode", "Whatever Windows says", "moon"),
         appearance("system", "Follow Windows for light and dark", "Light when it is", "sun"),
@@ -339,7 +339,7 @@ function nearby() {
     if (!chosen) return [];
     return [
         ...paths(chosen).slice(0, 3).map((path) => ({ ...valueOffer(chosen, path), picture: icon(glyph(chosen)) })),
-        { passing: true, name: `Focus on ${chosen.name}`, picture: icon("focus"), keys: ["F"], run: focus },
+        { passing: true, name: `Focus on ${chosen.name}`, picture: icon("crosshair"), keys: ["F"], run: focus },
         hiding(chosen),
     ];
 }

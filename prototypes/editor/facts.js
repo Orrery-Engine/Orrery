@@ -19,7 +19,7 @@ function describe(asset) {
     panel.innerHTML = `<div class="shown">${still(asset, { large: true })}</div>
         <div class="title"><div><h2>${asset.name}</h2><span>${titled(sort(asset).one)}</span></div></div>
         <section class="part"><dl>${Object.entries(facts).map(([name, fact]) => `<dt>${name}</dt><dd>${fact}</dd>`).join("")}</dl></section>
-        ${asset.name === timeline.name ? `<button class="unroll">${icon("panel-bottom", 14)}Open the timeline</button>` : ""}
+        ${asset.name === timeline.name ? `<button class="unroll">${icon("sidebar-simple", 14, "turned")}Open the timeline</button>` : ""}
         <section class="part used"><h3>Used by</h3><ul></ul></section>`;
     use(asset);
     panel.scrollTop = 0;
@@ -35,7 +35,7 @@ function use(asset) {
     const ids = found.map((object) => object.id).join(" ");
     if (list.dataset.ids === ids) return;
     list.dataset.ids = ids;
-    list.innerHTML = found.map((object) => `<li><button class="user" data-id="${object.id}">${portrait(object)}<span>${object.name}</span>${icon("chevron-right", 12)}</button></li>`).join("") || `<li class="unused">Nothing in this scene uses it yet.</li>`;
+    list.innerHTML = found.map((object) => `<li><button class="user" data-id="${object.id}">${portrait(object)}<span>${object.name}</span>${icon("caret-right", 12)}</button></li>`).join("") || `<li class="unused">Nothing in this scene uses it yet.</li>`;
 }
 
 panel.addEventListener("click", (event) => {

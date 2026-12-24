@@ -38,8 +38,8 @@ public:
     std::filesystem::path file(Id scene, Id object) const;
     // A key the file lacks has its default, and so does every key when the file is absent or can't be used.
     Json settings(std::string_view topic, const Migrations& migrations) const;
-    // Removes the temporary files that killed writes left. Only the hub calls this, once as it starts. A runner or a check
-    // can open a project while the hub is saving, and would delete the file the hub was about to swap in.
+    // Removes the temporary files that killed writes left. Only orrery-hub calls this, once it holds the workspace. Anything
+    // else can open a project while a hub is saving, and would delete the file that was about to be swapped in.
     void sweep();
 
     // What validate and migrate go through every file with. Paths are from the root.

@@ -28,7 +28,7 @@ Depth. Surfaces sit at different heights and it shows, through soft layered shad
 
 Type. One family does everything: Segoe UI Variable on Windows, and the system font elsewhere. Three sizes at most, with weight doing the work of hierarchy. Numbers in the inspector use tabular figures so columns line up. A monospace face appears only for commands and IDs.
 
-Icons. One set, at one stroke weight, used with a label wherever the meaning isn't obvious. Lucide has an open licence and fits this look. Copy the icons you need into the page as SVG, so it still opens offline.
+Icons. One set, Phosphor, used with a label wherever the meaning isn't obvious. One weight for ordinary icons and the filled one for whatever is selected or active. The director chose it on 24 December 2026 in place of Lucide, which the first version of this page named. Copy the icons you need into the page as SVG, so it still opens offline.
 
 Colour. Dark first, with a light mode finished to the same standard. One accent colour, and each use of colour means something: this is selected, this is that maker.
 

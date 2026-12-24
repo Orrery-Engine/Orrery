@@ -2,7 +2,9 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <process.h>
@@ -18,9 +20,7 @@ static std::string slurp(const files::path& file) {
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
-static void spill(const files::path& file, const std::string& text) {
-    std::ofstream(file, std::ios::binary) << text;
-}
+static void spill(const files::path& file, const std::string& text) { std::ofstream(file, std::ios::binary) << text; }
 
 // Windows only calls a file read-only once all three are taken away.
 static constexpr auto writable = files::perms::owner_write | files::perms::group_write | files::perms::others_write;
@@ -112,11 +112,13 @@ TEST_CASE_FIXTURE(Folder, "a process that ended with exit code 259 isn't alive")
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
         return std::chrono::steady_clock::now() < deadline;
     };
-    while (!slurp(note).ends_with('\n') && waiting()) {}
+    while (!slurp(note).ends_with('\n') && waiting()) {
+    }
     REQUIRE(slurp(note).ends_with('\n'));
     auto pid = static_cast<uint32_t>(std::stoul(slurp(note)));
 
-    while (platform::alive(pid) && waiting()) {}
+    while (platform::alive(pid) && waiting()) {
+    }
     CHECK_FALSE(platform::alive(pid));
 
     int status = 0;
@@ -160,4 +162,29 @@ TEST_CASE_FIXTURE(Folder, "a path that isn't valid Unicode is spelled with a rep
     CHECK(outcome.error().code == "notFound");
     auto folder = root.u8string();
     CHECK(outcome.error().path == std::string(folder.begin(), folder.end()) + "\\odd\xEF\xBF\xBD.json");
+}
+
+TEST_CASE("random bytes differ from one call to the next") {
+    std::array<uint8_t, 16> first{}, second{};
+    REQUIRE(platform::random(first).ok());
+    REQUIRE(platform::random(second).ok());
+    CHECK(first != second);
+}
+
+TEST_CASE_FIXTURE(Folder, "a locked file can't be locked again until the lock is let go") {
+    auto file = root / u8"lás";
+    {
+        auto held = platform::lock(file);
+        REQUIRE(held.ok());
+        auto again = platform::lock(file);
+        REQUIRE_FALSE(again.ok());
+        CHECK(again.error().code == "busy");
+    }
+    CHECK(platform::lock(file).ok());
+}
+
+TEST_CASE_FIXTURE(Folder, "a lock in a folder that isn't there is invalid") {
+    auto held = platform::lock(root / "gone" / "lock");
+    REQUIRE_FALSE(held.ok());
+    CHECK(held.error().code == "invalid");
 }

@@ -17,15 +17,25 @@ constexpr size_t logLimit = 100'000;
 // In ms. The most a call to changes holds on for, so that a client that has gone frees its thread.
 constexpr int64_t waitLimit = 30'000;
 
-// The methods the hub adds, with the params each takes.
-static const std::map<std::string, std::set<std::string>> own = {
-    {"changes", {"since", "wait"}},
-    {"notices", {}},
-    {"redo", {}},
-    {"scene.create", {"name"}},
-    {"scene.list", {}},
-    {"status", {}},
-    {"undo", {}},
+// A method the hub adds to the ones in Commands.
+struct Own {
+    const char* note;
+    Json::Map params; // each with a note
+    bool writes;      // one that does is only run by whoever holds the claim
+};
+
+static const std::map<std::string, Own, std::less<>> own = {
+    {"changes",
+     {"Lists what has been applied after since. A client that starts from the seq in status hasn't been shown anything older, and "
+      "may be sent a notice about a value it already knew. Ask from 0 to avoid that.",
+      {{"since", "A seq, 0 or more."}, {"wait", "Optional. Milliseconds to wait for a change, 30000 at most."}},
+      false}},
+    {"notices", {"Gives your notices. Each is a value of yours that another maker replaced before seeing it.", {}, false}},
+    {"redo", {"Puts back what your last undo took away.", {}, true}},
+    {"scene.create", {"Makes a scene.", {{"name", "Text."}}, true}},
+    {"scene.list", {"Lists the scenes, each with its ID, name and number of objects.", {}, false}},
+    {"status", {"Gives the seq, the makers, the problems in the files and the memory in use.", {}, false}},
+    {"undo", {"Takes back your last change.", {}, true}},
 };
 
 // A value as the world holds it. path is one that object.set has just taken.
@@ -49,7 +59,6 @@ Hub::Hub(Project project, const Schema& schema, const Migrations& migrations)
 Result<std::unique_ptr<Hub>> Hub::open(const disk::path& workspace, const Schema& schema, const Migrations& migrations) {
     auto project = Project::open(workspace);
     if (!project.ok()) return project.error();
-    project.value().sweep();
     std::unique_ptr<Hub> hub(new Hub(std::move(project.value()), schema, migrations));
     const auto& files = hub->project;
 
@@ -71,6 +80,38 @@ Result<std::unique_ptr<Hub>> Hub::open(const disk::path& workspace, const Schema
         hub->scenes.emplace(scene.id, Opened{scene.name, std::move(world)});
     }
     return hub;
+}
+
+Result<Json> Hub::describe(const Commands& commands, const Json& params) {
+    for (const auto& [name, value] : params.asMap())
+        if (name != "method" && name != "component")
+            return Error{"unknown", name, "describe takes method or component. Check the spelling.", "", ""};
+    if (params.has("method") && params.has("component")) return invalid("component", "method or component, one at a time");
+
+    if (params.has("component")) {
+        auto found = commands.describe(params);
+        if (!found.isNull()) return found;
+        return Error{"unknown", "component", "There's no component by that name. describe lists them.", "", params["component"].asText()};
+    }
+    if (!params.has("method")) {
+        auto all = commands.describe(params);
+        for (const auto& [name, method] : own) all["methods"][name] = method.note;
+        return all;
+    }
+
+    const auto& name = params["method"].asText();
+    if (auto method = own.find(name); method != own.end()) return Json(method->second.params);
+    auto found = commands.describe(params);
+    if (found.isNull()) return Error{"unknown", "method", "There's no method by that name. describe lists them.", "", name};
+    // object() takes scene off these two before apply sees it.
+    if (name == "object.create") found["scene"] = "A scene's ID or name. Needed when there's no parent.";
+    if (name == "object.list") found["scene"] = "Optional. A scene's ID or name, to list only that scene.";
+    return found;
+}
+
+bool Hub::writes(const Commands& commands, std::string_view method) {
+    auto found = own.find(method);
+    return found == own.end() ? commands.writes(method) : found->second.writes;
 }
 
 Result<Json> Hub::run(const Command& command) {
@@ -107,7 +148,7 @@ Result<Json> Hub::run(const Command& command) {
 Result<Json> Hub::answer(const Command& command, std::unique_lock<std::mutex>& lock, std::vector<std::shared_ptr<const Change>>& found) {
     if (auto method = own.find(command.method); method != own.end())
         for (const auto& [name, value] : command.params.asMap())
-            if (!method->second.contains(name))
+            if (!method->second.params.contains(name))
                 return Error{"unknown", name, "The method has no param by that name. Take it out or check the spelling.", "", ""};
 
     if (command.method == "changes") return changes(command.params, lock, found);
@@ -128,6 +169,12 @@ uint64_t Hub::seq() const {
 uint64_t Hub::hash(Id scene) const {
     std::lock_guard lock(guard);
     return orrery::hash(*scenes.at(scene).world);
+}
+
+void Hub::release() {
+    std::lock_guard lock(guard);
+    released = true;
+    arrived.notify_all();
 }
 
 std::vector<Problem> Hub::problems() const {
@@ -358,15 +405,9 @@ Result<Json> Hub::listScenes() const {
 }
 
 Result<Json> Hub::status() const {
-    Json::List found;
-    for (const auto& problem : faults)
-        found.push_back(Json::Map{
-            {"file", problem.file}, {"line", problem.line}, {"code", problem.code}, {"path", problem.path}, {"detail", problem.detail}});
     const auto names = notices.makers();
-    return Json(Json::Map{{"seq", latest},
-                          {"makers", Json::List(names.begin(), names.end())},
-                          {"problems", std::move(found)},
-                          {"memory", platform::memory()}});
+    return Json(Json::Map{
+        {"seq", latest}, {"makers", Json::List(names.begin(), names.end())}, {"problems", listed(faults)}, {"memory", platform::memory()}});
 }
 
 Result<Json> Hub::changes(const Json& params, std::unique_lock<std::mutex>& lock, std::vector<std::shared_ptr<const Change>>& found) {
@@ -384,7 +425,7 @@ Result<Json> Hub::changes(const Json& params, std::unique_lock<std::mutex>& lock
     };
     // A number from before the hub was restarted can be ahead of it.
     if (since > latest) return stale();
-    arrived.wait_for(lock, std::chrono::milliseconds(wait), [&] { return latest > since; });
+    arrived.wait_for(lock, std::chrono::milliseconds(wait), [&] { return latest > since || released; });
     if (latest - since > log.size()) return stale();
 
     found.assign(log.end() - static_cast<ptrdiff_t>(latest - since), log.end());
@@ -418,6 +459,14 @@ bool Hub::taken(Id object) const {
         std::error_code failed;
         return disk::status(project.file(scene, object), failed).type() != disk::file_type::not_found;
     });
+}
+
+Json listed(const std::vector<Problem>& problems) {
+    Json::List found;
+    for (const auto& problem : problems)
+        found.push_back(Json::Map{
+            {"file", problem.file}, {"line", problem.line}, {"code", problem.code}, {"path", problem.path}, {"detail", problem.detail}});
+    return found;
 }
 
 } // namespace orrery

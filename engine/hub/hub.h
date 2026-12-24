@@ -13,6 +13,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace orrery {
@@ -24,10 +25,17 @@ public:
     // The schema and the migrations have to outlive the hub.
     static Result<std::unique_ptr<Hub>> open(const std::filesystem::path& workspace, const Schema& schema, const Migrations& migrations);
 
+    // Commands::describe with the hub's own methods and params put in. It needs no project. A method, component or param
+    // it doesn't know is refused as unknown.
+    static Result<Json> describe(const Commands& commands, const Json& params);
+    static bool writes(const Commands& commands, std::string_view method); // whether it may change the project
+
     Result<Json> run(const Command& command); // safe to call from any thread
     uint64_t seq() const;                     // goes up by one for each applied writing command
     uint64_t hash(Id scene) const;            // throws for a scene the hub doesn't have
     std::vector<Problem> problems() const;
+    // Ends every wait in changes, and no later call waits. For whoever serves the hub, before it lets go of it.
+    void release();
 
 private:
     struct Opened {
@@ -84,6 +92,10 @@ private:
     Undo stacks;
     std::deque<std::shared_ptr<const Change>> log;
     uint64_t latest = 0;
+    bool released = false;
 };
+
+// Problems as status and orrery validate give them.
+Json listed(const std::vector<Problem>& problems);
 
 } // namespace orrery

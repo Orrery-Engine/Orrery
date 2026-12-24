@@ -2,4 +2,4 @@
 # codespell passes over .claude and .github without this, as their names start with a dot.
 check-hidden =
 # The tests misspell these on purpose.
-ignore-words-list = expct,nmae
+ignore-words-list = expct,nmae,caf,metod
