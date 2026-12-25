@@ -82,7 +82,7 @@ TEST_CASE_FIXTURE(Room, "the room's files are as the engine writes them") {
         auto listed = opened.objects(scene.id);
         REQUIRE(listed.ok());
 
-        for (const auto& file : listed.value()) {
+        for (const auto& file : listed.value().files) {
             CAPTURE(file.generic_string());
 
             auto held = opened.text(file);

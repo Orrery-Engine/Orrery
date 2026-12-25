@@ -55,7 +55,8 @@ Result<Ok> Migrations::lift(std::string_view kind, Json& file) const {
 // What a file would become, or nothing when it isn't behind.
 static Result<std::optional<std::string>> raised(const Project& project, const std::filesystem::path& path, const std::string& kind,
                                                  const Schema& schema, const Migrations& migrations) {
-    auto text = project.text(path);
+    // Objects are many, and were asked about links as their folder was listed.
+    auto text = kind == "object" ? project.object(path) : project.text(path);
     if (!text.ok()) {
         // A scene's folder without its scene.json, or a file erased since it was listed. There's nothing to rewrite.
         if (text.error().code == "notFound") return std::optional<std::string>();
@@ -90,6 +91,8 @@ Result<int> migrate(Project& project, const Schema& schema, const Migrations& mi
     for (const auto& fault : contents.faults)
         // A folder that couldn't be listed may hide files. A wrongly named one is read by nothing, and stays as it is.
         if (fault.code == "busy") return fault;
+    // What's behind a link isn't migrated, and an ok would say the whole project was.
+    if (!contents.links.empty()) return contents.links.front();
 
     std::vector<std::pair<std::filesystem::path, std::string>> files; // each with its kind
     for (const auto& document : contents.documents) {
@@ -97,7 +100,9 @@ Result<int> migrate(Project& project, const Schema& schema, const Migrations& mi
         if (document.kind != "scene") continue;
         auto objects = project.objects(document.scene);
         if (!objects.ok()) return objects.error();
-        for (auto& file : objects.value()) files.emplace_back(std::move(file), "object");
+        const auto& links = objects.value().links;
+        if (!links.empty()) return links.front();
+        for (auto& file : objects.value().files) files.emplace_back(std::move(file), "object");
     }
 
     // Every file is read before the first one is written.
