@@ -1,10 +1,14 @@
 // The parts of the sample, each in a file of its own. They're all drawn from a place in the page's
-// pixels and none of them does anything yet. A panel is lit by the view, which is where the room is.
+// pixels, and only the inspector does anything yet. A panel is lit by the view, which is where the
+// room is.
 #pragma once
 
 #include "ui/draw.h"
+#include "ui/sample/lamp.h"
 
 #include <imgui.h>
+
+#include <string>
 
 namespace orrery::ui::sample {
 
@@ -19,8 +23,9 @@ void room(const Pen& pen, const Box& box, ImTextureID picture, double along);
 void command(const Pen& pen, const Box& room, float width, float height);
 
 
-// The words of the prototype's inspector, with its Lamp selected.
-void inspector(const Pen& pen, const Box& box, const Box& view, ImTextureID picture);
+// The prototype's inspector with its Lamp selected, whose values a person can change. A change to the
+// lumens is put down to this time.
+void inspector(const Pen& pen, const Box& box, const Box& view, ImTextureID picture, Lamp& lamp, const std::string& time);
 
 
 // Every size and weight, in the three greys.

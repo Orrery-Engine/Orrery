@@ -82,7 +82,7 @@ TEST_CASE("a panel's edge is warmer and brighter beside the candles than beside 
 
 TEST_CASE("a panel is lit beside the candles in a window 1280 by 650" * doctest::skip(!gpu())) {
     Temporary folder{L"orrery light"};
-    auto picture = played(folder, "wait 100\n", "1280x650");
+    auto picture = played(folder, "key Ctrl+K\n", "1280x650");
     auto lit = mean(picture, squat);
 
     // A panel's plain face, so that what's lit is a panel and not the room itself.

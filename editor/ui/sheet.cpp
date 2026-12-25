@@ -4,6 +4,8 @@
 #include "core/platform.h"
 #include "ui/light.h"
 #include "ui/look.h"
+#include "ui/motion.h"
+#include "ui/quiet.h"
 #include "ui/sample/parts.h"
 #include "ui/sample/places.h"
 #include "ui/sample/shapes.h"
@@ -16,6 +18,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -75,10 +78,11 @@ Result<Sheet> sheet::open(Drawing& drawing) {
 }
 
 
-// What this is, which keys do something now, and what Space does.
+// What this is, what there is to try now, and what Space does.
 static void top(const Pen& pen, float y, float width, const Sheet& sheet) {
     std::string name = "Sample.";
-    std::string works = sheet.asking ? "Only Space, Esc and the wheel work." : "Only Space, Ctrl+K and the wheel work.";
+    std::string shut = "Try the Lamp's values, Space and Ctrl+K.";
+    std::string works = sheet.asking ? "Esc shuts the command box." : shut;
     float then = look::side + text::width(strong, name) + space;
     text::draw(pen, strong, look::side, y, bar, pen.look.ink, name);
     text::draw(pen, body, then, y, bar, pen.look.dim, works);
@@ -121,8 +125,9 @@ static void scrollbar(const Pen& pen, float width, float height, float scroll, f
 }
 
 
-bool sheet::draw(const Pen& pen, float width, float height, Sheet& sheet) {
+std::optional<double> sheet::draw(const Pen& pen, float width, float height, Sheet& sheet) {
     const ImGuiIO& io = ImGui::GetIO();
+    motion::begin(io.DeltaTime, !sheet.chosen.value_or(sheet.animated));
 
     // Moved ahead of the key, or the first frame would count the time it stood still.
     if (sheet.moving) {
@@ -135,7 +140,9 @@ bool sheet::draw(const Pen& pen, float width, float height, Sheet& sheet) {
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
         sheet.asking = false;
     }
-    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_K)) {
+    // Not in the middle of a drag, which would be cut off with its control still under the pointer.
+    bool dragging = io.MouseDown[ImGuiMouseButton_Left];
+    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_K) && !dragging) {
         sheet.asking = !sheet.asking;
     }
 
@@ -175,14 +182,22 @@ bool sheet::draw(const Pen& pen, float width, float height, Sheet& sheet) {
         others();
     }
 
-    sample::inspector(pen, places.inspector, places.room, sheet.room);
+    // Nothing behind the command box can be pointed at or pressed.
+    ImGui::BeginDisabled(sheet.asking);
+    if (!sheet.animated && !sheet.chosen) {
+        sheet.chosen = quiet::draw(pen, places.room, height);
+    }
+    sample::inspector(pen, places.inspector, places.room, sheet.room, sheet.lamp, sheet.time);
+    ImGui::EndDisabled();
+
     scrollbar(pen, width, height, sheet.scroll, places.height);
     // Last, as it dims all of the others.
     if (sheet.asking) {
         sample::command(pen, room, width, height);
     }
 
-    return sheet.moving;
+    bool moves = sheet.moving || motion::moving();
+    return moves ? std::optional(0.0) : std::nullopt;
 }
 
 } // namespace orrery::ui

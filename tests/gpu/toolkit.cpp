@@ -74,30 +74,6 @@ std::vector<window::Input> heard(std::string_view text) {
 }
 
 
-// A script in a file of the test's own.
-std::string scripted(const Temporary& folder, const std::string& text) {
-    std::filesystem::create_directories(folder.path);
-    auto file = folder.path / "test.script";
-    std::ofstream(file, std::ios::binary) << text;
-    return platform::spell(file);
-}
-
-
-// How many lines --count printed for a script.
-int frames(const std::string& script) {
-    Temporary folder{L"orrery count"};
-    auto ended = edit({"--sheet", "--count", "--script", scripted(folder, script)});
-    INFO(ended.printed);
-    REQUIRE(ended.code == 0);
-
-    int count = 0;
-    for (size_t at = ended.printed.find("frame "); at != std::string::npos; at = ended.printed.find("frame ", at + 1)) {
-        count++;
-    }
-    return count;
-}
-
-
 // Sends a close to the main window of a process, as pressing its X does.
 void shut(uint32_t process) {
     size_t size = 0;

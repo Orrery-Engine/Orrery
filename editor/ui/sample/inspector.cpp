@@ -1,5 +1,9 @@
 // The inspector's words stand where prototypes/editor has them in a window 1920 wide, which is how
 // tests/editor/compare.ps1 can weigh ours against the page's. Only the lamp's name is lower.
+#include "ui/controls/number.h"
+#include "ui/controls/segments.h"
+#include "ui/controls/slider.h"
+#include "ui/controls/toggle.h"
 #include "ui/icon.h"
 #include "ui/look.h"
 #include "ui/sample/parts.h"
@@ -7,6 +11,10 @@
 #include "ui/shadow.h"
 #include "ui/text.h"
 
+#include <cmath>
+#include <cstddef>
+#include <numbers>
+#include <optional>
 #include <string>
 
 namespace orrery::ui {
@@ -43,6 +51,28 @@ constexpr Box candle{608, 695, 120, 120};
 // The lamp's own colour.
 constexpr ImU32 flame = paint(0xffb866);
 
+// A dial's width, how thick its lines are, and how much of its circle shows.
+constexpr float dialWide = 14;
+constexpr float dialLine = 1.5f;
+constexpr float faded = 0.4f;
+
+// How far a dial's hand goes from the middle. The page's is 4.5 with round ends, and Dear ImGui
+// stops a line square, so ours is longer by the ends.
+constexpr float hand = 5.25f;
+constexpr float tail = 0.75f;
+
+// The space between a slider and its field, and from the top of the lumens to the note under them
+// and to the row after it.
+constexpr float clear = 16;
+constexpr float noted = 34;
+constexpr float past = 60;
+
+// What the lamp's numbers measure, from the prototype's scene.js and inspector.js.
+static const Measure metres;
+static const Measure factor;
+static const Measure degrees{.step = 1, .mark = "°"};
+static const Measure lumens{.step = 5, .least = 0, .most = 1600, .unit = "lm"};
+
 
 // A field with a value at its right side.
 static void value(const Pen& pen, const Box& box, const std::string& words) {
@@ -53,6 +83,48 @@ static void value(const Pen& pen, const Box& box, const std::string& words) {
 }
 
 
+// An angle as the hand of a small clock, which points up at nought.
+static void dial(const Pen& pen, float x, float y, double angle, ImU32 colour) {
+    ImVec2 middle{(x + dialWide / 2) * pen.scale, (y + dialWide / 2) * pen.scale};
+    float turn = float(angle * std::numbers::pi / 180);
+    ImVec2 along{std::sin(turn) * pen.scale, -std::cos(turn) * pen.scale};
+
+    ImVec4 pale = ImGui::ColorConvertU32ToFloat4(colour);
+    pale.w *= faded;
+    float radius = (dialWide - 2 * dialLine) / 2;
+    float thick = dialLine * pen.scale;
+
+    // Drawn as paths, since AddCircle and AddLine each move what they're given by half a pixel.
+    pen.list->PathArcTo(middle, radius * pen.scale, 0, 2 * std::numbers::pi_v<float>);
+    pen.list->PathStroke(ImGui::ColorConvertFloat4ToU32(pale), thick);
+    pen.list->PathLineTo({middle.x - along.x * tail, middle.y - along.y * tail});
+    pen.list->PathLineTo({middle.x + along.x * hand, middle.y + along.y * hand});
+    pen.list->PathStroke(colour, thick);
+}
+
+
+// Who the lumens are put down to. A drag that comes back to where it began has changed nothing, so
+// it's whoever set them before.
+static const sample::Credit& credit(const sample::Lamp& lamp) {
+    bool returned = lamp.lumens == lamp.credit.was;
+
+    return returned ? lamp.before : lamp.credit;
+}
+
+
+// Sets the lumens as a person has changed them, and notes that they did.
+static void set(sample::Lamp& lamp, const Change& change, const std::string& time) {
+    if (change.first) {
+        lamp.before = credit(lamp);
+        lamp.credit = {"You", time, lamp.lumens};
+        lamp.steps++;
+    }
+
+    lamp.lumens = change.value;
+    lamp.credit.time = time;
+}
+
+
 // The line round a small picture or a patch of colour.
 static void ring(const Pen& pen, const Box& box) {
     const Shadow line[] = {{0, 0, 1, pen.look.ring, true}};
@@ -60,7 +132,7 @@ static void ring(const Pen& pen, const Box& box) {
 }
 
 
-void sample::inspector(const Pen& pen, const Box& box, const Box& view, ImTextureID picture) {
+void sample::inspector(const Pen& pen, const Box& box, const Box& view, ImTextureID picture, Lamp& lamp, const std::string& time) {
     panel(pen, box, view);
 
     float left = box.x + look::side;
@@ -78,6 +150,13 @@ void sample::inspector(const Pen& pen, const Box& box, const Box& view, ImTextur
         icon::draw(pen, "caret-down", end - fold - 2, top + hair + 16, fold, pen.look.faint);
         return top + hair + 40;
     };
+    // A drag of one of the lamp's plain numbers.
+    auto number = [&](const char* name, const Box& place, double& value, const Measure& measure) {
+        if (auto change = number::draw(pen, name, place, value, measure)) {
+            value = change->value;
+            lamp.steps += change->first;
+        }
+    };
     auto name = [&](const char* words, float top) { text::draw(pen, fine, left, top + drop, normalLine, pen.look.dim, words); };
 
     Box small{left, box.y + 16, portrait, portrait};
@@ -92,25 +171,29 @@ void sample::inspector(const Pen& pen, const Box& box, const Box& view, ImTextur
     float top = section("Transform", box.y + 88);
     name("Position", top);
     constexpr const char* axes[] = {"X", "Y", "Z"};
-    constexpr const char* places[] = {"−0.42", "0.98", "1.22"};
+    constexpr const char* places[] = {"place x", "place y", "place z"};
+    constexpr const char* turns[] = {"turn x", "turn y", "turn z"};
 
-    for (int axis = 0; axis < 3; axis++) {
+    for (size_t axis = 0; axis < lamp.position.size(); axis++) {
         Box each{start + float(axis) * (third + apart), top, third, field};
-        value(pen, each, places[axis]);
+        number(places[axis], each, lamp.position[axis], metres);
         text::draw(pen, fineStrong, each.x + inside, top + drop, normalLine, pen.look.axes[axis], axes[axis]);
     }
 
     top += step;
     name("Rotation", top);
-    for (int axis = 0; axis < 3; axis++) {
-        value(pen, {start + float(axis) * (third + apart), top, third, field}, "0°");
+    for (size_t axis = 0; axis < lamp.rotation.size(); axis++) {
+        Box each{start + float(axis) * (third + apart), top, third, field};
+        number(turns[axis], each, lamp.rotation[axis], degrees);
+        float centred = each.y + (field - dialWide) / 2;
+        dial(pen, each.x + inside, centred, lamp.rotation[axis], pen.look.axes[axis]);
     }
 
     top += step;
     name("Scale", top);
     // In full ink, as the page has it while the three axes are held together.
     icon::draw(pen, "link-simple-horizontal", start - mark - 11, top + 7, mark, pen.look.ink);
-    value(pen, {start, top, wide, field}, "1");
+    number("scale", {start, top, wide, field}, lamp.scale, factor);
 
     float letter = start + inside;
     for (int axis = 0; axis < 3; axis++) {
@@ -120,7 +203,12 @@ void sample::inspector(const Pen& pen, const Box& box, const Box& view, ImTextur
 
     top = section("Light", top + step + 4);
     name("Kind", top);
-    value(pen, {start, top, wide, field}, "Point");
+    constexpr const char* kinds[] = {"Point", "Spot", "Sun"};
+    auto kind = segments::draw(pen, "kind", {start, top, wide, field}, kinds, lamp.kind);
+    if (kind && *kind != lamp.kind) {
+        lamp.kind = *kind;
+        lamp.steps++;
+    }
 
     top += step;
     name("Colour", top);
@@ -132,17 +220,36 @@ void sample::inspector(const Pen& pen, const Box& box, const Box& view, ImTextur
 
     top += step;
     name("Lumens", top);
-    value(pen, {start, top, wide, field}, "450");
-    text::draw(pen, fine, start, top + 34, littleLine, pen.look.faint, "Otis set this at 14:32:07. It was 300.");
+    Box along{start, top, wide - third - clear, field};
+    if (auto change = slider::draw(pen, "lumens slider", along, lamp.lumens, lumens)) {
+        set(lamp, *change, time);
+    }
+    Box figures{end - third, top, third, field};
+    if (auto change = number::draw(pen, "lumens", figures, lamp.lumens, lumens)) {
+        set(lamp, *change, time);
+    }
+
+    const Credit& last = credit(lamp);
+    std::string was = number::written(last.was);
+    std::string note = last.maker + " set this at " + last.time + ". It was " + was + ".";
+    text::draw(pen, fine, start, top + noted, littleLine, pen.look.faint, note);
+
+    top += past;
+    name("Shadows", top);
+    float centred = top + (field - toggle::height) / 2;
+    if (auto on = toggle::draw(pen, "shadows", start, centred, lamp.shadows)) {
+        lamp.shadows = *on;
+        lamp.steps++;
+    }
 
     // A plus and the words after it, with the two together in the middle.
-    Box button{left, top + 76, end - left, field};
+    Box button{left, top + step + clear, end - left, field};
     const char* words = "Add component";
     float before = mark + 6;
-    float centred = button.x + (button.w - text::width(body, words) - before) / 2;
+    float first = button.x + (button.w - text::width(body, words) - before) / 2;
     pen.fill(button, look::round, pen.look.fill);
-    icon::draw(pen, "plus", centred, button.y + 7, mark, pen.look.dim);
-    text::draw(pen, body, centred + before, button.y + drop, normalLine, pen.look.dim, words);
+    icon::draw(pen, "plus", first, button.y + 7, mark, pen.look.dim);
+    text::draw(pen, body, first + before, button.y + drop, normalLine, pen.look.dim, words);
 }
 
 } // namespace orrery::ui

@@ -22,4 +22,8 @@ void hear(const window::Input& input);
 // loop has to go on drawing until none are left.
 bool waiting();
 
+
+// The shape Dear ImGui wants the mouse's pointer to have, after a frame.
+window::Pointer pointer();
+
 } // namespace orrery::ui::input

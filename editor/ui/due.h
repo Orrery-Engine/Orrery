@@ -1,9 +1,10 @@
 // When the editor owes a frame. A window's loop and a script both ask here, so that a script is
-// drawn the frames a person would get.
+// drawn the frames a person would get. Each keeps a clock of its own.
 #pragma once
 
 #include "ui/input.h"
 
+#include <algorithm>
 #include <optional>
 #include <utility>
 
@@ -14,7 +15,9 @@ struct Due {
     static constexpr int settling = 3;
 
     int left = settling; // of those
-    bool moving = false; // whether the last frame asked for another
+
+    // How many seconds after the last frame that one wanted another, or none.
+    std::optional<double> wanted;
 
     // Where the pointer was last heard to be, in pixels.
     std::optional<std::pair<double, double>> pointer;
@@ -39,9 +42,9 @@ struct Due {
         left = settling;
     }
 
-    // A frame was drawn, and said whether it's still moving.
-    void drew(bool stillMoving) {
-        moving = stillMoving;
+    // A frame was drawn, and said how many seconds later it wants another, if it does.
+    void drew(std::optional<double> next) {
+        wanted = next;
 
         if (left > 0) {
             left--;
@@ -51,8 +54,18 @@ struct Due {
     // Whether what was heard still has frames coming to it.
     bool unsettled() const { return left > 0 || input::waiting(); }
 
-    // Whether there's a frame to draw now.
-    bool owed() const { return unsettled() || moving; }
+    // How many seconds are left until the next frame, this long after the last one. Nought is now,
+    // and none is not until something's heard.
+    std::optional<double> rest(double since) const {
+        if (unsettled()) {
+            return 0;
+        }
+        if (!wanted) {
+            return std::nullopt;
+        }
+
+        return std::max(0.0, *wanted - since);
+    }
 };
 
 } // namespace orrery::ui

@@ -171,6 +171,13 @@ void input::hear(const Input& input) {
 }
 
 
+window::Pointer input::pointer() {
+    // Nothing asks for any other shape yet.
+    bool across = ImGui::GetMouseCursor() == ImGuiMouseCursor_ResizeEW;
+    return across ? window::Pointer::across : window::Pointer::arrow;
+}
+
+
 bool input::waiting() { return !ImGui::GetCurrentContext()->InputEventsQueue.empty(); }
 
 } // namespace orrery::ui
