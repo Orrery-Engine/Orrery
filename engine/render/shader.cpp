@@ -27,6 +27,10 @@ using Slang::ComPtr;
 // Shader model 6.5, the first with the ray queries that shadows are traced with.
 constexpr const char* profile = "sm_6_5";
 
+// Goes into both keys. Raise it when compile asks Slang for something else or cmake/deps.cmake pins
+// another DXC, as either can change the DXIL and Slang's version says nothing of it.
+constexpr int revision = 1;
+
 
 // A file's bytes, or nothing when there's none to read.
 static std::optional<std::string> slurp(const disk::path& file) {
@@ -109,6 +113,7 @@ static std::string keyed(std::string_view kind, const std::string& file, const s
         joined += part;
     };
 
+    add(std::to_string(revision));
     add(profile);
     add(file);
     add(entry);
@@ -131,10 +136,14 @@ static Error refusal(const std::string& file, slang::IBlob* said) {
         detail = {static_cast<const char*>(said->getBufferPointer()), said->getBufferSize()};
     }
 
+    // Slang starts each complaint on a line of its own, and gives a warning a place as it does an
+    // error, so the search begins at the first error.
+    auto first = detail.starts_with("error[") ? 0 : detail.find("\nerror[");
+
     // Slang writes a place as " --> name:line:column". It's read from the end, as a name given as a
     // full path has a colon of its own.
     std::string_view arrow = " --> ";
-    auto start = detail.find(arrow);
+    auto start = detail.find(arrow, first);
     if (start != std::string::npos) {
         start += arrow.size();
         auto place = detail.substr(start, detail.find('\n', start) - start);

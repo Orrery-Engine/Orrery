@@ -1,6 +1,7 @@
 // Compiling shaders and keeping them. No card is opened here, so CI runs it.
 #include "render/shader.h"
 
+#include "core/hash.h"
 #include "core/platform.h"
 
 #include <doctest/doctest.h>
@@ -42,6 +43,12 @@ constexpr const char* broken = R"([shader("pixel")]
 float4 pixel() : SV_Target {
     return missing;
 }
+)";
+
+// A warning on the first line, and the mistake on the third.
+constexpr const char* warned = R"(float helper() { int narrow = 1.5; return narrow; }
+[shader("pixel")]
+float4 pixel() : SV_Target { return missing * helper(); }
 )";
 
 
@@ -112,6 +119,12 @@ static Bytes compiled(Shaders& shaders, const char* file, const char* entry = "p
 }
 
 
+// A shader's bytes as one short word, for a program to print.
+static std::string print(const Bytes& code) {
+    return orrery::hex(orrery::fnv({reinterpret_cast<const char*>(code.data()), code.size()}));
+}
+
+
 // The repository's folder of test shaders.
 static disk::path ours() {
     return disk::path(__FILE__).parent_path().parent_path() / "gpu" / "shaders";
@@ -141,6 +154,18 @@ TEST_CASE_FIXTURE(Scratch, "a shader with a mistake says the file and the line")
     CAPTURE(outcome.error().detail);
     CHECK(outcome.error().detail.find("broken.slang") != std::string::npos);
     CHECK(outcome.error().detail.find("line 3") != std::string::npos);
+}
+
+
+TEST_CASE_FIXTURE(Scratch, "a warning ahead of a mistake doesn't take the mistake's line") {
+    spill(folder / "warned.slang", warned);
+
+    auto outcome = shaders.find("warned.slang", "pixel");
+    REQUIRE_FALSE(outcome.ok());
+    const auto& detail = outcome.error().detail;
+    CAPTURE(detail);
+    CHECK(detail.find("warning[") < detail.find("error["));
+    CHECK(detail.starts_with("warned.slang, line 3."));
 }
 
 
@@ -292,8 +317,7 @@ TEST_CASE_FIXTURE(Scratch, "two programs compiling one shader at once both get i
     CHECK(one.value().wait(patience) == 0);
     CHECK(two.value().wait(patience) == 0);
 
-    auto code = compiled(shaders, "tinted.slang");
-    CHECK(first == std::string(code.begin(), code.begin() + 4) + std::to_string(code.size()));
+    CHECK(first == print(compiled(shaders, "tinted.slang")));
     CHECK(second == first);
 }
 
@@ -311,8 +335,7 @@ TEST_CASE("childCompiles" * doctest::skip()) {
 
     Cache cache(root / "cache");
     Shaders shaders(root / "shaders", cache);
-    auto code = compiled(shaders, "tinted.slang");
-    std::printf("%.4s%zu\n", reinterpret_cast<const char*>(code.data()), code.size());
+    std::puts(print(compiled(shaders, "tinted.slang")).c_str());
     std::fflush(stdout);
     std::_Exit(0);
 }
