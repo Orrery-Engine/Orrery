@@ -19,11 +19,8 @@ constexpr double tick = 1 / 60.0;
 constexpr double sliver = 1e-9;
 
 
-Result<Ok> script::play(
-    std::span<const Step> steps,
-    const std::function<void(const Input&)>& hear,
-    const std::function<Result<bool>(double seconds)>& frame
-) {
+Result<Ok> script::play(std::span<const Step> steps, const std::function<void(const Input&)>& hear,
+                        const std::function<Result<bool>(double seconds)>& frame) {
     // Or a script's Ctrl+C would write over the person's own clipboard.
     static std::string copied;
     copied.clear();

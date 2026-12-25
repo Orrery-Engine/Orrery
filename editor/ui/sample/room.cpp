@@ -50,8 +50,7 @@ static void shade(const Pen& pen, const Box& box, float radius, std::span<const 
 
         int first = list.VtxBuffer.Size;
         list.AddRectFilled(low, high, IM_COL32_WHITE, radius * pen.scale, corners);
-        ImGui::ShadeVertsLinearColorGradientKeepAlpha(&list, first, list.VtxBuffer.Size, low,
-                                                      {low.x, high.y}, over.colour, under.colour);
+        ImGui::ShadeVertsLinearColorGradientKeepAlpha(&list, first, list.VtxBuffer.Size, low, {low.x, high.y}, over.colour, under.colour);
     }
 }
 
@@ -74,8 +73,7 @@ void sample::room(const Pen& pen, const Box& box, ImTextureID picture, double al
     shadow::draw(pen, hole, look::wide + thick, pen.look.well);
     shade(pen, hole, look::wide + thick, pen.look.wall);
 
-    pen.list->AddImageRounded(picture, pen.low(box), pen.high(box), from, to, IM_COL32_WHITE,
-                              round);
+    pen.list->AddImageRounded(picture, pen.low(box), pen.high(box), from, to, IM_COL32_WHITE, round);
     shadow::draw(pen, box, look::wide, look::viewEdge);
 }
 

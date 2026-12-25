@@ -129,23 +129,17 @@ static Input stroke(const std::string& name, bool down, Hands& hands) {
 
 // What's wrong with a name that's no key's.
 static std::string unknown(std::string_view word) {
-    return "there's no key called " + std::string(word) +
-           ". Capitals matter, as in Space, Enter, Escape, K and Left Shift.";
+    return "there's no key called " + std::string(word) + ". Capitals matter, as in Space, Enter, Escape, K and Left Shift.";
 }
 
 
 // Adds a press and release of a key such as Shift+Home, with what comes before it. When there's no
 // such key it adds nothing, and gives back the name that wasn't one.
-static std::optional<std::string_view> tap(
-    std::string_view word,
-    Hands& hands,
-    std::vector<Input>& inputs
-) {
+static std::optional<std::string_view> tap(std::string_view word, Hands& hands, std::vector<Input>& inputs) {
     std::string_view whole = word;
     std::vector<std::string> pressed;
 
-    for (auto [prefix, name, held] : {std::tuple{"Ctrl+", "Left Ctrl", hands.ctrl},
-                                      std::tuple{"Shift+", "Left Shift", hands.shift},
+    for (auto [prefix, name, held] : {std::tuple{"Ctrl+", "Left Ctrl", hands.ctrl}, std::tuple{"Shift+", "Left Shift", hands.shift},
                                       std::tuple{"Alt+", "Left Alt", hands.alt}}) {
         if (!word.starts_with(prefix)) {
             continue;
@@ -177,16 +171,10 @@ static std::optional<std::string_view> tap(
 
 // What typing these words at once sends. A word is typed when it's a number or one character, and
 // is otherwise a key. Gives back the name in the first that's neither.
-static std::optional<std::string_view> rush(
-    std::string_view words,
-    Hands& hands,
-    std::vector<Input>& inputs
-) {
+static std::optional<std::string_view> rush(std::string_view words, Hands& hands, std::vector<Input>& inputs) {
     for (auto word : split(words)) {
         // The bytes of UTF-8 that start a character are all but those from 0x80 to 0xBF.
-        auto characters = std::ranges::count_if(word, [](char byte) {
-            return (static_cast<unsigned char>(byte) & 0xC0) != 0x80;
-        });
+        auto characters = std::ranges::count_if(word, [](char byte) { return (static_cast<unsigned char>(byte) & 0xC0) != 0x80; });
 
         if (characters == 1 || number(word)) {
             Input text = made(Input::Kind::text, hands);
@@ -203,12 +191,7 @@ static std::optional<std::string_view> rush(
 
 // Reads one step, which has no space round it. The error is a sentence about what's wrong with it,
 // for read to put the line in front of.
-static Result<Step> parse(
-    std::string_view text,
-    float scale,
-    const std::filesystem::path& folder,
-    Hands& hands
-) {
+static Result<Step> parse(std::string_view text, float scale, const std::filesystem::path& folder, Hands& hands) {
     auto refused = [](std::string why) { return Error{"invalid", "", std::move(why), "", ""}; };
 
     auto space = std::min(text.find_first_of(blank), text.size());
@@ -229,13 +212,10 @@ static Result<Step> parse(
         hands.y = *y * scale;
         step.inputs.push_back(made(Input::Kind::pointer, hands));
     } else if (verb == "press" || verb == "release") {
-        int button = rest.empty() || rest == "left" ? 1 : rest == "middle" ? 2
-                     : rest == "right"              ? 3
-                                                    : 0;
+        int button = rest.empty() || rest == "left" ? 1 : rest == "middle" ? 2 : rest == "right" ? 3 : 0;
         if (!button) {
             std::string name(verb);
-            return refused(name + " on its own is the left button. The others are " + name +
-                           " middle and " + name + " right.");
+            return refused(name + " on its own is the left button. The others are " + name + " middle and " + name + " right.");
         }
 
         Input input = made(Input::Kind::button, hands);
@@ -305,8 +285,7 @@ static Result<Step> parse(
         auto found = (folder / file).lexically_normal();
         std::error_code unreadable;
         if (!std::filesystem::is_regular_file(found, unreadable)) {
-            return refused("there's no file at " + platform::spell(found) +
-                           ". A dropped file is looked for from the script's own folder.");
+            return refused("there's no file at " + platform::spell(found) + ". A dropped file is looked for from the script's own folder.");
         }
 
         Input input = made(Input::Kind::drop, hands);
@@ -324,11 +303,7 @@ static Result<Step> parse(
 }
 
 
-Result<std::vector<Step>> script::read(
-    std::string_view text,
-    float scale,
-    const std::filesystem::path& folder
-) {
+Result<std::vector<Step>> script::read(std::string_view text, float scale, const std::filesystem::path& folder) {
     // UTF-16 has a zero byte beside each plain letter, which UTF-8 would let by. ANSI, and UTF-16
     // with its mark, have bytes that no UTF-8 reader takes. Commands::apply asks the same way.
     if (text.find('\0') != std::string_view::npos || !orrery::parse(write(std::string(text))).ok()) {
@@ -363,8 +338,7 @@ Result<std::vector<Step>> script::read(
                 Error error = step.error();
                 error.path = "line " + std::to_string(line);
                 error.got = each;
-                error.detail = "Line " + std::to_string(line) + " of the script, \"" + error.got +
-                               "\": " + error.detail;
+                error.detail = "Line " + std::to_string(line) + " of the script, \"" + error.got + "\": " + error.detail;
 
                 // What follows type after a comma was most likely meant to be typed.
                 if (typing) {

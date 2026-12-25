@@ -73,12 +73,9 @@ constexpr Offer lamp[] = {
 constexpr Offer last[] = {{"play", "Play", "Run the game in the whole window"}};
 
 constexpr Offer editor[] = {
-    {"grid-nine", "Grid", "Lines on the floor", "Off"},
-    {"magnet", "Snap while dragging", "", "On", false, true},
-    {"cursor", "Select tool", "", "Q", true},
-    {"arrows-out-cardinal", "Move tool", "", "W", true, true},
-    {"arrows-clockwise", "Rotate tool", "", "E", true},
-    {"arrows-out-simple", "Scale tool", "", "R", true},
+    {"grid-nine", "Grid", "Lines on the floor", "Off"}, {"magnet", "Snap while dragging", "", "On", false, true},
+    {"cursor", "Select tool", "", "Q", true},           {"arrows-out-cardinal", "Move tool", "", "W", true, true},
+    {"arrows-clockwise", "Rotate tool", "", "E", true}, {"arrows-out-simple", "Scale tool", "", "R", true},
 };
 
 constexpr Group groups[] = {{"Lamp", lamp}, {"Last run", last}, {"Editor", editor}};
@@ -86,8 +83,7 @@ constexpr Group groups[] = {{"Lamp", lamp}, {"Last run", last}, {"Editor", edito
 
 // Calls head with each group's name and offer with each row, and how far down the list each one
 // starts, for as many as fit in this height. Gives back how far down the last of them ends.
-template <class Head, class Row>
-static float list(float most, Head head, Row offer) {
+template <class Head, class Row> static float list(float most, Head head, Row offer) {
     float down = 0;
 
     for (const Group& group : groups) {
@@ -166,9 +162,7 @@ void sample::command(const Pen& pen, const Box& room, float width, float height)
     float first = box.y + asked + inset;
     bool lit = true;
 
-    auto head = [&](float down, const Group& group) {
-        text::draw(pen, fine, start + side, first + down, named, pane.faint, group.name);
-    };
+    auto head = [&](float down, const Group& group) { text::draw(pen, fine, start + side, first + down, named, pane.faint, group.name); };
     auto offer = [&](float down, const Offer& each) {
         // The first row is the chosen one.
         if (lit) {

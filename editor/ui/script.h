@@ -45,20 +45,13 @@ struct Step {
 // The steps of a script, for a window at this scale whose dropped files are found from this folder.
 // invalid for the first step that can't be read. Its path is the line, such as "line 3", its got is
 // the step, and its detail is a sentence that has both.
-Result<std::vector<Step>> read(
-    std::string_view text,
-    float scale,
-    const std::filesystem::path& folder
-);
+Result<std::vector<Step>> read(std::string_view text, float scale, const std::filesystem::path& folder);
 
 
 // Plays the steps into the open Drawing. hear is given each input, and has to tell Dear ImGui of it.
 // frame draws one, so many seconds of the script's time after the last, and gives back whether it's
 // still moving. From here on copying and pasting stay in the program. Stops at frame's first error.
-Result<Ok> play(
-    std::span<const Step> steps,
-    const std::function<void(const window::Input&)>& hear,
-    const std::function<Result<bool>(double seconds)>& frame
-);
+Result<Ok> play(std::span<const Step> steps, const std::function<void(const window::Input&)>& hear,
+                const std::function<Result<bool>(double seconds)>& frame);
 
 } // namespace orrery::ui::script

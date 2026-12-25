@@ -51,17 +51,14 @@ inline std::optional<Size> sides(std::string_view text) {
         return std::nullopt;
     }
 
-    bool drawable = size.width >= 1 && size.width <= orrery::sideLimit && size.height >= 1 &&
-                    size.height <= orrery::sideLimit;
+    bool drawable = size.width >= 1 && size.width <= orrery::sideLimit && size.height >= 1 && size.height <= orrery::sideLimit;
     return drawable ? std::optional(size) : std::nullopt;
 }
 
 
 // Reads the command line. The error's detail is a sentence for whoever typed it.
 inline orrery::Result<Typed> flags(int count, char** words) {
-    auto refused = [](const std::string& flag, const std::string& detail) {
-        return orrery::Error{"invalid", flag, detail, "", ""};
-    };
+    auto refused = [](const std::string& flag, const std::string& detail) { return orrery::Error{"invalid", flag, detail, "", ""}; };
     Typed typed;
 
     for (int index = 1; index < count; index++) {
@@ -95,8 +92,7 @@ inline orrery::Result<Typed> flags(int count, char** words) {
         if (flag == "--size") {
             typed.size = sides(value);
             if (!typed.size) {
-                return refused(flag, "--size takes a width and a height in pixels, from 1 to " +
-                                         std::to_string(orrery::sideLimit) +
+                return refused(flag, "--size takes a width and a height in pixels, from 1 to " + std::to_string(orrery::sideLimit) +
                                          ", such as 1920x1080.");
             }
         } else if (flag == "--scale") {
@@ -110,9 +106,8 @@ inline orrery::Result<Typed> flags(int count, char** words) {
             }
             typed.scale = scale;
         } else if (value.empty() || value.starts_with("--")) {
-            return refused(flag, flag == "--shot"
-                                     ? "--shot takes the file to save, such as out.png."
-                                     : "--script takes the file to play, such as steps.script.");
+            return refused(flag, flag == "--shot" ? "--shot takes the file to save, such as out.png."
+                                                  : "--script takes the file to play, such as steps.script.");
         } else {
             (flag == "--shot" ? typed.shot : typed.script) = value;
         }

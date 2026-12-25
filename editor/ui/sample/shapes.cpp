@@ -29,12 +29,7 @@ void sample::panel(const Pen& pen, const Box& box) {
 }
 
 
-void sample::header(
-    const Pen& pen,
-    const Box& box,
-    const std::string& title,
-    const std::string& aside
-) {
+void sample::header(const Pen& pen, const Box& box, const std::string& title, const std::string& aside) {
     float left = box.x + look::side;
     text::draw(pen, strong, left, box.y, headerTall, pen.look.ink, title);
 
@@ -43,14 +38,7 @@ void sample::header(
 }
 
 
-float sample::key(
-    const Pen& pen,
-    float right,
-    float top,
-    ImU32 line,
-    ImU32 colour,
-    const std::string& name
-) {
+float sample::key(const Pen& pen, float right, float top, ImU32 line, ImU32 colour, const std::string& name) {
     float width = text::width(fine, name);
     float wide = std::max(keyTall, width + 2 * keySide);
     Box box{right - wide, top, wide, keyTall};

@@ -23,8 +23,7 @@ Picture played(const Temporary& folder, const std::string& script) {
     auto shot = folder.path / "test.png";
     std::ofstream(steps, std::ios::binary) << script;
 
-    auto ended = edit({"--sheet", "--size", "1920x1080", "--script", platform::spell(steps),
-                       "--shot", platform::spell(shot)});
+    auto ended = edit({"--sheet", "--size", "1920x1080", "--script", platform::spell(steps), "--shot", platform::spell(shot)});
     INFO(ended.printed);
     REQUIRE(ended.code == 0);
     return saved(shot);

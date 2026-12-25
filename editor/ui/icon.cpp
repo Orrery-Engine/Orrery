@@ -32,13 +32,10 @@ static const phosphor::Icon& find(std::string_view name, icon::Weight weight) {
     bool filled = weight == icon::Weight::filled;
     auto icons = filled ? phosphor::filled : phosphor::regular;
 
-    auto found = std::ranges::find(icons, name, [](const auto& icon) {
-        return std::string_view(icon.name);
-    });
+    auto found = std::ranges::find(icons, name, [](const auto& icon) { return std::string_view(icon.name); });
     if (found == icons.end()) {
         auto kind = filled ? "filled icon" : "icon";
-        throw std::invalid_argument("There's no " + std::string(kind) + " called " +
-                                    std::string(name) + " in phosphor.cpp.");
+        throw std::invalid_argument("There's no " + std::string(kind) + " called " + std::string(name) + " in phosphor.cpp.");
     }
 
     return *found;
@@ -69,15 +66,7 @@ static ImFontAtlasRectId add(const Print& print) {
 }
 
 
-void icon::draw(
-    const Pen& pen,
-    std::string_view name,
-    float x,
-    float y,
-    float size,
-    ImU32 colour,
-    Weight weight
-) {
+void icon::draw(const Pen& pen, std::string_view name, float x, float y, float size, ImU32 colour, Weight weight) {
     Print print{&find(name, weight), int(std::round(size * pen.scale))};
     auto found = places.find(print);
     if (found == places.end()) {

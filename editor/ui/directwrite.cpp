@@ -52,8 +52,7 @@ static void must(HRESULT code) {
 static IDWriteFactory6* writer() {
     static const ComPtr<IDWriteFactory6> factory = [] {
         ComPtr<IDWriteFactory6> made;
-        DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory6),
-                            reinterpret_cast<IUnknown**>(made.GetAddressOf()));
+        DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory6), reinterpret_cast<IUnknown**>(made.GetAddressOf()));
         return made;
     }();
 
@@ -75,8 +74,7 @@ static std::wstring widen(std::string_view text) {
 
 // What's said when a font can't be opened.
 static Error missing(const std::string& family) {
-    auto detail = "Windows couldn't open the font " + family +
-                  ". It's part of Windows 11, and the editor writes everything in it.";
+    auto detail = "Windows couldn't open the font " + family + ". It's part of Windows 11, and the editor writes everything in it.";
     return {"notFound", "font", detail, family, ""};
 }
 
@@ -104,9 +102,7 @@ Result<std::shared_ptr<directwrite::Face>> directwrite::open(const Cut& cut) {
     ComPtr<IDWriteFontFamily> family;
     ComPtr<IDWriteFont> font;
     if (FAILED(installed->GetFontFamily(index, &family)) ||
-        FAILED(family->GetFirstMatchingFont(DWRITE_FONT_WEIGHT(cut.weight),
-                                            DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-                                            &font)) ||
+        FAILED(family->GetFirstMatchingFont(DWRITE_FONT_WEIGHT(cut.weight), DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, &font)) ||
         FAILED(font->CreateFontFace(&face->font))) {
         return missing(cut.family);
     }
@@ -148,9 +144,8 @@ static UINT16 find(const directwrite::Face& face, uint32_t letter) {
     UINT16 glyphs[room]{};
     DWRITE_SHAPING_TEXT_PROPERTIES textAbout[1];
     DWRITE_SHAPING_GLYPH_PROPERTIES glyphAbout[room];
-    must(analyzer->GetGlyphs(&text, length, face.font.Get(), FALSE, FALSE, &script, language,
-                             nullptr, &list, &length, 1, room, &cluster, textAbout, glyphs,
-                             glyphAbout, &count));
+    must(analyzer->GetGlyphs(&text, length, face.font.Get(), FALSE, FALSE, &script, language, nullptr, &list, &length, 1, room, &cluster,
+                             textAbout, glyphs, glyphAbout, &count));
 
     return glyphs[0];
 }
@@ -159,8 +154,7 @@ static UINT16 find(const directwrite::Face& face, uint32_t letter) {
 bool directwrite::has(const Face& face, uint32_t letter) { return find(face, letter) != 0; }
 
 
-std::optional<directwrite::Letter> directwrite::draw(const Face& face, uint32_t letter,
-                                                     float shift) {
+std::optional<directwrite::Letter> directwrite::draw(const Face& face, uint32_t letter, float shift) {
     UINT16 glyph = find(face, letter);
     if (!glyph) {
         return std::nullopt;
@@ -175,9 +169,8 @@ std::optional<directwrite::Letter> directwrite::draw(const Face& face, uint32_t 
     // Grey edges and not coloured ones, as the letters of the approved page have.
     DWRITE_GLYPH_RUN run{face.font.Get(), face.pixels, 1, &glyph};
     ComPtr<IDWriteGlyphRunAnalysis> analysis;
-    must(writer()->CreateGlyphRunAnalysis(
-        &run, nullptr, DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC, DWRITE_MEASURING_MODE_NATURAL,
-        DWRITE_GRID_FIT_MODE_ENABLED, DWRITE_TEXT_ANTIALIAS_MODE_GRAYSCALE, shift, 0, &analysis));
+    must(writer()->CreateGlyphRunAnalysis(&run, nullptr, DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC, DWRITE_MEASURING_MODE_NATURAL,
+                                          DWRITE_GRID_FIT_MODE_ENABLED, DWRITE_TEXT_ANTIALIAS_MODE_GRAYSCALE, shift, 0, &analysis));
 
     RECT box{};
     must(analysis->GetAlphaTextureBounds(DWRITE_TEXTURE_ALIASED_1x1, &box));
@@ -190,8 +183,7 @@ std::optional<directwrite::Letter> directwrite::draw(const Face& face, uint32_t 
     drawn.width = box.right - box.left;
     drawn.height = box.bottom - box.top;
     drawn.cover.resize(size_t(drawn.width) * size_t(drawn.height));
-    must(analysis->CreateAlphaTexture(DWRITE_TEXTURE_ALIASED_1x1, &box, drawn.cover.data(),
-                                      UINT32(drawn.cover.size())));
+    must(analysis->CreateAlphaTexture(DWRITE_TEXTURE_ALIASED_1x1, &box, drawn.cover.data(), UINT32(drawn.cover.size())));
 
     return drawn;
 }
@@ -206,9 +198,8 @@ std::vector<float> directwrite::advances(const Face& face, std::string_view word
     auto length = UINT32(wide.size());
 
     ComPtr<IDWriteTextFormat> format;
-    must(writer()->CreateTextFormat(face.family.c_str(), nullptr, DWRITE_FONT_WEIGHT(face.weight),
-                                    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-                                    face.pixels, language, &format));
+    must(writer()->CreateTextFormat(face.family.c_str(), nullptr, DWRITE_FONT_WEIGHT(face.weight), DWRITE_FONT_STYLE_NORMAL,
+                                    DWRITE_FONT_STRETCH_NORMAL, face.pixels, language, &format));
     must(format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP));
 
     ComPtr<IDWriteTextLayout> layout;
@@ -268,25 +259,21 @@ std::vector<uint8_t> directwrite::icon(std::string_view markup, int pixels) {
     // Direct2D draws into a bitmap of Windows' imaging, which it can do with no card.
     ComPtr<IWICImagingFactory> imaging;
     ComPtr<IWICBitmap> bitmap;
-    must(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
-                          IID_PPV_ARGS(&imaging)));
-    must(imaging->CreateBitmap(side, side, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad,
-                               &bitmap));
+    must(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&imaging)));
+    must(imaging->CreateBitmap(side, side, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bitmap));
 
     ComPtr<ID2D1Factory> factory;
     ComPtr<ID2D1RenderTarget> target;
     ComPtr<ID2D1DeviceContext5> context;
     must(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, factory.GetAddressOf()));
-    must(factory->CreateWicBitmapRenderTarget(bitmap.Get(), D2D1::RenderTargetProperties(),
-                                              &target));
+    must(factory->CreateWicBitmapRenderTarget(bitmap.Get(), D2D1::RenderTargetProperties(), &target));
     must(target.As(&context));
 
     auto whole = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\" "
                  "fill=\"#fff\">" +
                  std::string(markup) + "</svg>";
     ComPtr<IStream> stream;
-    stream.Attach(SHCreateMemStream(reinterpret_cast<const BYTE*>(whole.data()),
-                                    UINT(whole.size())));
+    stream.Attach(SHCreateMemStream(reinterpret_cast<const BYTE*>(whole.data()), UINT(whole.size())));
     ComPtr<ID2D1SvgDocument> drawing;
     auto size = D2D1::SizeF(float(pixels), float(pixels));
     must(context->CreateSvgDocument(stream.Get(), size, &drawing));

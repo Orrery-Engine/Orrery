@@ -59,8 +59,7 @@ struct Folder {
 // What --state says of one input. What a kind of input has nothing to say about is left out.
 static Json told(const window::Input& input) {
     // In the order of window::Input::Kind.
-    constexpr const char* kinds[] = {"key",  "text",  "pointer", "button", "wheel",
-                                     "size", "scale", "front",   "drop",   "close"};
+    constexpr const char* kinds[] = {"key", "text", "pointer", "button", "wheel", "size", "scale", "front", "drop", "close"};
     using Kind = window::Input::Kind;
     Json::Map map{{"kind", kinds[int(input.kind)]}};
 
@@ -73,8 +72,7 @@ static Json told(const window::Input& input) {
     if (input.kind == Kind::wheel) {
         map["notches"] = input.notches;
     }
-    if (input.kind == Kind::pointer || input.kind == Kind::button || input.kind == Kind::wheel ||
-        input.kind == Kind::drop) {
+    if (input.kind == Kind::pointer || input.kind == Kind::button || input.kind == Kind::wheel || input.kind == Kind::drop) {
         map["x"] = input.x;
         map["y"] = input.y;
     }
@@ -160,8 +158,7 @@ static Result<Ok> placed(const std::filesystem::path& shot) {
         return Ok{};
     }
 
-    std::string detail = "There's no folder at " + platform::spell(folder) +
-                         " to save the shot in. Make it, or give --shot another path.";
+    std::string detail = "There's no folder at " + platform::spell(folder) + " to save the shot in. Make it, or give --shot another path.";
     return Error{"notFound", "--shot", detail, "", ""};
 }
 

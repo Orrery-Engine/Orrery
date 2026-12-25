@@ -28,8 +28,7 @@ struct Due {
         if (input.kind == Kind::pointer && pointer == place) {
             return;
         }
-        if (input.kind == Kind::pointer || input.kind == Kind::button ||
-            input.kind == Kind::wheel) {
+        if (input.kind == Kind::pointer || input.kind == Kind::button || input.kind == Kind::wheel) {
             pointer = place;
         }
         // Dear ImGui forgets the pointer when the window loses the front.

@@ -57,20 +57,17 @@ struct Placed {
 } // namespace
 
 
-Result<card::Frost> glass::make(
-    nvrhi::IDevice& device,
-    render::Shaders& shaders,
-    nvrhi::ISampler* sampler
-) {
+Result<card::Frost> glass::make(nvrhi::IDevice& device, render::Shaders& shaders, nvrhi::ISampler* sampler) {
     card::Recipe recipe{
         .file = "glass.slang",
         .vertex = "whole",
         .pixel = "shrink",
-        .bindings = {
-            nvrhi::BindingLayoutItem::PushConstants(0, sizeof(Push)),
-            nvrhi::BindingLayoutItem::Texture_SRV(0),
-            nvrhi::BindingLayoutItem::Sampler(0),
-        },
+        .bindings =
+            {
+                nvrhi::BindingLayoutItem::PushConstants(0, sizeof(Push)),
+                nvrhi::BindingLayoutItem::Texture_SRV(0),
+                nvrhi::BindingLayoutItem::Sampler(0),
+            },
         .into = fine,
     };
     auto shrink = card::make(device, shaders, recipe);
@@ -151,8 +148,7 @@ static void frost(const ImDrawList*, const ImDrawCmd* command) {
     // The same part in the small pictures, whose top left corner it fills.
     int across = (wide + shrunk - 1) / shrunk;
     int down = (tall + shrunk - 1) / shrunk;
-    auto part = nvrhi::ViewportState().addViewportAndScissorRect(
-        nvrhi::Viewport(float(across), float(down)));
+    auto part = nvrhi::ViewportState().addViewportAndScissorRect(nvrhi::Viewport(float(across), float(down)));
 
     auto wholeWidth = float(picture.width);
     auto wholeHeight = float(picture.height);
@@ -165,8 +161,7 @@ static void frost(const ImDrawList*, const ImDrawCmd* command) {
         .pixel = {1 / wholeWidth, 1 / wholeHeight},
         .pace = {1.0f / float(across), 1.0f / float(down)},
     };
-    card::draw(stage.commands, frost.shrink, frost.behind, frost.small[0], part, triangle,
-               &shrinking, sizeof(shrinking));
+    card::draw(stage.commands, frost.shrink, frost.behind, frost.small[0], part, triangle, &shrinking, sizeof(shrinking));
 
     auto sigma = [&](int pixels, int whole) {
         float each = sheet.sigma * float(pixels) / float(whole);
@@ -176,13 +171,11 @@ static void frost(const ImDrawList*, const ImDrawCmd* command) {
     Push blurring{.used = used, .pixel = speck};
     blurring.pace = {1.0f / float(across), 0};
     blurring.sigma = sigma(across, wide);
-    card::draw(stage.commands, frost.blur, frost.across, frost.small[1], part, triangle,
-               &blurring, sizeof(blurring));
+    card::draw(stage.commands, frost.blur, frost.across, frost.small[1], part, triangle, &blurring, sizeof(blurring));
 
     blurring.pace = {0, 1.0f / float(down)};
     blurring.sigma = sigma(down, tall);
-    card::draw(stage.commands, frost.blur, frost.down, frost.small[0], part, triangle,
-               &blurring, sizeof(blurring));
+    card::draw(stage.commands, frost.blur, frost.down, frost.small[0], part, triangle, &blurring, sizeof(blurring));
 
     Push showing{
         .box = {sheet.low.x, sheet.low.y, sheet.high.x - sheet.low.x, sheet.high.y - sheet.low.y},
@@ -196,8 +189,7 @@ static void frost(const ImDrawList*, const ImDrawCmd* command) {
         .glow = sheet.glass.glow,
     };
     auto view = card::view(picture, card::clip(command->ClipRect, picture));
-    card::draw(stage.commands, frost.sheet, frost.done, picture, view, square, &showing,
-               sizeof(showing));
+    card::draw(stage.commands, frost.sheet, frost.done, picture, view, square, &showing, sizeof(showing));
 }
 
 

@@ -42,7 +42,7 @@ struct Recipe {
     const char* pixel;
     std::vector<nvrhi::VertexAttributeDesc> corner; // none when the shader makes up its own
     std::vector<nvrhi::BindingLayoutItem> bindings;
-    nvrhi::BlendState::RenderTarget blend;          // or else it writes over what's there
+    nvrhi::BlendState::RenderTarget blend; // or else it writes over what's there
     nvrhi::PrimitiveType shape = nvrhi::PrimitiveType::TriangleList;
     nvrhi::Format into = format;
 };
@@ -63,13 +63,7 @@ struct Layer {
 };
 
 // Nothing when the card can't make it.
-std::optional<Layer> layer(
-    nvrhi::IDevice& device,
-    int width,
-    int height,
-    nvrhi::Format kind,
-    const char* name
-);
+std::optional<Layer> layer(nvrhi::IDevice& device, int width, int height, nvrhi::Format kind, const char* name);
 
 
 // What shadows are drawn with.
@@ -113,16 +107,8 @@ nvrhi::ViewportState view(const Layer& layer, const nvrhi::Rect& part);
 
 // Draws this many corners, which the vertex shader makes up, with some push constants. Nothing
 // happens when no part of the view may be touched.
-void draw(
-    nvrhi::ICommandList& commands,
-    const Made& made,
-    nvrhi::IBindingSet* reads,
-    const Layer& into,
-    const nvrhi::ViewportState& view,
-    uint32_t corners,
-    const void* push,
-    size_t bytes
-);
+void draw(nvrhi::ICommandList& commands, const Made& made, nvrhi::IBindingSet* reads, const Layer& into, const nvrhi::ViewportState& view,
+          uint32_t corners, const void* push, size_t bytes);
 
 } // namespace orrery::ui::card
 
@@ -138,11 +124,7 @@ Result<card::Shade> make(nvrhi::IDevice& device, render::Shaders& shaders);
 namespace orrery::ui::glass {
 
 // Makes the pipelines that glass is drawn with.
-Result<card::Frost> make(
-    nvrhi::IDevice& device,
-    render::Shaders& shaders,
-    nvrhi::ISampler* sampler
-);
+Result<card::Frost> make(nvrhi::IDevice& device, render::Shaders& shaders, nvrhi::ISampler* sampler);
 
 
 // Makes the small pictures for a picture this size. Gives back whether the card could.

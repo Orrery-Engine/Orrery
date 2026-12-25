@@ -91,8 +91,7 @@ int frames(const std::string& script) {
     REQUIRE(ended.code == 0);
 
     int count = 0;
-    for (size_t at = ended.printed.find("frame "); at != std::string::npos;
-         at = ended.printed.find("frame ", at + 1)) {
+    for (size_t at = ended.printed.find("frame "); at != std::string::npos; at = ended.printed.find("frame ", at + 1)) {
         count++;
     }
     return count;
@@ -109,8 +108,7 @@ void shut(uint32_t process) {
 
     std::filesystem::path root(windows);
     auto powershell = root / "System32/WindowsPowerShell/v1.0/powershell.exe";
-    std::string script = "if (-not (Get-Process -Id " + std::to_string(process) +
-                         ").CloseMainWindow()) { exit 1 }";
+    std::string script = "if (-not (Get-Process -Id " + std::to_string(process) + ").CloseMainWindow()) { exit 1 }";
     auto program = platform::Program::start(powershell, {"-NoProfile", "-Command", script});
     REQUIRE(program.ok());
 
@@ -201,12 +199,26 @@ TEST_CASE("a script's steps arrive in order" * doctest::skip(!gpu())) {
         said.push_back(each);
     }
 
-    std::vector<std::string> wanted{
-        "pointer",          "button down",   "button",       "wheel",
-        "key Left Alt down", "button down",  "button",       "key Left Alt",
-        "key Left Shift down", "key Home down", "key Home",  "key Left Shift",
-        "text 12.5",        "text 7",        "key Tab down", "key Tab",
-        "text 8",           "key Return down", "key Return", "drop"};
+    std::vector<std::string> wanted{"pointer",
+                                    "button down",
+                                    "button",
+                                    "wheel",
+                                    "key Left Alt down",
+                                    "button down",
+                                    "button",
+                                    "key Left Alt",
+                                    "key Left Shift down",
+                                    "key Home down",
+                                    "key Home",
+                                    "key Left Shift",
+                                    "text 12.5",
+                                    "text 7",
+                                    "key Tab down",
+                                    "key Tab",
+                                    "text 8",
+                                    "key Return down",
+                                    "key Return",
+                                    "drop"};
     CHECK(said == wanted);
 }
 
@@ -214,12 +226,12 @@ TEST_CASE("a script's steps arrive in order" * doctest::skip(!gpu())) {
 // Needs no card, as a script is read before one is asked for.
 TEST_CASE("a script with a step nobody knows stops and says which") {
     Temporary folder{L"orrery script"};
-    auto file = scripted(folder, "point 1 2\n\npres\nwait 5\n");
+    auto file = scripted(folder, "point 1 2\n\nsqueeze\nwait 5\n");
     auto ended = edit({"--sheet", "--script", file});
 
     CHECK(ended.code == 1);
-    CHECK(ended.printed.find("Line 3 of the script, \"pres\"") != std::string::npos);
-    CHECK(ended.printed.find("no step called pres") != std::string::npos);
+    CHECK(ended.printed.find("Line 3 of the script, \"squeeze\"") != std::string::npos);
+    CHECK(ended.printed.find("no step called squeeze") != std::string::npos);
 }
 
 
@@ -256,12 +268,9 @@ TEST_CASE("a script from Windows reads with its mark and line endings") {
 
 
 TEST_CASE("a step that can't be read is refused with its line") {
-    const char* wrong[] = {"point 1700",  "point 1 2 3", "point one 2", "point inf 2",
-                           "wheel",       "wait",        "wait -1",     "wait 1e9",
-                           "press top",   "key",         "key Shift+",  "key Hyper+K",
-                           "hold",        "let Nothing", "type",        "rush",
-                           "rush 7 Tba",  "drop",        "settle",      "await otis",
-                           "Point 1 2"};
+    const char* wrong[] = {"point 1700", "point 1 2 3", "point one 2", "point inf 2", "wheel",       "wait",       "wait -1",
+                           "wait 1e9",   "press top",   "key",         "key Shift+",  "key Hyper+K", "hold",       "let Nothing",
+                           "type",       "rush",        "rush 7 Tba",  "drop",        "settle",      "await otis", "Point 1 2"};
 
     for (const char* step : wrong) {
         INFO(step);
@@ -372,9 +381,8 @@ TEST_CASE("a script saved as UTF-16 is refused as a whole") {
 
         REQUIRE_FALSE(steps.ok());
         CHECK(steps.error().code == "invalid");
-        CHECK(steps.error().detail ==
-              "The script isn't saved as UTF-8. Save it again as UTF-8. In PowerShell that's "
-              "Out-File -Encoding utf8.");
+        CHECK(steps.error().detail == "The script isn't saved as UTF-8. Save it again as UTF-8. In PowerShell that's "
+                                      "Out-File -Encoding utf8.");
     }
 }
 
@@ -409,11 +417,9 @@ TEST_CASE("Esc is read as Escape") {
 
 
 TEST_CASE("a refused step says what to write instead") {
-    const std::string capitals =
-        ". Capitals matter, as in Space, Enter, Escape, K and Left Shift.";
-    const std::string point =
-        "point takes two numbers with a space between them, such as point 1700 187. A comma ends "
-        "the step.";
+    const std::string capitals = ". Capitals matter, as in Space, Enter, Escape, K and Left Shift.";
+    const std::string point = "point takes two numbers with a space between them, such as point 1700 187. A comma ends "
+                              "the step.";
 
     const std::pair<const char*, std::string> wanted[] = {
         {"key space", "there's no key called space" + capitals},
@@ -441,12 +447,12 @@ TEST_CASE("a refused step says what to write instead") {
 
 
 TEST_CASE("a line that starts with # is skipped, and later lines keep their numbers") {
-    auto steps = ui::script::read("  # why, press, pres\r\npress\r\n# type 1\r\ntype #1\r\n", 1, "");
+    auto steps = ui::script::read("  # why, press, squeeze\r\npress\r\n# type 1\r\ntype #1\r\n", 1, "");
     REQUIRE(steps.ok());
     REQUIRE(steps.value().size() == 2);
     CHECK(steps.value()[1].inputs[0].name == "#1");
 
-    auto wrong = ui::script::read("# one, two\npress\n# three\npres", 1, "");
+    auto wrong = ui::script::read("# one, two\npress\n# three\nsqueeze", 1, "");
     REQUIRE_FALSE(wrong.ok());
     CHECK(wrong.error().path == "line 4");
 }

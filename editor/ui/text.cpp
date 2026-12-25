@@ -41,7 +41,7 @@ struct Type {
 
 // In the order of Style.
 constexpr Type types[] = {
-    {look::little, regular}, {look::little, 0}, {look::little, bold}, {look::normal, regular},
+    {look::little, regular}, {look::little, 0},      {look::little, bold}, {look::normal, regular},
     {look::normal, 0},       {look::large, regular}, {look::large, 0},
 };
 
@@ -137,15 +137,7 @@ static int step(ImU32 colour) {
 }
 
 
-void text::draw(
-    const Pen& pen,
-    Style style,
-    float x,
-    float y,
-    float line,
-    ImU32 colour,
-    const std::string& words
-) {
+void text::draw(const Pen& pen, Style style, float x, float y, float line, ImU32 colour, const std::string& words) {
     // Chrome drops the odd half pixel when it centres the font's height in the line.
     auto height = directwrite::height(*faces[style]);
     float spare = std::floor((line * pen.scale - height.up - height.down) / 2);
@@ -166,8 +158,7 @@ void text::draw(
         int place = int(nearest - left * places);
         at += advance;
 
-        const ImFontGlyph& glyph =
-            *find(style, light, place)->GetFontBaked(size)->FindGlyph(ImWchar(letter));
+        const ImFontGlyph& glyph = *find(style, light, place)->GetFontBaked(size)->FindGlyph(ImWchar(letter));
         if (!glyph.Visible) {
             continue;
         }

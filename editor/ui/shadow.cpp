@@ -43,8 +43,7 @@ Result<card::Shade> shadow::make(nvrhi::IDevice& device, render::Shaders& shader
     }
 
     auto item = nvrhi::BindingSetItem::PushConstants(0, sizeof(Push));
-    auto reads = device.createBindingSet(nvrhi::BindingSetDesc().addItem(item),
-                                         made.value().layout);
+    auto reads = device.createBindingSet(nvrhi::BindingSetDesc().addItem(item), made.value().layout);
     if (!reads) {
         return card::unmade();
     }
@@ -60,8 +59,7 @@ static void cast(const ImDrawList*, const ImDrawCmd* command) {
     push.reach = {2.0f / float(stage.picture.width), 2.0f / float(stage.picture.height)};
 
     auto view = card::view(stage.picture, card::clip(command->ClipRect, stage.picture));
-    card::draw(stage.commands, stage.shade.made, stage.shade.reads, stage.picture, view, corners,
-               &push, sizeof(push));
+    card::draw(stage.commands, stage.shade.made, stage.shade.reads, stage.picture, view, corners, &push, sizeof(push));
 }
 
 

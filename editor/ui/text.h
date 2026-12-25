@@ -28,15 +28,7 @@ float width(Style style, const std::string& words);
 
 
 // Draws words from x, in a line of this height whose top is at y, all in the page's pixels.
-void draw(
-    const Pen& pen,
-    Style style,
-    float x,
-    float y,
-    float line,
-    ImU32 colour,
-    const std::string& words
-);
+void draw(const Pen& pen, Style style, float x, float y, float line, ImU32 colour, const std::string& words);
 
 } // namespace text
 

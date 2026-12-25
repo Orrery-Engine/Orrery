@@ -20,8 +20,8 @@ struct Sample {
 };
 
 constexpr Sample samples[] = {
-    {title, "17 strong"},     {typed, "17"},            {strong, "13 strong"}, {body, "13"},
-    {fineBold, "12 bold"},    {fineStrong, "12 strong"}, {fine, "12"},
+    {title, "17 strong"},      {typed, "17"}, {strong, "13 strong"}, {body, "13"}, {fineBold, "12 bold"},
+    {fineStrong, "12 strong"}, {fine, "12"},
 };
 
 

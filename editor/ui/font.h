@@ -21,12 +21,8 @@ Weights weigh(float light);
 
 // Adds a font to the atlas, for letters this bright that start this far right of a whole pixel. It
 // goes when the atlas removes it. A letter is drawn once for every font it's used in.
-ImFont* add(
-    ImFontAtlas& atlas,
-    std::shared_ptr<directwrite::Face> face,
-    float size, // in whole pixels, as Dear ImGui rounds it
-    float light,
-    float shift
-);
+ImFont* add(ImFontAtlas& atlas, std::shared_ptr<directwrite::Face> face,
+            float size, // in whole pixels, as Dear ImGui rounds it
+            float light, float shift);
 
 } // namespace orrery::ui::font

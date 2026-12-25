@@ -30,8 +30,7 @@ sample::Places sample::arrange(float width, float height) {
     bool beside = inner - look::gap - wide >= leastWide;
 
     Places places;
-    places.room = {look::gap, bar, beside ? inner - look::gap - wide : inner,
-                   std::max(height - bar - look::gap, leastTall)};
+    places.room = {look::gap, bar, beside ? inner - look::gap - wide : inner, std::max(height - bar - look::gap, leastTall)};
 
     float each = std::min(wide, inner);
     places.inspector = {0, 0, each, inspectorTall};

@@ -108,10 +108,7 @@ inline constexpr Shadow resting[] = {
 };
 
 inline constexpr Shadow lifted[] = {
-    {0, 0, 1, paint(0xffffff, 0.1f), true},
-    {1, 0, 0, paint(0xffffff, 0.1f), true},
-    {1, 2, 0, paint(0, 0.4f)},
-    {10, 28, 0, paint(0, 0.4f)},
+    {0, 0, 1, paint(0xffffff, 0.1f), true}, {1, 0, 0, paint(0xffffff, 0.1f), true}, {1, 2, 0, paint(0, 0.4f)}, {10, 28, 0, paint(0, 0.4f)},
     {24, 48, -12, paint(0, 0.7f)},
 };
 
@@ -150,11 +147,8 @@ inline constexpr Shadow resting[] = {
 };
 
 inline constexpr Shadow lifted[] = {
-    {0, 0, 1, paint(0xffffff, 0.9f), true},
-    {0, 0, 0.5f, paint(0x141428, 0.18f)},
-    {1, 3, 0, paint(0x141428, 0.12f)},
-    {10, 26, 0, paint(0x141428, 0.16f)},
-    {28, 56, -12, paint(0x141428, 0.3f)},
+    {0, 0, 1, paint(0xffffff, 0.9f), true}, {0, 0, 0.5f, paint(0x141428, 0.18f)}, {1, 3, 0, paint(0x141428, 0.12f)},
+    {10, 26, 0, paint(0x141428, 0.16f)},    {28, 56, -12, paint(0x141428, 0.3f)},
 };
 
 inline constexpr Shadow thumb[] = {
@@ -204,9 +198,7 @@ inline constexpr Shadow viewEdge[] = {{0, 0, 1, paint(0xffffff, 0.07f), true}};
 inline constexpr float thick = 3;
 
 // What floats is what's lifted, but for the longest shadow, which comes last.
-constexpr std::span<const Shadow> shorter(std::span<const Shadow> lifted) {
-    return lifted.first(lifted.size() - 1);
-}
+constexpr std::span<const Shadow> shorter(std::span<const Shadow> lifted) { return lifted.first(lifted.size() - 1); }
 
 
 inline constexpr Look dark{
@@ -232,18 +224,19 @@ inline constexpr Look dark{
     .pillShadow = night::pill,
     .wall = {},
     .well = night::well,
-    .pane = {
-        .glass = {.blur = 44, .rich = 2, .glow = 1.4f, .tint = paint(0x1e1e20, 0.6f)},
-        .shadow = night::pane,
-        .rim = night::rim,
-        .ink = paint(0xffffff, 0.94f),
-        .dim = paint(0xffffff, 0.76f),
-        .faint = paint(0xffffff, 0.64f),
-        .line = paint(0xffffff, 0.09f),
-        .lit = paint(0xffffff, 0.12f),
-        .key = paint(0xffffff, 0.13f),
-        .dimming = paint(0, 0.26f),
-    },
+    .pane =
+        {
+            .glass = {.blur = 44, .rich = 2, .glow = 1.4f, .tint = paint(0x1e1e20, 0.6f)},
+            .shadow = night::pane,
+            .rim = night::rim,
+            .ink = paint(0xffffff, 0.94f),
+            .dim = paint(0xffffff, 0.76f),
+            .faint = paint(0xffffff, 0.64f),
+            .line = paint(0xffffff, 0.09f),
+            .lit = paint(0xffffff, 0.12f),
+            .key = paint(0xffffff, 0.13f),
+            .dimming = paint(0, 0.26f),
+        },
 };
 
 inline constexpr Look day{
@@ -269,18 +262,19 @@ inline constexpr Look day{
     .pillShadow = noon::pill,
     .wall = noon::wall,
     .well = noon::well,
-    .pane = {
-        .glass = {.blur = 44, .rich = 1.5f, .glow = 1.5f, .tint = paint(0xfbfbfd, 0.84f)},
-        .shadow = noon::pane,
-        .rim = noon::rim,
-        .ink = paint(0x161618),
-        .dim = paint(0x37373c),
-        .faint = paint(0x4c4c52),
-        .line = paint(0x141428, 0.12f),
-        .lit = paint(0x141428, 0.1f),
-        .key = paint(0x141428, 0.2f),
-        .dimming = paint(0x181820, 0.16f),
-    },
+    .pane =
+        {
+            .glass = {.blur = 44, .rich = 1.5f, .glow = 1.5f, .tint = paint(0xfbfbfd, 0.84f)},
+            .shadow = noon::pane,
+            .rim = noon::rim,
+            .ink = paint(0x161618),
+            .dim = paint(0x37373c),
+            .faint = paint(0x4c4c52),
+            .line = paint(0x141428, 0.12f),
+            .lit = paint(0x141428, 0.1f),
+            .key = paint(0x141428, 0.2f),
+            .dimming = paint(0x181820, 0.16f),
+        },
 };
 
 

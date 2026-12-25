@@ -78,15 +78,12 @@ void sample::inspector(const Pen& pen, const Box& box, ImTextureID picture) {
         icon::draw(pen, "caret-down", end - fold - 2, top + hair + 16, fold, pen.look.faint);
         return top + hair + 40;
     };
-    auto name = [&](const char* words, float top) {
-        text::draw(pen, fine, left, top + drop, normalLine, pen.look.dim, words);
-    };
+    auto name = [&](const char* words, float top) { text::draw(pen, fine, left, top + drop, normalLine, pen.look.dim, words); };
 
     Box small{left, box.y + 16, portrait, portrait};
     ImVec2 from{candle.x / roomWide, candle.y / roomTall};
     ImVec2 to{candle.right() / roomWide, candle.bottom() / roomTall};
-    pen.list->AddImageRounded(picture, pen.low(small), pen.high(small), from, to, IM_COL32_WHITE,
-                              look::round * pen.scale);
+    pen.list->AddImageRounded(picture, pen.low(small), pen.high(small), from, to, IM_COL32_WHITE, look::round * pen.scale);
     ring(pen, small);
     // In the middle of the picture. The page has it higher, with the lamp's ID under it.
     text::draw(pen, title, left + 68, small.y, portrait, pen.look.ink, "Lamp");
@@ -100,8 +97,7 @@ void sample::inspector(const Pen& pen, const Box& box, ImTextureID picture) {
     for (int axis = 0; axis < 3; axis++) {
         Box each{start + float(axis) * (third + apart), top, third, field};
         value(pen, each, places[axis]);
-        text::draw(pen, fineStrong, each.x + inside, top + drop, normalLine, pen.look.axes[axis],
-                   axes[axis]);
+        text::draw(pen, fineStrong, each.x + inside, top + drop, normalLine, pen.look.axes[axis], axes[axis]);
     }
 
     top += step;
@@ -137,8 +133,7 @@ void sample::inspector(const Pen& pen, const Box& box, ImTextureID picture) {
     top += step;
     name("Lumens", top);
     value(pen, {start, top, wide, field}, "450");
-    text::draw(pen, fine, start, top + 34, littleLine, pen.look.faint,
-               "Otis set this at 14:32:07. It was 300.");
+    text::draw(pen, fine, start, top + 34, littleLine, pen.look.faint, "Otis set this at 14:32:07. It was 300.");
 
     // A plus and the words after it, with the two together in the middle.
     Box button{left, top + 76, end - left, field};

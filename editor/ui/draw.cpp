@@ -47,9 +47,7 @@ ImVec2 Pen::low(const Box& box) const { return {snap(box.x), snap(box.y)}; }
 ImVec2 Pen::high(const Box& box) const { return {snap(box.right()), snap(box.bottom())}; }
 
 
-void Pen::fill(const Box& box, float radius, ImU32 colour) const {
-    list->AddRectFilled(low(box), high(box), colour, radius * scale);
-}
+void Pen::fill(const Box& box, float radius, ImU32 colour) const { list->AddRectFilled(low(box), high(box), colour, radius * scale); }
 
 
 namespace {
@@ -102,11 +100,7 @@ struct Drawing::Inside {
 // What a corner in Dear ImGui's list is made of.
 static std::vector<nvrhi::VertexAttributeDesc> attributes() {
     auto attribute = [](const char* name, nvrhi::Format kind, size_t offset) {
-        return nvrhi::VertexAttributeDesc()
-            .setName(name)
-            .setFormat(kind)
-            .setOffset(uint32_t(offset))
-            .setElementStride(sizeof(ImDrawVert));
+        return nvrhi::VertexAttributeDesc().setName(name).setFormat(kind).setOffset(uint32_t(offset)).setElementStride(sizeof(ImDrawVert));
     };
 
     return {
@@ -156,8 +150,7 @@ Result<std::unique_ptr<Drawing>> Drawing::open(render::Renderer& renderer, Cache
 
     // Dear ImGui draws the soft edge of a thin line from its texture, which needs the smoothing.
     // Letters lie on whole pixels and come out as they are.
-    auto smooth = nvrhi::SamplerDesc().setAllFilters(true).setAllAddressModes(
-        nvrhi::SamplerAddressMode::Clamp);
+    auto smooth = nvrhi::SamplerDesc().setAllFilters(true).setAllAddressModes(nvrhi::SamplerAddressMode::Clamp);
     auto sampler = device.createSampler(smooth);
     auto commands = device.createCommandList();
     if (!sampler || !commands) {
@@ -180,9 +173,8 @@ Result<std::unique_ptr<Drawing>> Drawing::open(render::Renderer& renderer, Cache
     io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
     io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;
 
-    auto inside = std::unique_ptr<Inside>(new Inside{renderer, device, panel.value(), whole.value(),
-                                                     shade.value(), frost.value(), sampler,
-                                                     commands});
+    auto inside = std::unique_ptr<Inside>(
+        new Inside{renderer, device, panel.value(), whole.value(), shade.value(), frost.value(), sampler, commands});
     return std::unique_ptr<Drawing>(new Drawing(std::move(inside)));
 }
 
@@ -215,9 +207,8 @@ ImDrawList& Drawing::begin(int width, int height, double seconds) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0);
     ImGui::Begin("frame", nullptr,
-                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground |
-                     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove |
-                     ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBringToFrontOnFocus);
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings |
+                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBringToFrontOnFocus);
 
     return *ImGui::GetWindowDrawList();
 }
@@ -302,8 +293,7 @@ Result<ImTextureID> Drawing::add(const Picture& picture) {
     }
 
     inside->commands->open();
-    inside->commands->writeTexture(texture, 0, 0, picture.pixels.data(),
-                                   size_t(picture.width) * channels);
+    inside->commands->writeTexture(texture, 0, 0, picture.pixels.data(), size_t(picture.width) * channels);
     inside->commands->close();
     device.executeCommandList(inside->commands);
 
@@ -320,8 +310,7 @@ bool Drawing::Inside::update(ImTextureData& wanted) {
         return false;
     }
 
-    commands->writeTexture(carrier, 0, 0, wanted.GetPixelsAt(part.x, part.y),
-                           size_t(wanted.GetPitch()));
+    commands->writeTexture(carrier, 0, 0, wanted.GetPixelsAt(part.x, part.y), size_t(wanted.GetPitch()));
 
     auto from = nvrhi::TextureSlice().setWidth(part.w).setHeight(part.h);
     auto to = nvrhi::TextureSlice(from).setOrigin(part.x, part.y);
@@ -442,15 +431,13 @@ bool Drawing::Inside::record(const ImDrawData& lists) {
                 continue;
             }
 
-            auto state =
-                nvrhi::GraphicsState()
-                    .setPipeline(panel.pipeline)
-                    .setFramebuffer(target.frame)
-                    .setViewport(card::view(target, part))
-                    .addBindingSet(textures.at(command.GetTexID()).reads)
-                    .addVertexBuffer(nvrhi::VertexBufferBinding().setBuffer(corners))
-                    .setIndexBuffer(nvrhi::IndexBufferBinding().setBuffer(indices).setFormat(
-                        nvrhi::Format::R16_UINT));
+            auto state = nvrhi::GraphicsState()
+                             .setPipeline(panel.pipeline)
+                             .setFramebuffer(target.frame)
+                             .setViewport(card::view(target, part))
+                             .addBindingSet(textures.at(command.GetTexID()).reads)
+                             .addVertexBuffer(nvrhi::VertexBufferBinding().setBuffer(corners))
+                             .setIndexBuffer(nvrhi::IndexBufferBinding().setBuffer(indices).setFormat(nvrhi::Format::R16_UINT));
             commands->setGraphicsState(state);
 
             // A new state drops them, so they're given again each time.

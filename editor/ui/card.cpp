@@ -25,11 +25,7 @@ nvrhi::BlendState::RenderTarget card::over() {
 }
 
 
-Result<card::Made> card::make(
-    nvrhi::IDevice& device,
-    render::Shaders& shaders,
-    const Recipe& recipe
-) {
+Result<card::Made> card::make(nvrhi::IDevice& device, render::Shaders& shaders, const Recipe& recipe) {
     auto vertexCode = shaders.find(recipe.file, recipe.vertex);
     if (!vertexCode.ok()) {
         return vertexCode.error();
@@ -88,13 +84,7 @@ Result<card::Made> card::make(
 }
 
 
-std::optional<card::Layer> card::layer(
-    nvrhi::IDevice& device,
-    int width,
-    int height,
-    nvrhi::Format kind,
-    const char* name
-) {
+std::optional<card::Layer> card::layer(nvrhi::IDevice& device, int width, int height, nvrhi::Format kind, const char* name) {
     // Black and solid, so that's how whatever nobody draws on comes out.
     auto description = nvrhi::TextureDesc()
                            .setWidth(uint32_t(width))
@@ -120,9 +110,7 @@ std::optional<card::Layer> card::layer(
 }
 
 
-const card::Stage& card::stage() {
-    return *static_cast<const Stage*>(ImGui::GetPlatformIO().Renderer_RenderState);
-}
+const card::Stage& card::stage() { return *static_cast<const Stage*>(ImGui::GetPlatformIO().Renderer_RenderState); }
 
 
 nvrhi::Rect card::clip(const ImVec4& box, const Layer& picture) {
@@ -142,26 +130,14 @@ nvrhi::ViewportState card::view(const Layer& layer, const nvrhi::Rect& part) {
 }
 
 
-void card::draw(
-    nvrhi::ICommandList& commands,
-    const Made& made,
-    nvrhi::IBindingSet* reads,
-    const Layer& into,
-    const nvrhi::ViewportState& view,
-    uint32_t corners,
-    const void* push,
-    size_t bytes
-) {
+void card::draw(nvrhi::ICommandList& commands, const Made& made, nvrhi::IBindingSet* reads, const Layer& into,
+                const nvrhi::ViewportState& view, uint32_t corners, const void* push, size_t bytes) {
     const nvrhi::Rect& part = view.scissorRects[0];
     if (part.width() <= 0 || part.height() <= 0) {
         return;
     }
 
-    auto state = nvrhi::GraphicsState()
-                     .setPipeline(made.pipeline)
-                     .setFramebuffer(into.frame)
-                     .setViewport(view)
-                     .addBindingSet(reads);
+    auto state = nvrhi::GraphicsState().setPipeline(made.pipeline).setFramebuffer(into.frame).setViewport(view).addBindingSet(reads);
     commands.setGraphicsState(state);
     commands.setPushConstants(push, bytes);
     commands.draw(nvrhi::DrawArguments().setVertexCount(corners));

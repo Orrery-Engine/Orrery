@@ -56,9 +56,7 @@ font::Weights font::weigh(float light) {
 }
 
 
-static Loaded& loaded(const ImFontConfig* source) {
-    return *static_cast<Loaded*>(source->FontLoaderData);
-}
+static Loaded& loaded(const ImFontConfig* source) { return *static_cast<Loaded*>(source->FontLoaderData); }
 
 
 // AddFont calls this before it returns, with what add passed it.
@@ -75,9 +73,7 @@ static void end(ImFontAtlas*, ImFontConfig* source) {
 }
 
 
-static bool contains(ImFontAtlas*, ImFontConfig* source, ImWchar letter) {
-    return directwrite::has(*loaded(source).face, letter);
-}
+static bool contains(ImFontAtlas*, ImFontConfig* source, ImWchar letter) { return directwrite::has(*loaded(source).face, letter); }
 
 
 static bool measure(ImFontAtlas*, ImFontConfig* source, ImFontBaked* baked, void*) {
@@ -91,15 +87,8 @@ static bool measure(ImFontAtlas*, ImFontConfig* source, ImFontBaked* baked, void
 
 // Draws a letter and puts it in the atlas. With advance set, only how far it moves the next one
 // along is wanted.
-static bool render(
-    ImFontAtlas* atlas,
-    ImFontConfig* source,
-    ImFontBaked* baked,
-    void*,
-    ImWchar letter,
-    ImFontGlyph* glyph,
-    float* advance
-) {
+static bool render(ImFontAtlas* atlas, ImFontConfig* source, ImFontBaked* baked, void*, ImWchar letter, ImFontGlyph* glyph,
+                   float* advance) {
     const Loaded& font = loaded(source);
     auto drawn = directwrite::draw(*font.face, letter, font.shift);
     if (!drawn) {
@@ -132,21 +121,14 @@ static bool render(
     glyph->Y1 = glyph->Y0 + float(drawn->height);
     glyph->Visible = true;
     glyph->PackId = place;
-    ImFontAtlasBakedSetFontGlyphBitmap(atlas, baked, source, glyph,
-                                       ImFontAtlasPackGetRect(atlas, place), drawn->cover.data(),
+    ImFontAtlasBakedSetFontGlyphBitmap(atlas, baked, source, glyph, ImFontAtlasPackGetRect(atlas, place), drawn->cover.data(),
                                        ImTextureFormat_Alpha8, drawn->width);
 
     return true;
 }
 
 
-ImFont* font::add(
-    ImFontAtlas& atlas,
-    std::shared_ptr<directwrite::Face> face,
-    float size,
-    float light,
-    float shift
-) {
+ImFont* font::add(ImFontAtlas& atlas, std::shared_ptr<directwrite::Face> face, float size, float light, float shift) {
     static const ImFontLoader loader = [] {
         ImFontLoader made;
         made.Name = "DirectWrite";
