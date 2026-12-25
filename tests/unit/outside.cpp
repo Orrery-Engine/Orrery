@@ -568,6 +568,73 @@ TEST_CASE_FIXTURE(Edited, "an override that says what the prefab says is taken i
     CHECK(std::ranges::count_if(problems, [](const auto& each) { return each.path == "overrides.e_555555555555.light.lumens"; }) == 1);
 }
 
+TEST_CASE_FIXTURE(Edited, "a pulled prefab is logged once, with no scene, ahead of its instances") {
+    open();
+    spill(prefabFile(), cratePrefab());
+    spill(file(first), object(first, "One", instanced()));
+    spill(file(second), object(second, "Two", instanced()));
+    take({file(first), prefabFile(), file(second)});
+    const auto seq = hub->seq();
+
+    take({prefabFile()});
+    hub->rescan();
+
+    CHECK(hub->seq() == seq);
+    auto changes = log();
+    REQUIRE(changes.size() == 3);
+    CHECK(changes[0]["method"] == Json("prefab.create"));
+    CHECK(changes[0]["maker"] == Json("outside"));
+    CHECK(changes[0]["params"] == Json(Json::Map{{"id", crated}, {"name", "Crate"}}));
+    CHECK(changes[0]["scene"] == Json());
+    CHECK(changes[1]["method"] == Json("object.create"));
+    CHECK(changes[2]["method"] == Json("object.create"));
+}
+
+TEST_CASE_FIXTURE(Edited, "a maker who has done nothing has nothing to undo after a pull") {
+    open();
+    spill(prefabFile(), cratePrefab());
+    spill(file(first), object(first, "Crate", instanced()));
+    take({prefabFile(), file(first)});
+
+    auto refused = call("remy", "undo");
+
+    REQUIRE_FALSE(refused.ok());
+    CHECK(refused.error().detail == "There's nothing to undo.");
+    CHECK(has(Desk::lid(first)));
+}
+
+TEST_CASE_FIXTURE(Edited, "an undo after a pull takes back the maker's rename and keeps what was pulled") {
+    open();
+    const auto name = got(door)["name"];
+    REQUIRE(call("remy", "object.set", setting(door, "name", "\"Hatch\"")).ok());
+    spill(prefabFile(), cratePrefab());
+    spill(file(first), object(first, "Crate", instanced()));
+    take({prefabFile(), file(first)});
+
+    REQUIRE(call("remy", "undo").ok());
+
+    CHECK(got(door)["name"] == name);
+    CHECK(has(first));
+    CHECK(has(Desk::lid(first)));
+    CHECK(slurp(prefabFile()) == cratePrefab());
+    CHECK(call("remy", "undo").error().detail == "There's nothing to undo.");
+}
+
+TEST_CASE_FIXTURE(Edited, "undoing an instance placed from a pulled prefab leaves the prefab") {
+    open();
+    spill(prefabFile(), cratePrefab());
+    take({prefabFile()});
+    const auto placing = "{\"name\": \"Crate\", \"id\": \"" + first + "\", \"scene\": \"Room\", \"prefab\": \"" + crated + "\"}";
+    REQUIRE(call("remy", "object.create", placing).ok());
+
+    REQUIRE(call("remy", "undo").ok());
+
+    CHECK_FALSE(has(first));
+    CHECK(slurp(prefabFile()) == cratePrefab());
+    CHECK(call("remy", "undo").error().detail == "There's nothing to undo.");
+    CHECK(call("remy", "object.create", placing).ok());
+}
+
 TEST_CASE_FIXTURE(Edited, "a lamp that becomes an instance can't be half undone") {
     spill(prefabFile(), cratePrefab());
     remember();

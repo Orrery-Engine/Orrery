@@ -172,12 +172,11 @@ Result<Json> Hub::run(const Command& command) {
     // Only the pointers were copied under the lock. Laying out a long log would hold up every writer.
     if (command.method == "changes" && result.ok()) {
         Json::List listed;
-        for (const auto& change : found)
-            listed.push_back(Json::Map{{"seq", change->seq},
-                                       {"maker", change->maker},
-                                       {"method", change->method},
-                                       {"params", change->params},
-                                       {"scene", change->scene.text()}});
+        for (const auto& change : found) {
+            const Json scene = change->scene ? Json(change->scene.text()) : Json();
+            listed.push_back(Json::Map{
+                {"seq", change->seq}, {"maker", change->maker}, {"method", change->method}, {"params", change->params}, {"scene", scene}});
+        }
         result.value()["changes"] = std::move(listed);
     }
     return result;

@@ -231,7 +231,7 @@ void Hub::reconcile(const std::vector<Project::Document>& documents, std::set<di
     }
 }
 
-// Adds a prefab the hub hasn't got. One it has stays as it was loaded, and its file is listed while it says something else.
+// Adds and logs a prefab the hub hasn't got. One it has stays as it was, and its file is listed while it says otherwise.
 void Hub::reviewPrefab(const disk::path& path) {
     const auto file = platform::spell(path.generic_wstring());
     const auto id = Id::parse(platform::spell(path.stem()));
@@ -244,7 +244,13 @@ void Hub::reviewPrefab(const disk::path& path) {
 
     if (held == prefabs.end()) {
         if (present && id.ok())
-            if (auto read = project.prefab(id.value(), schema, migrations); read.ok()) prefabs.emplace(id.value(), std::move(read.value()));
+            if (auto read = project.prefab(id.value(), schema, migrations); read.ok()) {
+                Json params = Json::Map{{"id", id.value().text()}, {"name", read.value().name}};
+                prefabs.emplace(id.value(), std::move(read.value()));
+
+                // A stopgap until changed prefabs bring a command, so don't copy it: changes go through Commands::apply.
+                append({"prefab.create", std::move(params), outsideMaker}, {});
+            }
     } else {
         // Laid out by us, so that a change of layout and the hub's own write are no change.
         const auto read = project.prefab(id.value(), schema, migrations);
