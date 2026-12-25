@@ -1,4 +1,4 @@
-// Photographs the approved page for the light on its panels, in dark and light, at 100% and 150%, with the scene list showing, the
+// Photographs the approved page for the light on its panels, in dark and light, at 100% and 150%, with the scene list showing and the
 // shelf away, which is what the editor's own sample draws. Each is taken with the command box shut and then open. page.js takes the
 // rest and says why the browser is started the way it is. Run by Playwright, with prototypes/editor served on 8791.
 async (page) => {

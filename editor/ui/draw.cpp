@@ -420,8 +420,7 @@ bool Drawing::Inside::record(const ImDrawData& lists) {
     uint32_t corner = 0;
     uint32_t index = 0;
 
-    // For the callbacks in the lists, which is how a shadow, a sheet of glass or the view's light gets its
-    // turn.
+    // For the callbacks in the lists, which draw the shadows, the glass and the view's light.
     card::Stage stage{*commands, target, shade, frost, light};
     ImGui::GetPlatformIO().Renderer_RenderState = &stage;
 
