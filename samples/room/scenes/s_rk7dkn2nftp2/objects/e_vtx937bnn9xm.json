@@ -1,0 +1,12 @@
+{
+  "id": "e_vtx937bnn9xm",
+  "mesh": {
+    "model": "a_1rjzkn8vjs0y"
+  },
+  "name": "Ceiling",
+  "transform": {
+    "position": [0.0, 3.05, 0.0],
+    "scale": [4.0, 0.1, 5.0]
+  },
+  "v": 1
+}
