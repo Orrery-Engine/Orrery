@@ -1049,8 +1049,7 @@ TEST_CASE_FIXTURE(Desk, "a file held open partway through an undo leaves everyth
     spill(temporary, "");
     {
         Pin hold(temporary);
-        // Project says a temporary file it can't open couldn't be written.
-        CHECK(call("remy", "undo").error().code == "invalid");
+        CHECK(call("remy", "undo").error().code == "busy");
     }
     CHECK(snapshot(folder) == before);
     CHECK(hub->hash(scene) == held);

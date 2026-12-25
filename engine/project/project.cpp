@@ -313,8 +313,8 @@ static Result<Ok> swapIn(const disk::path& root, const disk::path& path, const s
     temporary += ".tmp";
 
     // overwrite asks about the temporary file itself. The swap waits for all of it, or a short file
-    // would go over the good one.
-    auto written = platform::overwrite(temporary, text);
+    // would go over the good one. It empties the file before it writes, so trying again is safe.
+    auto written = patiently([&] { return platform::overwrite(temporary, text); });
     if (!written.ok()) {
         auto error = written.error();
         error.path = spelled(path);
