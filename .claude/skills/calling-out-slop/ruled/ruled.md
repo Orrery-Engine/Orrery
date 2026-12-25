@@ -1,0 +1,19 @@
+# What the director has ruled on
+
+One picture for each design of ours the director has answered, oldest first, with their words. All but the first are the studio's dashboard.
+
+| Picture | Their answer | What they said |
+| --- | --- | --- |
+| `editor.jpg` | Liked | "really good", and they still wanted more from it |
+| `photograph.jpg` | Turned down | "it looks like AI slop design, it is supposed to have that apple / modern design to the application without the AI slop" |
+| `table.jpg` | Turned down | "I still think the design is behind", then "Also remove the generic look as well" |
+| `disc.jpg` | Turned down | "Yes, keep going" at first. Hours later, "I want it to be a proper dashboard not an 3D home page that seems like AI slop" |
+| `crowded.jpg` | Turned down | "This version doesn't look like Apple design, it needs to look aesthetic with a good layout" |
+| `candles.jpg` | Turned down | "I don't want the picture, and I feel there is no reason to add them" |
+| `cards.jpg` | Half liked | "I kind of like this dashboard design, but I think it needs major improving", and "not having text that is not needed" |
+| `glow.jpg` | Half liked | "That is better, and there is still more that needs to be changed." |
+| `late.jpg` | Turned down | "It still needs that woah factors and also don't make it look like AI slop" |
+| `timeline.jpg` | Turned down | "generic ass timeline that you keep going back to for some reason". They said it of the idea, before this version had reached them |
+| `tiles.jpg`, `cube.jpg`, `number.jpg` | Turned down | Three pages of one design, with one answer: "They feel like slop of your design" |
+
+The chief engineer adds each new ruling the day it's given, with its picture and the director's own words. A yes matters most, since there's only one.

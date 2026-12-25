@@ -21,6 +21,8 @@ Builders do the building. A builder has one job and one head at a time.
 
 Editor has a team of five in place of the general builder: a frontend builder, a backend builder, a tester who uses what was built, a UI reviewer who judges how it looks, and a UX reviewer who judges how it behaves. All five answer to the head of Editor. The `editor` page says how a piece of work goes round them.
 
+Frontend has a builder of its own, and a judge who says whether the director would turn a screen down as slop. The chief engineer starts the judge, and the `frontend` page says why.
+
 ## Words you'll meet
 
 The design is `docs/2026-12-24-engine-vision-and-design.md`. Its first section defines the engine's own words, such as maker, hub, runner, command, check and capture, and the rest of our pages use them the same way.
@@ -57,6 +59,8 @@ The builder builds it, commits, and tells the head. The head reads the whole cha
 
 In Editor, anything a person will see goes past the tester and both reviewers as well, before the head is done with it. The head's report says what each of them found.
 
+In Frontend, nothing a person will see is called good until the judge has seen it cold. The verdict goes up word for word beside the head's report.
+
 Once the head is satisfied and the pull request is marked ready, one report goes up. The head doesn't wait for CI. The chief engineer watches the gate from there, and hands out the next job without waiting for it either. When the gate is green, the chief engineer reads the report beside the brief, writes the job into the ledger and merges. When it's red, the lines that failed go back to the head as a small job. The line-by-line read is the head's. The chief engineer reads the code where the report points: a choice somebody might question, a risk, a fault that was sent back. A job that sets what every other job is judged by, such as the checks CI runs, gets read in full. A second full read of every job at the top would mean everything is read twice, and the whole stage gets a read from Quality at the end.
 
 ## When to stop and ask
@@ -92,12 +96,13 @@ A department owns folders, and a job goes to whichever department owns most of t
 | Quality | `tests/together`, the test scripts, `bench`, `docs/budgets.md`, and the read of a whole stage | Stage 0 |
 | Graphics | `engine/render`, `shaders`, and the renderer's tests in `tests/gpu` | Stage 1 |
 | Editor | The editor program, its panels, `prototypes/editor` and the look of the application | Stage 0, for design |
+| Frontend | No folder in this repository. The studio's dashboard as a person sees it, which is `website` in `VasquezAlex/Orrery-Studio` | 26 December 2026, outside the stages |
 | Interface | The HUD system and the HUD designer | Opens in stage 3 |
 | Audio | Sound events and mixing | Opens in stage 3 |
 
-The six that are open each have a page named after the department: `foundation`, `hub`, `runtime`, `quality`, `graphics` and `editor`. A head reads `heading-a-department` and a builder reads `building-a-job`. Editor's five have a page each, which the `editor` page lists. Anybody writing code reads `how-we-write-code`, and anybody writing words reads `how-we-write`. `team-messages` covers how we brief, ask and answer each other.
+The seven that are open each have a page named after the department: `foundation`, `hub`, `runtime`, `quality`, `graphics`, `editor` and `frontend`. A head reads `heading-a-department` and a builder reads `building-a-job`. Editor's five and Frontend's three have a page each as well, listed on the `editor` and `frontend` pages. Anybody writing code reads `how-we-write-code`, and anybody writing words reads `how-we-write`. `team-messages` covers how we brief, ask and answer each other.
 
-All of these pages are skills in `.claude/skills`. The agents in `.claude/agents` are the department heads, the builder, Editor's team and the three who are brought in for one piece of work, and each one starts with the pages it needs already loaded.
+All of these pages are skills in `.claude/skills`. The agents in `.claude/agents` are the department heads, the builder, Editor's team, Frontend's builder and judge, and the three who are brought in for one piece of work, and each one starts with the pages it needs already loaded.
 
 Each agent's file also lists the tools its job uses, and the agent gets those and no others. Without a list, every agent carried in the tools and pages of every other project on the laptop, which came to more than half of what it started with. If your job needs a tool you haven't got, tell the person above you. The chief engineer adds it to the file. `.claude/settings.json` switches off, for Orrery only, the plugins that belong to other projects.
 
