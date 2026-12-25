@@ -1714,3 +1714,98 @@ TEST_CASE_FIXTURE(Desk, "an edit from outside says whose value it took, and is n
     CHECK(log[1]["replaced"] == Json(Json::List{wrens}));
     CHECK(log[2]["replaced"] == Json(Json::List{outsides}));
 }
+
+
+namespace {
+
+// The name a hub gives beside its seq.
+std::string hubName(Desk& desk) { return desk.call("remy", "status").value()["hub"].asText(); }
+
+// What changes is asked by a client that last heard from the hub of that name.
+std::string following(int since, const std::string& hub) { return "{\"since\": " + std::to_string(since) + ", \"hub\": \"" + hub + "\"}"; }
+
+} // namespace
+
+TEST_CASE_FIXTURE(Desk, "a seq from a hub that has stopped is refused and a read catches up") {
+    open();
+    for (int lumens = 101; lumens <= 105; lumens++) {
+        REQUIRE(call("remy", "object.set", setting(lamp, "light.lumens", std::to_string(lumens))).ok());
+    }
+    const auto before = call("kit", "changes", R"({"since": 0})").value();
+    REQUIRE(before["seq"] == Json(5));
+    const auto old = before["hub"].asText();
+
+    open();
+    for (int lumens = 201; lumens <= 208; lumens++) {
+        REQUIRE(call("remy", "object.set", setting(lamp, "light.lumens", std::to_string(lumens))).ok());
+    }
+    const auto running = hubName(*this);
+    REQUIRE(running != old);
+
+    // An error has no room for changes, and none of its words may hand over the running hub's name.
+    auto refused = call("kit", "changes", following(5, old));
+    REQUIRE_FALSE(refused.ok());
+    const auto& error = refused.error();
+    CHECK(error.code == "stale");
+    CHECK(error.path == "hub");
+    CHECK(error.want.empty());
+    CHECK(error.got == old);
+    CHECK(error.detail.find(running) == std::string::npos);
+
+    const auto read = sceneRead(*this, "kit");
+    CHECK(read["seq"] == Json(8));
+    CHECK(read["objects"][lamp]["light"]["lumens"] == Json(208.0));
+    REQUIRE(call("remy", "object.set", setting(lamp, "light.lumens", "300")).ok());
+
+    auto next = call("kit", "changes", following(8, read["hub"].asText())).value();
+    REQUIRE(next["changes"].asList().size() == 1);
+    CHECK(next["changes"][0]["seq"] == Json(9));
+}
+
+TEST_CASE_FIXTURE(Desk, "another hub's name is refused from 0, and ahead of the hub without waiting") {
+    open();
+    const auto old = hubName(*this);
+    open();
+
+    auto fromStart = call("kit", "changes", following(0, old));
+    REQUIRE_FALSE(fromStart.ok());
+    CHECK(fromStart.error().code == "stale");
+    CHECK(fromStart.error().path == "hub");
+
+    const auto start = orrery::platform::now();
+    auto ahead = call("kit", "changes", "{\"since\": 9, \"wait\": 10000, \"hub\": \"" + old + "\"}");
+    CHECK(ahead.error().code == "stale");
+    CHECK(ahead.error().path == "hub");
+    CHECK(orrery::platform::now() - start < 5);
+
+    auto number = call("kit", "changes", R"({"since": 0, "hub": 12})");
+    CHECK(number.error().code == "invalid");
+    CHECK(number.error().path == "hub");
+}
+
+TEST_CASE_FIXTURE(Desk, "a call refused for its hub takes no notices and marks nothing as seen") {
+    open();
+    const auto old = hubName(*this);
+    open();
+    REQUIRE(call("remy", "object.set", setting(lamp, "light.lumens", "450")).ok());
+    REQUIRE(call("remy", "object.set", setting(lamp, "name", "\"Torch\"")).ok());
+    // Last, as a notice leaves with the next answer its maker gets.
+    REQUIRE(call("otis", "object.set", setting(lamp, "light.lumens", "300")).ok());
+
+    CHECK_FALSE(call("remy", "changes", following(0, old)).ok());
+    CHECK_FALSE(call("kit", "changes", following(0, old)).ok());
+
+    CHECK(call("remy", "notices").value()["notices"].asList().size() == 1);
+    auto renamed = call("kit", "object.set", setting(lamp, "name", "\"Beacon\"")).value();
+    CHECK(renamed["replaced"]["by"] == Json("remy"));
+}
+
+TEST_CASE_FIXTURE(Desk, "a hub gives one name, and it reads as text on a command line") {
+    open();
+    const auto name = hubName(*this);
+    CHECK(sceneRead(*this, "kit")["hub"] == Json(name));
+    CHECK(call("kit", "changes", following(0, name)).value()["hub"] == Json(name));
+    CHECK(name.starts_with("hub_"));
+    CHECK_FALSE(orrery::parse(name).ok());
+    CHECK_FALSE(Id::parse(name).ok());
+}
