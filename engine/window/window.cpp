@@ -300,7 +300,7 @@ static void serve(Host* host) {
 // The host, started at the first call. SDL takes the first thread that starts it for its main
 // thread for good, so there's one for the life of the process.
 static Host& host() {
-    // Never destroyed, as the thread is still using it while main's statics go. Windows ends the
+    // Never destroyed, as the thread is still using it while the program's own globals go. Windows ends the
     // thread with the process, even in the middle of a held title bar.
     static Host* only = [] {
         auto* made = new Host;
