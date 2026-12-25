@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <system_error>
 #include <utility>
@@ -486,15 +487,28 @@ Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted,
         }
     }
 
+    // New files, then files written over, then files erased, so a stopped hub loses no object. A prefab.create leaves its
+    // instance beside old files, and its undo leaves children beside the instance, and validate names both. Once the undo
+    // has written over the instance, every child is already there.
+    auto turn = [&](Id object) {
+        if (!world.has(object)) return 2;
+        const auto found = known.find(place(scene, object));
+        return found != known.end() && found->second.hash ? 1 : 0;
+    };
+    // Worked out before anything is stored, as store changes known.
+    std::vector<Id> order(changed.begin(), changed.end());
+    std::ranges::stable_sort(order, {}, turn);
+
     std::vector<Id> written;
-    for (auto object : changed) {
+    for (auto object : order) {
         auto stored = store(scene, object);
         if (stored.ok()) {
             written.push_back(object);
             continue;
         }
         back();
-        for (auto each : written) {
+        // Last written goes back first, or a hub stopped here could lose what the order above keeps.
+        for (auto each : written | std::views::reverse) {
             auto restored = store(scene, each);
             if (restored.ok()) continue;
             const auto& error = restored.error();
