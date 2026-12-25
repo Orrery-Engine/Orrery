@@ -6,10 +6,12 @@
 #include <nvrhi/d3d12.h>
 #include <nvrhi/validation.h>
 
+#include <d3dkmthk.h>
 #include <directx/d3d12sdklayers.h>
 #include <dxgi1_4.h>
 #include <dxgidebug.h>
 
+#include <algorithm>
 #include <mutex>
 #include <utility>
 
@@ -84,14 +86,41 @@ const Debug& debug() {
 }
 
 
-// A card, with what it takes to open it. device is empty when Direct3D 12 can't use the card.
+// A card, with what it takes to open it. device stays empty until the card is asked whether it
+// traces rays, and after that when Direct3D 12 can't use it.
 struct Card {
     Gpu gpu;
+    RefCountPtr<IDXGIAdapter1> adapter;
     RefCountPtr<ID3D12Device> device;
 };
 
 
-// Every card Windows lists, each with a device made on it to ask whether it traces rays.
+// Whether the entry is a display with no renderer of its own, such as a remote desktop's virtual
+// screen. Windows lists one under the name and numbers of the card that draws for it, and that
+// card has its own entry too. Two real cards of one model are two entries without this.
+bool displayOnly(LUID luid) {
+    D3DKMT_OPENADAPTERFROMLUID opened{};
+    opened.AdapterLuid = luid;
+    if (D3DKMTOpenAdapterFromLuid(&opened) < 0) {
+        return false;
+    }
+
+    D3DKMT_ADAPTERTYPE type{};
+    D3DKMT_QUERYADAPTERINFO query{};
+    query.hAdapter = opened.hAdapter;
+    query.Type = KMTQAITYPE_ADAPTERTYPE;
+    query.pPrivateDriverData = &type;
+    query.PrivateDriverDataSize = sizeof(type);
+    bool answered = D3DKMTQueryAdapterInfo(&query) >= 0;
+
+    D3DKMT_CLOSEADAPTER done{opened.hAdapter};
+    D3DKMTCloseAdapter(&done);
+
+    return answered && type.IndirectDisplayDevice && !type.RenderSupported;
+}
+
+
+// Every card Windows lists, once each, with none of them asked about rays yet.
 std::vector<Card> cards() {
     UINT flags = debug().on ? DXGI_CREATE_FACTORY_DEBUG : 0;
 
@@ -105,34 +134,43 @@ std::vector<Card> cards() {
     for (UINT index = 0; SUCCEEDED(factory->EnumAdapters1(index, &adapter)); index++) {
         DXGI_ADAPTER_DESC1 description{};
         adapter->GetDesc1(&description);
+        if (displayOnly(description.AdapterLuid)) {
+            continue;
+        }
 
         Card card;
         card.gpu.name = platform::spell(description.Description);
         card.gpu.memory = description.DedicatedVideoMemory;
         card.gpu.software = description.Flags & DXGI_ADAPTER_FLAG_SOFTWARE;
-
-        auto level = D3D_FEATURE_LEVEL_11_0;
-        if (SUCCEEDED(D3D12CreateDevice(adapter, level, IID_PPV_ARGS(&card.device)))) {
-            // Only the debug layer has this queue to report through.
-            RefCountPtr<ID3D12InfoQueue1> reports;
-            if (SUCCEEDED(card.device->QueryInterface(IID_PPV_ARGS(&reports)))) {
-                DWORD cookie = 0;
-                auto every = D3D12_MESSAGE_CALLBACK_FLAG_NONE;
-                reports->RegisterMessageCallback(heard, every, nullptr, &cookie);
-            }
-
-            // The renderer's rays are ray queries in ordinary shaders, which is tier 1.1.
-            D3D12_FEATURE_DATA_D3D12_OPTIONS5 options{};
-            auto feature = D3D12_FEATURE_D3D12_OPTIONS5;
-            HRESULT answered = card.device->CheckFeatureSupport(feature, &options, sizeof(options));
-            auto wanted = D3D12_RAYTRACING_TIER_1_1;
-            card.gpu.traces = SUCCEEDED(answered) && options.RaytracingTier >= wanted;
-        }
-
+        card.adapter = adapter;
         found.push_back(std::move(card));
     }
 
     return found;
+}
+
+
+// Makes a device on the card and asks it whether it traces rays.
+void ask(Card& card) {
+    auto level = D3D_FEATURE_LEVEL_11_0;
+    if (FAILED(D3D12CreateDevice(card.adapter, level, IID_PPV_ARGS(&card.device)))) {
+        return;
+    }
+
+    // Only the debug layer has this queue to report through.
+    RefCountPtr<ID3D12InfoQueue1> reports;
+    if (SUCCEEDED(card.device->QueryInterface(IID_PPV_ARGS(&reports)))) {
+        DWORD cookie = 0;
+        auto every = D3D12_MESSAGE_CALLBACK_FLAG_NONE;
+        reports->RegisterMessageCallback(heard, every, nullptr, &cookie);
+    }
+
+    // The renderer's rays are ray queries in ordinary shaders, which is tier 1.1.
+    D3D12_FEATURE_DATA_D3D12_OPTIONS5 options{};
+    auto feature = D3D12_FEATURE_D3D12_OPTIONS5;
+    HRESULT answered = card.device->CheckFeatureSupport(feature, &options, sizeof(options));
+    auto wanted = D3D12_RAYTRACING_TIER_1_1;
+    card.gpu.traces = SUCCEEDED(answered) && options.RaytracingTier >= wanted;
 }
 
 
@@ -174,6 +212,7 @@ void reportLiveObjects() {
 std::vector<Gpu> gpus() {
     std::vector<Gpu> listed;
     for (auto& card : cards()) {
+        ask(card);
         listed.push_back(std::move(card.gpu));
     }
 
@@ -181,24 +220,29 @@ std::vector<Gpu> gpus() {
 }
 
 
-// A real card comes ahead of the software one, and then the one with more memory wins.
-std::optional<size_t> direct3d::choose(std::span<const Gpu> cards, bool software) {
+// Goes down the cards from the best, asking each whether it traces rays, and stops at the first
+// that does. A real card comes ahead of the software one, and then more memory ahead of less.
+std::optional<size_t> direct3d::choose(std::span<const Gpu> cards, bool software, Traces traces) {
     software = software || set("ORRERY_SOFTWARE");
-    auto rank = [](const Gpu& card) { return std::pair(!card.software, card.memory); };
 
-    std::optional<size_t> best;
+    std::vector<size_t> order;
     for (size_t index = 0; index < cards.size(); index++) {
-        const Gpu& card = cards[index];
-        if (!card.traces || (card.software && !software)) {
-            continue;
-        }
-
-        if (!best || rank(card) > rank(cards[*best])) {
-            best = index;
+        if (software || !cards[index].software) {
+            order.push_back(index);
         }
     }
 
-    return best;
+    auto rank = [](const Gpu& card) { return std::pair(!card.software, card.memory); };
+    auto better = [&](size_t one, size_t other) { return rank(cards[one]) > rank(cards[other]); };
+    std::ranges::stable_sort(order, better);
+
+    for (size_t index : order) {
+        if (traces(index)) {
+            return index;
+        }
+    }
+
+    return std::nullopt;
 }
 
 
@@ -217,7 +261,11 @@ Result<direct3d::Device> direct3d::open(bool software) {
         listed.push_back(card.gpu);
     }
 
-    auto chosen = choose(listed, software);
+    // Only the cards it gets to have a device made on them, which is what takes the time.
+    auto chosen = choose(listed, software, [&](size_t index) {
+        ask(found[index]);
+        return found[index].gpu.traces;
+    });
     if (!chosen) {
         return Error{"notFound", "gpu",
                      "No graphics card here traces rays. Orrery needs an RTX 20-series, RX 6000, "

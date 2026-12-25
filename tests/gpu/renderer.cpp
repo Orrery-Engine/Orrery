@@ -18,14 +18,14 @@ static Gpu made(uint64_t memory, bool traces, bool software = false) {
 TEST_CASE("the card with the most memory that traces rays is chosen") {
     std::vector<Gpu> cards{made(2, true), made(16, false), made(8, true), made(4, true)};
 
-    CHECK(direct3d::choose(cards, true) == 2);
+    CHECK(chosen(cards, true) == 2);
 }
 
 
 TEST_CASE("the software card is chosen when nothing else will do") {
     std::vector<Gpu> cards{made(8, false), made(0, true, true)};
 
-    CHECK(direct3d::choose(cards, true) == 1);
+    CHECK(chosen(cards, true) == 1);
 }
 
 
@@ -33,21 +33,34 @@ TEST_CASE("a real card is chosen ahead of a software one") {
     // The software one is given more memory, so that memory alone would pick it.
     std::vector<Gpu> cards{made(8, true, true), made(2, true)};
 
-    CHECK(direct3d::choose(cards, true) == 1);
+    CHECK(chosen(cards, true) == 1);
 }
 
 
 TEST_CASE("nothing is chosen when no card traces rays") {
     std::vector<Gpu> cards{made(8, false), made(0, false, true)};
 
-    CHECK_FALSE(direct3d::choose(cards, true).has_value());
+    CHECK_FALSE(chosen(cards, true).has_value());
+}
+
+
+TEST_CASE("the cards are asked best first and no further than the first that traces rays") {
+    std::vector<Gpu> cards{made(2, true), made(16, false), made(8, true), made(4, true)};
+    std::vector<size_t> asked;
+
+    direct3d::choose(cards, true, [&](size_t index) {
+        asked.push_back(index);
+        return cards[index].traces;
+    });
+
+    CHECK(asked == std::vector<size_t>{1, 2});
 }
 
 
 TEST_CASE("every GPU here is listed with whether it traces rays") {
     Quiet quiet;
     auto cards = gpus();
-    auto chosen = direct3d::choose(cards, false);
+    auto pick = chosen(cards, false);
 
     bool software = false;
     for (const auto& card : cards) {
@@ -62,8 +75,8 @@ TEST_CASE("every GPU here is listed with whether it traces rays") {
     CHECK(software);
 
     std::string choice = "nothing, as no card here traces rays";
-    if (chosen) {
-        choice = cards[*chosen].name + ", as a real card comes ahead of software, then most memory";
+    if (pick) {
+        choice = cards[*pick].name + ", as a real card comes ahead of software, then most memory";
     }
 
     std::string answer = gpu() ? "yes" : "no";
