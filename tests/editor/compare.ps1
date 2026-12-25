@@ -1,6 +1,7 @@
 # Weighs the editor's letters and its glass against the approved page's, and puts the two side by
-# side with the page on the left. It's a tool and tests nothing: somebody reads what it prints and
-# looks at what it saves.
+# side with the page on the left. The page is the one with its command box open, as ours always is,
+# so both are dimmed alike. It's a tool and tests nothing: somebody reads what it prints and looks
+# at what it saves.
 #   tests/editor/compare.ps1 [-to <folder>] [-pages <folder>]
 # Build first. The pages are the pictures that prototypes/imgui-check/page.js takes, which are left
 # in the main worktree's prototypes/imgui-check/build.
@@ -33,6 +34,10 @@ $places = [ordered]@{
     'lamp'      = 1628, 60, 88, 36
 }
 
+# How much lower ours is than the page's, in the page's pixels. The page has the lamp's ID under its
+# name, and ours has the name alone in the middle of the picture.
+$lower = @{ 'Lamp, 17 strong' = 10; 'lamp' = 10 }
+
 # Places on the glass with nothing written on them, on the page or on ours.
 $bare = [ordered]@{
     'top middle' = 880, 140, 60, 24
@@ -48,9 +53,8 @@ $glass = 564, 84, 800, 640
 # The icons that are in the same place on both: copy, the fold, the axes' link and the plus from
 # the inspector, and the search from the command box.
 $icons = @(
-    @('inspector', 1870, 76, 24, 24), @('inspector', 1876, 143, 24, 24),
-    @('inspector', 1622, 247, 24, 24), @('inspector', 1670, 476, 24, 24),
-    @('palette', 640, 140, 24, 24)
+    @(1870, 76, 24, 24), @(1876, 143, 24, 24), @(1622, 247, 24, 24), @(1670, 476, 24, 24),
+    @(640, 140, 24, 24)
 )
 
 if (-not $pages) {
@@ -68,8 +72,9 @@ using System.Drawing.Drawing2D;
 public static class Pictures {
     const int gap = 16;
 
-    // The same part of both pictures, side by side and enlarged.
-    public static void Pair(Bitmap page, Bitmap ours, Rectangle box, int larger, string path) {
+    // A part of both pictures, side by side and enlarged. Ours can be some pixels lower.
+    public static void Pair(Bitmap page, Bitmap ours, Rectangle box, int lower, int larger,
+        string path) {
         int width = box.Width * larger, height = box.Height * larger;
         using var pair = new Bitmap(width * 2 + gap, height);
         using var drawing = Graphics.FromImage(pair);
@@ -79,13 +84,14 @@ public static class Pictures {
         drawing.InterpolationMode = InterpolationMode.NearestNeighbor;
         drawing.PixelOffsetMode = PixelOffsetMode.Half;
         drawing.DrawImage(page, new Rectangle(0, 0, width, height), box, GraphicsUnit.Pixel);
+        box.Offset(0, lower);
         drawing.DrawImage(ours, new Rectangle(width + gap, 0, width, height), box,
             GraphicsUnit.Pixel);
         pair.Save(path);
     }
 
     // Small pieces of the page in a row, and the same pieces of ours in a row under them.
-    public static void Rows(Bitmap[] pages, Bitmap ours, Rectangle[] boxes, int larger,
+    public static void Rows(Bitmap page, Bitmap ours, Rectangle[] boxes, int larger,
         string path) {
         int side = boxes[0].Width * larger;
         using var rows = new Bitmap(side * boxes.Length, side * 2 + gap);
@@ -96,7 +102,7 @@ public static class Pictures {
 
         for (int index = 0; index < boxes.Length; index++) {
             int left = index * side;
-            drawing.DrawImage(pages[index], new Rectangle(left, 0, side, side), boxes[index],
+            drawing.DrawImage(page, new Rectangle(left, 0, side, side), boxes[index],
                 GraphicsUnit.Pixel);
             drawing.DrawImage(ours, new Rectangle(left, side + gap, side, side), boxes[index],
                 GraphicsUnit.Pixel);
@@ -126,15 +132,15 @@ public static class Pictures {
 
     // How much light the words add to what's behind them, or take from it, as a share of what the
     // page's do. Then how far apart the two pictures are on average, as a share of the same.
-    public static double[] Weigh(Bitmap page, Bitmap ours, Rectangle box) {
+    public static double[] Weigh(Bitmap page, Bitmap ours, Rectangle box, int lower) {
         double pageGround = Light(page.GetPixel(box.X, box.Y));
-        double ourGround = Light(ours.GetPixel(box.X, box.Y));
+        double ourGround = Light(ours.GetPixel(box.X, box.Y + lower));
         double pageSum = 0, ourSum = 0, apart = 0;
 
         for (int y = box.Top; y < box.Bottom; y++) {
             for (int x = box.Left; x < box.Right; x++) {
                 double theirs = Light(page.GetPixel(x, y)) - pageGround;
-                double mine = Light(ours.GetPixel(x, y)) - ourGround;
+                double mine = Light(ours.GetPixel(x, y + lower)) - ourGround;
                 pageSum += theirs;
                 ourSum += mine;
                 apart += Math.Abs(theirs - mine);
@@ -162,12 +168,9 @@ foreach ($scale in 1.0, 1.5) {
         $name = if ($percent -eq 100) { $look } else { "$look-$percent" }
         $shot = "$to\sheet-$name.png"
 
-        $page = "$pages\page-inspector-$look-$percent.png"
-        $open = "$pages\page-palette-$look-$percent.png"
-        foreach ($each in $page, $open) {
-            if (-not (Test-Path $each)) {
-                throw "There's no $each. Take the page's with prototypes/imgui-check/page.js."
-            }
+        $page = "$pages\page-palette-$look-$percent.png"
+        if (-not (Test-Path $page)) {
+            throw "There's no $page. Take the page's pictures with prototypes/imgui-check/page.js."
         }
 
         $flags = @(if ($look -eq 'light') { '--light' })
@@ -176,43 +179,39 @@ foreach ($scale in 1.0, 1.5) {
         if ($LASTEXITCODE) { throw "orrery-editor didn't save $shot." }
 
         $theirs = [System.Drawing.Bitmap]::new($page)
-        $opened = [System.Drawing.Bitmap]::new($open)
         $ours = [System.Drawing.Bitmap]::new($shot)
         try {
             "$look at $percent%"
             foreach ($word in $words.Keys) {
                 $box = Get-Place $words[$word] $scale
-                $weight, $apart, $pageGround, $ourGround = [Pictures]::Weigh($theirs, $ours, $box)
+                $weight, $apart, $pageGround, $ourGround = [Pictures]::Weigh(
+                    $theirs, $ours, $box, $lower[$word] * $scale)
                 '  {0,-24} weight {1,5:p0} of the page, apart by {2,4:p0}, on {3:0} and {4:0}' -f `
                     $word, $weight, $apart, $pageGround, $ourGround
             }
 
             foreach ($place in $places.Keys) {
                 $box = Get-Place $places[$place] $scale
-                [Pictures]::Pair($theirs, $ours, $box, $enlarged[$scale],
+                [Pictures]::Pair($theirs, $ours, $box, $lower[$place] * $scale, $enlarged[$scale],
                     "$to\sheet-$name-$place.png")
             }
 
             "  the glass's red, green and blue, the page's first"
             foreach ($place in $bare.Keys) {
                 $box = Get-Place $bare[$place] $scale
-                $their = [Pictures]::Mean($opened, $box)
+                $their = [Pictures]::Mean($theirs, $box)
                 $our = [Pictures]::Mean($ours, $box)
                 '  {0,-24} {1,5:0.0} {2,5:0.0} {3,5:0.0}   {4,5:0.0} {5,5:0.0} {6,5:0.0}' -f (
                     @($place) + $their + $our)
             }
 
             $box = Get-Place $glass $scale
-            [Pictures]::Pair($opened, $ours, $box, 1, "$to\sheet-$name-glass.png")
+            [Pictures]::Pair($theirs, $ours, $box, 0, 1, "$to\sheet-$name-glass.png")
 
-            $from = $icons | ForEach-Object {
-                if ($_[0] -eq 'inspector') { $theirs } else { $opened }
-            }
-            $boxes = $icons | ForEach-Object { Get-Place $_[1..4] $scale }
-            [Pictures]::Rows($from, $ours, $boxes, $enlarged[$scale], "$to\sheet-$name-icons.png")
+            $boxes = $icons | ForEach-Object { Get-Place $_ $scale }
+            [Pictures]::Rows($theirs, $ours, $boxes, $enlarged[$scale], "$to\sheet-$name-icons.png")
         } finally {
             $theirs.Dispose()
-            $opened.Dispose()
             $ours.Dispose()
         }
     }
