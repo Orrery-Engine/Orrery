@@ -1,176 +1,21 @@
-#include "hub/hub.h"
-
-#include "command/command.h"
-#include "core/platform.h"
-#include "describe/builtin.h"
-#include "project/files.h"
+#include "desk.h"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
 #include <chrono>
-#include <filesystem>
-#include <fstream>
 #include <future>
 #include <map>
-#include <memory>
 #include <random>
-#include <share.h>
 #include <string>
 #include <thread>
 #include <vector>
 
-using orrery::Hub;
-using orrery::Id;
-using orrery::Json;
-namespace files = std::filesystem;
-
 namespace {
-
-const std::string room = "e_jjm925ftyp4e", door = "e_ddykaf3a78p6", lamp = "e_kk91haf11gg0";
-
-std::string slurp(const files::path& file) {
-    std::ifstream in(file, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-}
-
-void spill(const files::path& file, const std::string& text) {
-    files::create_directories(file.parent_path());
-    std::ofstream(file, std::ios::binary) << text;
-}
-
-// Every file under a folder with its bytes. The .tmp that a refused swap leaves is not one of the project's files.
-std::map<files::path, std::string> snapshot(const files::path& root) {
-    std::map<files::path, std::string> found;
-    for (const auto& entry : files::recursive_directory_iterator(root))
-        if (entry.is_regular_file() && entry.path().extension() != ".tmp") found[entry.path()] = slurp(entry.path());
-    return found;
-}
-
-// Holds a file so that nothing else can open, replace or delete it.
-struct Hold {
-    FILE* held;
-    explicit Hold(const files::path& file) : held(_wfsopen(file.c_str(), L"rb", _SH_DENYRW)) { REQUIRE(held); }
-    ~Hold() { fclose(held); }
-};
-
-// A crate with a lid.
-std::string cratePrefab() {
-    return R"({
-  "id": "p_222222222222",
-  "name": "Crate",
-  "objects": {
-    "e_444444444444": {
-      "name": "Crate"
-    },
-    "e_555555555555": {
-      "light": {},
-      "name": "Lid",
-      "parent": "e_444444444444"
-    }
-  },
-  "root": "e_444444444444",
-  "v": 1
-}
-)";
-}
-
-struct Desk {
-    files::path folder = files::temp_directory_path() / ("orrery hub " + std::to_string(orrery::platform::pid()));
-    orrery::Schema schema;
-    orrery::Migrations migrations;
-    const Id scene = Id::parse("s_8xshnvnfwaxp").value();
-    std::unique_ptr<Hub> hub;
-
-    Desk() {
-        orrery::builtin(schema);
-        files::remove_all(folder);
-        auto sample = files::path(__FILE__).parent_path().parent_path().parent_path() / "samples" / "minimal";
-        files::copy(sample, folder, files::copy_options::recursive);
-    }
-    ~Desk() {
-        std::error_code ignored;
-        files::remove_all(folder, ignored);
-    }
-
-    // Each test calls this once its files are as it wants them.
-    void open() { hub = std::move(Hub::open(folder, schema, migrations).value()); }
-
-    orrery::Result<Json> call(const std::string& maker, const std::string& method, const std::string& params = "{}") {
-        return hub->run({method, orrery::parse(params).value(), maker});
-    }
-
-    files::path file(const std::string& object, Id in = {}) const {
-        return folder / "scenes" / (in ? in : scene).text() / "objects" / (object + ".json");
-    }
-
-    // The hash of a scene as its files hold it.
-    uint64_t reloaded(Id in) const {
-        auto project = orrery::Project::open(folder).value();
-        orrery::World world(schema);
-        const auto prefabs = orrery::readPrefabs(project, schema, migrations);
-        for (const auto& record : orrery::ordered(project.read(in, schema, migrations).value()))
-            REQUIRE(orrery::put(world, record, prefabs).ok());
-        return orrery::hash(world);
-    }
-
-    // The scene as it is now, to replay the log into later. Call it before open.
-    orrery::World replay{schema};
-    orrery::Prefabs known; // the project's, and then each the log makes
-    void remember() {
-        auto project = orrery::Project::open(folder).value();
-        known = orrery::readPrefabs(project, schema, migrations);
-        for (const auto& record : orrery::ordered(project.read(scene, schema, migrations).value()))
-            REQUIRE(orrery::put(replay, record, known).ok());
-    }
-
-    // The hash after every logged command for the scene has gone into what was remembered. Once only.
-    uint64_t replayed() {
-        orrery::Commands commands(schema, migrations, known);
-        orrery::Random ids(1);
-        const auto log = call("kit", "changes", R"({"since": 0})").value();
-        for (const auto& change : log["changes"].asList()) {
-            if (change["scene"] != Json(scene.text())) continue;
-            auto done = commands.apply(replay, {change["method"].asText(), change["params"], change["maker"].asText()}, ids);
-            CHECK(done.ok());
-            if (done.ok() && done.value().prefab) known.emplace(done.value().prefab->id, *done.value().prefab);
-        }
-        return orrery::hash(replay);
-    }
-
-    // The crate prefab, and an instance of it under the room. Gives the instance's lid.
-    std::string crate(const std::string& box = "e_222222222222") {
-        spill(folder / "prefabs" / "p_222222222222.json", cratePrefab());
-        open();
-        REQUIRE(call("kit", "object.create",
-                     "{\"name\": \"Crate\", \"id\": \"" + box + "\", \"prefab\": \"p_222222222222\", \"parent\": \"" + room + "\"}")
-                    .ok());
-        return lid(box);
-    }
-    // The ID an instance of the crate gives its lid.
-    static std::string lid(const std::string& box) {
-        return orrery::derive(Id::parse(box).value(), Id::parse("e_555555555555").value()).text();
-    }
-
-    Id addScene(const std::string& name) {
-        auto made = call("remy", "scene.create", "{\"name\": \"" + name + "\"}").value();
-        return Id::parse(made["id"].asText()).value();
-    }
-
-    Json value(const std::string& object, const std::string& component, const std::string& field) {
-        return call("kit", "object.get", "{\"id\": \"" + object + "\"}").value()[component][field];
-    }
-};
 
 struct Lighting {
     double level = 1;
 };
-
-std::string idOnly(const std::string& id) { return "{\"id\": \"" + id + "\"}"; }
-
-std::string setting(const std::string& id, const std::string& path, const std::string& value) {
-    return "{\"id\": \"" + id + "\", \"path\": \"" + path + "\", \"value\": " + value + "}";
-}
 
 std::string prefabbed(const std::string& id) {
     return "{\n  \"id\": \"" + id + "\",\n  \"name\": \"Crate\",\n  \"prefab\": \"p_222222222222\",\n  \"v\": 1\n}\n";
@@ -451,7 +296,7 @@ TEST_CASE_FIXTURE(Desk, "a save refused because the file is held changes nothing
     auto before = snapshot(folder);
     auto held = hub->hash(scene);
     {
-        Hold hold(file(lamp));
+        Pin hold(file(lamp));
         CHECK(call("remy", "object.set", setting(lamp, "light.lumens", "450")).error().code == "busy");
     }
     CHECK(snapshot(folder) == before);
@@ -467,7 +312,7 @@ TEST_CASE_FIXTURE(Desk, "a delete with one file held open leaves the world, the 
     auto held = hub->hash(scene);
     {
         // The lamp's file is the last of the three to be erased.
-        Hold hold(file(lamp));
+        Pin hold(file(lamp));
         CHECK(call("remy", "object.delete", idOnly(room)).error().code == "busy");
     }
     CHECK(snapshot(folder) == before);
@@ -483,7 +328,7 @@ TEST_CASE_FIXTURE(Desk, "a file that can't be put back after a refusal is listed
     blocked += ".tmp";
     files::create_directory(blocked);
     {
-        Hold hold(file(lamp));
+        Pin hold(file(lamp));
         CHECK_FALSE(call("remy", "object.delete", idOnly(room)).ok());
     }
     REQUIRE(hub->problems().size() == 1);
@@ -792,6 +637,214 @@ TEST_CASE_FIXTURE(Desk, "every value replaced among eight makers gives one notic
     CHECK(replaced == told);
 }
 
+TEST_CASE_FIXTURE(Desk, "a delete tells the maker whose value went, with the old value") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    auto deleted = call("otis", "object.delete", idOnly(lamp)).value();
+    CHECK_FALSE(deleted.has("replaced"));
+    auto told = call("remy", "notices").value()["notices"].asList();
+    REQUIRE(told.size() == 1);
+    CHECK(told[0] ==
+          Json(Json::Map{{"object", lamp}, {"path", "light.lumens"}, {"yours", 450.0}, {"gone", true}, {"by", "otis"}, {"seq", 2}}));
+}
+
+TEST_CASE_FIXTURE(Desk, "a remove tells the maker of a value in the component") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    REQUIRE(call("otis", "object.remove", "{\"id\": \"" + lamp + "\", \"component\": \"light\"}").ok());
+    auto told = call("remy", "notices").value()["notices"].asList();
+    REQUIRE(told.size() == 1);
+    CHECK(told[0]["path"] == Json("light.lumens"));
+    CHECK(told[0]["yours"] == Json(450.0));
+    CHECK(told[0]["gone"] == Json(true));
+    CHECK_FALSE(told[0].has("theirs"));
+}
+
+TEST_CASE_FIXTURE(Desk, "a remove tells whoever created the component about it once") {
+    open();
+    auto made = call("remy", "object.create", R"({"name": "Torch", "scene": "Room", "components": {"light": {"lumens": 450}}})");
+    auto torch = made.value()["id"].asText();
+    call("remy", "object.set", setting(torch, "light.lumens", "500"));
+    REQUIRE(call("otis", "object.remove", "{\"id\": \"" + torch + "\", \"component\": \"light\"}").ok());
+    auto told = call("remy", "notices").value()["notices"].asList();
+    REQUIRE(told.size() == 1);
+    CHECK(told[0]["path"] == Json("light"));
+    CHECK(told[0]["yours"] == Json(Json::Map{{"lumens", 500.0}}));
+    CHECK(told[0]["gone"] == Json(true));
+}
+
+TEST_CASE_FIXTURE(Desk, "removing light says nothing about a component called lighting") {
+    schema.add<Lighting>("lighting", "", {orrery::field("level", &Lighting::level)});
+    spill(file(door), "{\n  \"id\": \"" + door + "\",\n  \"light\": {},\n  \"lighting\": {},\n  \"name\": \"Door\",\n  \"v\": 1\n}\n");
+    open();
+    call("remy", "object.set", setting(door, "lighting.level", "2"));
+    REQUIRE(call("otis", "object.remove", "{\"id\": \"" + door + "\", \"component\": \"light\"}").ok());
+    CHECK(call("remy", "notices").value()["notices"].asList().empty());
+}
+
+TEST_CASE_FIXTURE(Desk, "a maker who had seen a value takes it away without a notice") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    REQUIRE(call("otis", "object.get", idOnly(lamp)).ok());
+    SUBCASE("by removing") { REQUIRE(call("otis", "object.remove", "{\"id\": \"" + lamp + "\", \"component\": \"light\"}").ok()); }
+    SUBCASE("by deleting") { REQUIRE(call("otis", "object.delete", idOnly(lamp)).ok()); }
+    CHECK(call("remy", "notices").value()["notices"].asList().empty());
+}
+
+TEST_CASE_FIXTURE(Desk, "a creator who set a value later gets one notice for the whole object") {
+    open();
+    auto made = call("remy", "object.create", R"({"name": "Torch", "scene": "Room", "components": {"light": {}}})");
+    auto torch = made.value()["id"].asText();
+    call("remy", "object.set", setting(torch, "light.lumens", "450"));
+    const auto whole = call("remy", "object.get", idOnly(torch)).value();
+    REQUIRE(call("otis", "object.delete", idOnly(torch)).ok());
+    auto told = call("remy", "notices").value()["notices"].asList();
+    REQUIRE(told.size() == 1);
+    CHECK(told[0]["path"] == Json(""));
+    CHECK(told[0]["yours"] == whole);
+    CHECK(told[0]["gone"] == Json(true));
+}
+
+TEST_CASE_FIXTURE(Desk, "a delete by a maker who saw the create tells of the later set alone") {
+    open();
+    auto made = call("remy", "object.create", R"({"name": "Torch", "scene": "Room", "components": {"light": {}}})");
+    auto torch = made.value()["id"].asText();
+    REQUIRE(call("otis", "object.get", idOnly(torch)).ok());
+    call("remy", "object.set", setting(torch, "light.lumens", "450"));
+    REQUIRE(call("otis", "object.delete", idOnly(torch)).ok());
+    auto told = call("remy", "notices").value()["notices"].asList();
+    REQUIRE(told.size() == 1);
+    CHECK(told[0]["path"] == Json("light.lumens"));
+}
+
+TEST_CASE_FIXTURE(Desk, "two makers with writes in one deleted object each hear about their own") {
+    open();
+    auto made = call("remy", "object.create", R"({"name": "Torch", "scene": "Room", "components": {"light": {}}})");
+    auto torch = made.value()["id"].asText();
+    call("kit", "object.set", setting(torch, "light.lumens", "450"));
+    // Kit's set took Remy's lumens, and that notice is read here so that only the delete's are left.
+    REQUIRE(call("remy", "notices").value()["notices"].asList().size() == 1);
+    REQUIRE(call("otis", "object.delete", idOnly(torch)).ok());
+    auto remy = call("remy", "notices").value()["notices"].asList();
+    REQUIRE(remy.size() == 1);
+    CHECK(remy[0]["path"] == Json(""));
+    auto kit = call("kit", "notices").value()["notices"].asList();
+    REQUIRE(kit.size() == 1);
+    CHECK(kit[0]["path"] == Json("light.lumens"));
+    CHECK(kit[0]["yours"] == Json(450.0));
+}
+
+TEST_CASE_FIXTURE(Desk, "a delete tells the writers of objects further down") {
+    open();
+    auto under = [&](const std::string& parent) {
+        return call("kit", "object.create", "{\"name\": \"Box\", \"parent\": \"" + parent + "\"}").value()["id"].asText();
+    };
+    auto deepest = under(under(lamp));
+    call("remy", "object.set", setting(deepest, "name", "\"Coin\""));
+    REQUIRE(call("kit", "object.delete", idOnly(lamp)).ok());
+    auto told = call("remy", "notices").value()["notices"].asList();
+    REQUIRE(told.size() == 1);
+    CHECK(told[0]["object"] == Json(deepest));
+    CHECK(told[0]["path"] == Json("name"));
+    CHECK(told[0]["yours"] == Json("Coin"));
+}
+
+TEST_CASE_FIXTURE(Desk, "deleting an object says nothing about a component removed from it earlier") {
+    open();
+    REQUIRE(call("otis", "object.remove", "{\"id\": \"" + lamp + "\", \"component\": \"light\"}").ok());
+    REQUIRE(call("kit", "object.delete", idOnly(lamp)).ok());
+    CHECK(call("otis", "notices").value()["notices"].asList().empty());
+}
+
+TEST_CASE_FIXTURE(Desk, "a refused delete tells nobody") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    {
+        Pin held(file(lamp));
+        REQUIRE_FALSE(call("otis", "object.delete", idOnly(lamp)).ok());
+    }
+    CHECK(call("remy", "notices").value()["notices"].asList().empty());
+}
+
+TEST_CASE_FIXTURE(Desk, "each value taken among eight makers is told once to the one who wrote it") {
+    open();
+    constexpr int makers = 8, turns = 60;
+    const auto light = "{\"id\": \"" + lamp + "\", \"component\": \"light\"}";
+
+    std::vector<std::future<std::vector<Json>>> running;
+    for (int maker = 0; maker < makers; maker++)
+        running.push_back(std::async(std::launch::async, [&, maker] {
+            std::mt19937 random(maker);
+            auto name = "maker" + std::to_string(maker);
+            std::vector<Json> told;
+            for (int turn = 0; turn < turns; turn++) {
+                const auto lumens = std::to_string(1000 + maker * 100 + turn); // no two writes alike
+                orrery::Result<Json> done = Json();
+                switch (random() % 7) {
+                case 0:
+                    done = call(name, "object.remove", light);
+                    break;
+                case 1:
+                    done = call(name, "object.add", light);
+                    break;
+                case 2:
+                    done = call(name, "object.delete", idOnly(lamp));
+                    break;
+                case 3:
+                    done = call(name, "object.create",
+                                "{\"name\": \"Lamp\", \"scene\": \"Room\", \"id\": \"" + lamp +
+                                    "\", \"components\": {\"light\": {\"lumens\": " + lumens + "}}}");
+                    break;
+                default:
+                    done = call(name, "object.set", setting(lamp, "light.lumens", lumens));
+                }
+                if (done.ok())
+                    for (const auto& notice : done.value()["notices"].asList()) told.push_back(notice);
+            }
+            return told;
+        }));
+
+    std::map<std::string, std::vector<Json>> told; // by who was told
+    for (int maker = 0; maker < makers; maker++) told["maker" + std::to_string(maker)] = running[maker].get();
+    for (auto& [name, notices] : told) {
+        const auto last = call(name, "notices").value();
+        for (const auto& notice : last["notices"].asList()) notices.push_back(notice);
+    }
+
+    // Nobody has read anything, so a value another maker took is owed one notice, on its own or inside a wider one.
+    int owed = 0;
+    std::string writer; // of the lumens now there, if a maker wrote them
+    double lumens = 0;
+    const auto log = call("kit", "changes", R"({"since": 0})").value();
+    for (const auto& change : log["changes"].asList()) {
+        const auto maker = change["maker"].asText(), method = change["method"].asText();
+        // An add is refused while the lamp has its light, so one in the log takes nothing.
+        if (!writer.empty() && method != "object.add") {
+            const Json value(lumens);
+            int heard = 0;
+            for (const auto& notice : told[writer]) {
+                const Json& yours = notice["yours"];
+                heard += yours == value || (yours.isMap() && (yours["lumens"] == value || yours["light"]["lumens"] == value));
+            }
+            CAPTURE(writer);
+            CAPTURE(lumens);
+            CAPTURE(method);
+            CHECK(heard == (maker == writer ? 0 : 1));
+            owed += maker != writer;
+        }
+        writer.clear();
+        if (method == "object.set") {
+            writer = maker;
+            lumens = change["params"]["value"].asNumber();
+        }
+        if (method == "object.create") {
+            writer = maker;
+            lumens = change["params"]["components"]["light"]["lumens"].asNumber();
+        }
+    }
+    CHECK(owed > 0);
+}
+
 TEST_CASE_FIXTURE(Desk, "undo puts back a maker's own change and refuses when someone else wrote since") {
     open();
     call("remy", "object.set", setting(lamp, "light.lumens", "450"));
@@ -980,7 +1033,7 @@ TEST_CASE_FIXTURE(Desk, "a file held open partway through an undo leaves everyth
     temporary += ".tmp";
     spill(temporary, "");
     {
-        Hold hold(temporary);
+        Pin hold(temporary);
         // Project says a temporary file it can't open couldn't be written.
         CHECK(call("remy", "undo").error().code == "invalid");
     }
@@ -994,7 +1047,7 @@ TEST_CASE_FIXTURE(Desk, "a file held open partway through an undo leaves everyth
     // And with the object's own file held, while redo erases the three.
     before = snapshot(folder);
     {
-        Hold hold(file(lamp));
+        Pin hold(file(lamp));
         CHECK(call("remy", "redo").error().code == "busy");
     }
     CHECK(snapshot(folder) == before);
@@ -1025,7 +1078,11 @@ TEST_CASE_FIXTURE(Desk, "after an undo the earlier writer is told when their val
     CHECK(second["replaced"]["by"] == Json("otis"));
     // Nobody had written the name, so it's down to whoever undid.
     CHECK(call("remy", "object.set", setting(lamp, "name", "\"Torch\"")).value()["replaced"]["by"] == Json("kit"));
-    CHECK(call("otis", "notices").value()["notices"].asList().size() == 1);
+    // Once for the delete, and once for the value the undo brought back being replaced.
+    auto told = call("otis", "notices").value()["notices"].asList();
+    REQUIRE(told.size() == 2);
+    CHECK(told[0]["gone"] == Json(true));
+    CHECK(told[1]["theirs"] == Json(450.0));
 }
 
 TEST_CASE_FIXTURE(Desk, "a value seen before an undo put it back hasn't been seen since") {
@@ -1173,7 +1230,7 @@ TEST_CASE_FIXTURE(Desk, "a refused save during prefab.create leaves no prefab fi
     const auto before = snapshot(folder);
     const auto held = hub->hash(scene);
     {
-        Hold hold(file(lamp));
+        Pin hold(file(lamp));
         CHECK(call("remy", "prefab.create", "{\"from\": \"" + lamp + "\", \"id\": \"p_222222222222\"}").error().code == "busy");
     }
     CHECK(snapshot(folder) == before);
@@ -1190,7 +1247,7 @@ TEST_CASE_FIXTURE(Desk, "a save refused on an inner object changes nothing and t
     const auto before = snapshot(folder);
     const auto held = hub->hash(scene);
     {
-        Hold hold(file(box));
+        Pin hold(file(box));
         CHECK(call("remy", "object.set", setting(lid, "light.lumens", "300")).error().code == "busy");
     }
     CHECK(snapshot(folder) == before);
@@ -1207,7 +1264,7 @@ TEST_CASE_FIXTURE(Desk, "an instance's file that can't be put back is listed as 
     files::create_directory(blocked);
     {
         // The lamp's file is erased after the crate's.
-        Hold hold(file(lamp));
+        Pin hold(file(lamp));
         CHECK_FALSE(call("remy", "object.delete", idOnly(room)).ok());
     }
     REQUIRE(hub->problems().size() == 1);

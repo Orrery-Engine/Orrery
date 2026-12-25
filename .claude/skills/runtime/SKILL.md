@@ -30,3 +30,7 @@ Something will read the clock or iterate in memory order without anybody noticin
 ## Lessons
 
 A paced run starts ticking before its link is listening. Windows can be slow to start the link's thread, and on a loaded laptop we've seen that take up to 2.6 seconds. Two tests failed by chance over it. A test of a linked run now looks at whether its change was heard, tries a longer run when it wasn't, and never counts on it having arrived.
+
+A test that opens a window shares the screen with the real mouse. On GitHub the mouse sat where our window opened, and Windows reported a pointer that no test had sent. Three tests took it for their own. A window test looks for the input it posted, and never takes the first one that comes.
+
+A slow PowerShell looks like a hang. The window tests are driven by small scripts, and one run took 153 seconds while another worktree was building, against about 40 after it. Look at what else the laptop is doing before you hunt for a lock.
