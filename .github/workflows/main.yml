@@ -66,3 +66,38 @@ jobs:
         needs: owed
         if: ${{ !cancelled() && needs.owed.outputs.run != 'false' }}
         uses: ./.github/workflows/ci-build.yml
+
+    # Opens an issue when the full run doesn't pass, or adds to the one that's open. A run that hits its time limit can
+    # end as cancelled, so anything but a pass counts. To turn this off, delete this job.
+    tell:
+        needs: build
+        if: ${{ always() && needs.build.result != 'success' && needs.build.result != 'skipped' }}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 5
+        permissions:
+            contents: read
+            # The only job in the repo's CI that can write an issue.
+            issues: write
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - shell: pwsh
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  GH_REPO: ${{ github.repository }}
+                  # Anybody's branch name can be in it, so it comes in here and never into the script's text.
+                  SUBJECT: ${{ github.event.head_commit.message }}
+                  ENDED: ${{ needs.build.result }}
+                  RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+              run: |
+                  $red = ./.github/scripts/red.ps1 $env:SUBJECT $env:GITHUB_SHA $env:RUN $env:ENDED
+                  $open = gh issue list --state open --limit 1000 --json number,title | ConvertFrom-Json |
+                      Where-Object title -CEQ $red.title | Select-Object -First 1
+                  if ($open) {
+                      gh issue comment $open.number --body $red.body
+                  } else {
+                      gh issue create --title $red.title --body $red.body
+                  }
+                  exit $LASTEXITCODE

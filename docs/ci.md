@@ -24,7 +24,7 @@ When the pull request ran every test, or changed nothing that can change the bui
 
 `gate` titles its notice "Ran every test" or "Skipped some tests", and `main.yml` reads that title from the branch's last commit. `owed.ps1` decides. When the title is missing, GitHub doesn't answer or the script fails, everything runs. The titles are written in `ci.yml` and read in `owed.ps1`, and `tests/rules.ps1` fails when they don't match.
 
-Nobody is told when `main` goes red, so somebody has to look.
+When that full run doesn't pass, `main.yml` opens an issue called "main is red", naming the merge and linking the run. If one is already open it adds a comment there. `red.ps1` writes the text and can be run by hand to see it. Close the issue once a full run on `main` has passed, or the next failure is added to the old one. To turn this off, delete the job called `tell` in `main.yml`. It's the only job in CI with `issues: write`.
 
 ## What's kept between runs
 

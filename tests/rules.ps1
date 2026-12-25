@@ -11,6 +11,7 @@ $builds = "$PSScriptRoot/../.github/scripts/builds.ps1"
 $summary = "$PSScriptRoot/../.github/scripts/summary.ps1"
 $reach = "$PSScriptRoot/../.github/scripts/reach.ps1"
 $owed = "$PSScriptRoot/../.github/scripts/owed.ps1"
+$red = "$PSScriptRoot/../.github/scripts/red.ps1"
 $hooks = (Resolve-Path "$PSScriptRoot/../.githooks").ProviderPath
 $scratch = Join-Path ([IO.Path]::GetTempPath()) "orrery rules $PID"
 $failures = [Collections.Generic.List[string]]::new()
@@ -668,6 +669,16 @@ renderer.cpp(84): MESSAGE: gpu() says yes
     foreach ($title in 'true = ''Skipped some tests''', 'false = ''Ran every test''') {
         Confirm-That ($gate.Contains($title)) "gate writes the title that owed.ps1 reads: $title" 'ci.yml has another'
     }
+
+    # What the issue about a red main says.
+    $page = 'https://example.com/runs/7'
+    $said = & $red 'Merge pull request #61 from someone/`$(whoami) @everyone' 'abc1234' $page 'failure'
+    $passed = $said.title -ceq 'main is red' -and $said.body.StartsWith('The merge of #61 (abc1234) got a full run on `main`, and it failed.')
+    Confirm-That ($passed -and $said.body.Contains("($page)")) 'a red main names the merge and links the run' $said.body
+    Confirm-That (-not ($said.body -match 'whoami|everyone')) "a branch's name stays out of the issue" $said.body
+    $said = & $red "Set the lamp`n`nMerge pull request #61 from x" 'abc1234' $page 'cancelled'
+    $passed = $said.body.StartsWith('Commit abc1234 got') -and $said.body.Contains('ran out of time')
+    Confirm-That $passed 'a run that was cut off, for a commit that is no merge, says both' $said.body
 
     # The summary, with what run.ps1 leaves behind. Each log is a run of the named tests.
     function Get-Summary($full, $planned, $logged) {
