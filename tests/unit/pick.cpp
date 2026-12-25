@@ -1,6 +1,5 @@
 #include "editor/pick.h"
 
-#include "asset/gltf.h"
 #include "core/platform.h"
 #include "describe/builtin.h"
 #include "world/pose.h"
@@ -445,19 +444,11 @@ TEST_CASE_FIXTURE(Level, "a model whose next export is broken is still met by it
 }
 
 
-// The importer refuses such a number, but a bake read back from the cache isn't checked for one.
-TEST_CASE_FIXTURE(Level, "a model whose box isn't a number is bounded by its ball") {
-    Id model = asset("box.gltf", box());
-    auto opened = Gltf::open(root / "project/models/box.gltf");
-    REQUIRE(opened.ok());
-
-    Model damaged = triangles({{-1, -1, 0}, {1, -1, 0}, {0, 1, 0}});
-    damaged.box = {{-1, -1, 0}, {notANumber, 1, 0}};
-    REQUIRE(cache.keep(opened.value().key(), pack(damaged)).ok());
-    REQUIRE(models.wait(model).ok());
-
+TEST_CASE_FIXTURE(Level, "an object too large to have a box is bounded by its ball") {
+    // The model reaches 2 m each way, and 2 * 1e308 is past the largest double.
     Id crate = place({0, 0, -5});
-    mesh(crate, model);
+    mesh(crate, loaded("large.gltf", built({R"({"mesh":0,"scale":[4,4,4]})"})));
+    scale(crate, {1e308, 1e308, 1e308});
 
     check(bounds(world, models, crate), {-0.125, -0.125, -5.125}, {0.125, 0.125, -4.875});
 }
