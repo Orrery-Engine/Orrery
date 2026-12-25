@@ -345,6 +345,17 @@ TEST_CASE("childFloods" * doctest::skip()) {
 }
 
 
+// Many empty lines and then gone, to keep the reader busy to the last. Too few for any to be dropped.
+constexpr int chatter = 10'000;
+
+TEST_CASE("childChatters" * doctest::skip()) {
+    // A byte a line, so that what's still in the pipe at the end holds as many lines as it can.
+    REQUIRE(_setmode(_fileno(stdout), _O_BINARY) != -1);
+    say(std::string(chatter, '\n'));
+    quit(0);
+}
+
+
 // Two and a half times the longest line, and no newline.
 TEST_CASE("childRambles" * doctest::skip()) {
     say(std::string(5 * 512 * 1024, 'a'));
@@ -588,6 +599,21 @@ TEST_CASE("a program nobody reads isn't held up, and its oldest lines are droppe
     CHECK(dropped + count == 2'000'001);
     // Each empty one still costs something to keep, so a good half of them went.
     CHECK(count < 1'000'000);
+}
+
+
+// Taken flat out from the start, so that line can find the program ended while the reader is still behind.
+TEST_CASE("no line is lost when a program ends while its lines are being taken") {
+    // Only the last moment of each program can lose one, so there are many. With finish no longer emptying the pipe, this
+    // failed 10 times in 20, so a pass here is a good sign and a failure is a real loss.
+    for (int run = 0; run < 30; run++) {
+        auto program = started(playing("childChatters"));
+        int count = 0;
+        while (program.line(patience)) {
+            count++;
+        }
+        CHECK(count == chatter);
+    }
 }
 
 
