@@ -1,14 +1,13 @@
 # The test programs, one for each department, and the labels that say which tests a change reaches.
 
-# The test files compile with no optimising, which is where most of their compile time went. The
-# engine keeps /O2. CMake reads these flags once for a whole folder, which is why the tests have a
-# CMakeLists.txt of their own.
-set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "/Od /DNDEBUG")
+# The test files compile with no optimising, which is what cl does unless told, and which is where
+# most of their compile time went. The engine keeps /O2, and so does hubTests, further down. CMake
+# reads these flags once for a whole folder, so the tests have a CMakeLists.txt of their own.
+set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "/DNDEBUG")
 # Beside orrery-run and the shader DLLs, where the scripts and dev.ps1 look for them.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 
-# doctest's main, compiled once for every program but gpuTests. They all reuse its precompiled
-# header too.
+# doctest's main, compiled once for every program but gpuTests.
 add_library(testMain OBJECT unit/main.cpp)
 target_link_libraries(testMain PUBLIC doctest::doctest)
 target_precompile_headers(testMain PRIVATE pch.h)
@@ -26,7 +25,6 @@ function(addTests name pattern)
 
     add_executable(${name} ${files})
     target_link_libraries(${name} PRIVATE testMain ${ARGN})
-    target_precompile_headers(${name} REUSE_FROM testMain)
     # Every program that opens a project needs this one.
     target_sources(${name} PRIVATE ${CMAKE_SOURCE_DIR}/cmake/longPaths.manifest)
     add_test(NAME ${name} COMMAND ${name} WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
@@ -36,6 +34,12 @@ addTests(runnerTests "/together/runner\\.cpp$" hub link sim project httplib::htt
 # The rest of together starts hubs and talks to them.
 addTests(hubTests "/(unit/(command|hub|workspace|prefab|outside)|together/[^/]+)\\.cpp$"
     command hub link httplib::httplib)
+# A function in one of our headers is compiled into the test files as well as the engine, and the
+# linker keeps the test files' copy. With no optimising, that made the hub three times slower to
+# read a big scene, and these tests took 70 seconds longer, more than they saved in compiling.
+target_compile_options(hubTests PRIVATE /O2 /Ob1)
+# A precompiled header has to be compiled with the same options as the files that use it.
+target_precompile_headers(hubTests PRIVATE pch.h)
 addTests(runtimeTests "/unit/(sim|window)\\.cpp$" sim window)
 addTests(graphicsTests "/unit/shader\\.cpp$" render)
 # tree.cpp opens projects.
@@ -48,9 +52,14 @@ add_dependencies(runnerTests orrery-run)
 # Its cases ask for a card before main, which costs every start seconds, so they have a program.
 file(GLOB_RECURSE gpuFiles CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/gpu/*.cpp)
 add_executable(gpuTests ${gpuFiles})
-# render keeps NVRHI to itself, and these read the headers it uses inside. meshes.cpp sends commands.
+# render keeps NVRHI to itself, and these read the headers it uses inside. meshes.cpp sends
+# commands.
 target_link_libraries(gpuTests PRIVATE render command nvrhi doctest::doctest)
-target_precompile_headers(gpuTests REUSE_FROM testMain)
+
+foreach(program IN ITEMS
+    runnerTests runtimeTests graphicsTests editorTests foundationTests gpuTests)
+    target_precompile_headers(${program} REUSE_FROM testMain)
+endforeach()
 
 # Each script straight in tests is a test of the built programs, which it finds in build/dev.
 # rules.ps1 reads no program, and CI runs it before anything is built.
