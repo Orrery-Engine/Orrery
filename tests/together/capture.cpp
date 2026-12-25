@@ -1,4 +1,5 @@
-// Takes pictures with orrery-run, as somebody would, on copies of samples/room.
+// Takes pictures with orrery-run and with orrery capture, as somebody would, on copies of
+// samples/room.
 
 #include "running.h"
 
@@ -25,6 +26,8 @@ const std::string camera = "e_9ct8fk8t3mhf", table = "e_5m0yt9q6sax0", crate = "
 
 // The arguments of a small picture from the room's camera.
 const std::string small = " camera=Camera size=160x90 ";
+// Everything orrery capture has to be told.
+const std::string shooting = "scene=Room camera=Camera size=160x90 out=shot.png";
 // The eight who move boxes while a capture is taken.
 constexpr int writers = 8;
 // In steps of a colour channel, how far two pictures of one level may be apart on one card.
@@ -49,6 +52,12 @@ struct Room : Folder {
     }
 
     std::string capture(const std::string& name) const { return "capture=" + quoted(name); }
+
+    // orrery capture, typed by somebody standing in from.
+    Ran typed(const std::string& arguments, const files::path& from,
+              const files::path& program = root / "build" / "dev" / "orrery.exe") const {
+        return shell("cd /d \"" + from.string() + "\" && \"" + program.string() + "\" capture " + arguments + " --maker remy");
+    }
 
     // Gives the runners a cache of their own. A card that's opened keeps its shaders there, so the
     // folder shows whether one was.
@@ -449,6 +458,137 @@ TEST_CASE_FIXTURE(Room, "on a machine with no GPU the runner exits with code 2 a
     CHECK(ran.exit == 2);
     CHECK(ran.out.isNull());
     CHECK(ran.err["code"] == Json("notFound"));
+    CHECK(ran.err["path"] == Json("gpu"));
+    CHECK_FALSE(files::exists(folder / "shot.png"));
+}
+
+TEST_CASE_FIXTURE(Room, "with a hub, orrery captures what the hub holds and gives its seq" * doctest::skip(!gpu())) {
+    Serving serving(*this);
+    const Json moved = Json::List{0.5, 0.25, -0.5};
+    serving.send("object.set", Json::Map{{"id", crate}, {"path", "transform.position"}, {"value", moved}});
+    // The files say what the hub holds, until one is changed behind its back.
+    auto held = run("scene=Room ticks=0" + small + capture("held.png"));
+    give(crate, "transform", Json::Map{{"position", Json::List{-1.0, 0.25, -0.5}}});
+    auto filed = run("scene=Room ticks=0" + small + capture("filed.png"));
+
+    auto ran = typed(shooting, folder);
+
+    INFO(orrery::write(ran.err));
+    REQUIRE(held.exit == 0);
+    REQUIRE(filed.exit == 0);
+    REQUIRE(ran.exit == 0);
+    CHECK(ran.out["seq"] == Json(serving.hub->seq()));
+    CHECK(ran.out["world"] == held.out["world"]);
+    CHECK_FALSE(ran.out["world"] == filed.out["world"]);
+    CHECK(apart(picture("shot.png"), picture("held.png")) <= alike);
+}
+
+TEST_CASE_FIXTURE(Room, "with no hub, orrery captures the files after the ticks asked for" * doctest::skip(!gpu())) {
+    auto cache = unopened();
+
+    auto still = typed(shooting, folder);
+    give(crate, "transform", Json::Map{{"position", Json::List{-1.0, 0.25, -0.5}}});
+    auto later = typed(shooting + " tick=3", folder);
+
+    INFO(orrery::write(still.err), orrery::write(later.err));
+    REQUIRE(still.exit == 0);
+    REQUIRE(later.exit == 0);
+    CHECK(still.out["ticks"] == Json(0));
+    CHECK(later.out["ticks"] == Json(3));
+    CHECK(later.out["captures"][0]["tick"] == Json(3));
+    CHECK_FALSE(still.out.has("seq"));
+    CHECK_FALSE(still.out["world"] == later.out["world"]);
+    // The runner was told of the same cache, so it sees the environment orrery was given.
+    CHECK(files::exists(cache));
+}
+
+TEST_CASE_FIXTURE(Room, "a hub.json left by a dead hub doesn't stop orrery capture" * doctest::skip(!gpu())) {
+    // Held on to, so that Windows gives its ID to nobody else meanwhile.
+    auto gone = orrery::platform::Program::start("C:/Windows/System32/where.exe", {});
+    REQUIRE(gone.ok());
+    REQUIRE(gone.value().wait(10));
+    files::create_directories(folder / ".orrery");
+    REQUIRE(orrery::Address{gone.value().pid(), 1, token}.write(folder).ok());
+
+    auto ran = typed(shooting, folder);
+
+    INFO(orrery::write(ran.err));
+    CHECK(ran.exit == 0);
+    CHECK(files::exists(folder / "shot.png"));
+}
+
+TEST_CASE_FIXTURE(Room, "orrery capture takes out from the folder somebody is in" * doctest::skip(!gpu())) {
+    auto ran = typed(shooting, folder / "models");
+
+    INFO(orrery::write(ran.err));
+    REQUIRE(ran.exit == 0);
+    const auto file = folder / "models" / "shot.png";
+    CHECK(ran.out["captures"][0]["file"] == Json(orrery::platform::spell(file)));
+    CHECK(files::exists(file));
+    CHECK_FALSE(files::exists(folder / "shot.png"));
+}
+
+TEST_CASE_FIXTURE(Room, "orrery capture refuses by the word somebody typed") {
+    const auto refused = [&](const std::string& arguments, const std::string& code, const std::string& path) {
+        auto ran = typed(arguments, folder);
+        INFO(arguments, " said ", orrery::write(ran.err));
+        CHECK(ran.exit == 1);
+        CHECK(ran.out.isNull());
+        CHECK(ran.err["code"] == Json(code));
+        CHECK(ran.err["path"] == Json(path));
+        return ran.err;
+    };
+
+    refused("camera=Camera size=160x90 out=shot.png", "invalid", "scene");
+    refused("scene=Room size=160x90 out=shot.png", "invalid", "camera");
+    refused("scene=Room camera=Camera out=shot.png", "invalid", "size");
+    refused("scene=Room camera=Camera size=160x90", "invalid", "out");
+    refused(shooting + " colour=red", "unknown", "colour");
+    refused("scene=Room camera=Camera size=160x90 out=gone/shot.png", "notFound", "out");
+    refused("scene=Room camera=Camera size=160x90 out=shot.jpg", "invalid", "out");
+    refused("scene=Room camera=Camera size=160x90 out=", "invalid", "out");
+    refused(shooting + " tick=-1", "range", "tick");
+    refused(shooting + " tick=soon", "invalid", "tick");
+    // A value that reads as a number reaches the runner as it was typed.
+    auto number = refused("scene=Room camera=1.50 size=160x90 out=shot.png", "notFound", "camera");
+    CHECK(number["got"] == Json("1.50"));
+}
+
+TEST_CASE_FIXTURE(Room, "orrery capture starts the runner beside it and says when that one won't do") {
+    const auto beside = folder / "beside";
+    const auto program = beside / "orrery.exe";
+    files::create_directories(beside);
+    files::copy_file(root / "build" / "dev" / "orrery.exe", program);
+
+    auto missing = typed(shooting, folder, program);
+    INFO(orrery::write(missing.err));
+    CHECK(missing.exit == 1);
+    CHECK(missing.err["code"] == Json("notFound"));
+    CHECK(missing.err["path"] == Json(orrery::platform::spell(beside / "orrery-run.exe")));
+
+    // A program that fails in words of its own.
+    files::copy_file("C:/Windows/System32/where.exe", beside / "orrery-run.exe");
+    auto other = typed(shooting, folder, program);
+    INFO(orrery::write(other.err));
+    // where exits with 2 on an argument it can't read, and the code is passed on.
+    CHECK(other.exit == 2);
+    CHECK(other.out.isNull());
+    CHECK(other.err["code"] == Json("invalid"));
+    CHECK(other.err["path"] == Json("orrery-run"));
+}
+
+TEST_CASE_FIXTURE(Room, "with no GPU orrery capture exits with the runner's code 2" * doctest::skip(real())) {
+    // CI asks for the software renderer, which would draw.
+#pragma warning(suppress : 4996) // nothing changes the environment while it is read
+    const wchar_t* set = _wgetenv(L"ORRERY_SOFTWARE");
+    const std::wstring before = set ? set : L"";
+    _wputenv_s(L"ORRERY_SOFTWARE", L"");
+
+    auto ran = typed(shooting, folder);
+    _wputenv_s(L"ORRERY_SOFTWARE", before.c_str());
+
+    CHECK(ran.exit == 2);
+    CHECK(ran.out.isNull());
     CHECK(ran.err["path"] == Json("gpu"));
     CHECK_FALSE(files::exists(folder / "shot.png"));
 }

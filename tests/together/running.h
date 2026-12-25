@@ -1,5 +1,5 @@
 // What the tests that start orrery-run share: a folder to start it on, and a hub serving that folder
-// from inside the test. The build puts orrery-run in build/dev.
+// from inside the test. The build puts the programs in build/dev.
 #pragma once
 
 #include "core/platform.h"
@@ -51,13 +51,17 @@ struct Folder {
 
     std::string quoted(const std::string& name) const { return "\"" + (folder / name).string() + "\""; }
 
-    // Safe to call on several threads at once.
     Ran run(const std::string& arguments) const {
+        const auto program = root / "build" / "dev" / "orrery-run.exe";
+        return shell("\"" + program.string() + "\" \"" + folder.string() + "\" " + arguments);
+    }
+
+    // Runs a line as cmd reads it. Safe to call on several threads at once.
+    Ran shell(const std::string& command) const {
         static std::atomic<int> started = 0;
         const auto errors = folder / ("errors" + std::to_string(started++) + ".txt");
-        const auto program = root / "build" / "dev" / "orrery-run.exe";
         // cmd takes the outer pair of quotes off and leaves the ones inside.
-        const auto line = "\"\"" + program.string() + "\" \"" + folder.string() + "\" " + arguments + " 2>\"" + errors.string() + "\"\"";
+        const auto line = "\"" + command + " 2>\"" + errors.string() + "\"\"";
         auto pipe = _popen(line.c_str(), "rb");
         std::string said;
         char part[4096];

@@ -47,9 +47,9 @@ addTests(graphicsTests "/unit/shader\\.cpp$" render)
 addTests(editorTests "/unit/(fields|letters|tree|pick|gizmo|drag)\\.cpp$" editor project asset)
 # Foundation's takes every file left, so it comes last. platform.cpp includes httplib.h.
 addTests(foundationTests "." core describe world project asset httplib::httplib)
-# tests/together/runner.cpp and capture.cpp start it.
+# tests/together/runner.cpp and capture.cpp start orrery-run, and capture.cpp starts orrery too.
 add_dependencies(runnerTests orrery-run)
-add_dependencies(captureTests orrery-run)
+add_dependencies(captureTests orrery-run orrery)
 
 # Its cases ask for a card before main, which costs every start seconds, so they have a program.
 file(GLOB_RECURSE gpuFiles CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/gpu/*.cpp)

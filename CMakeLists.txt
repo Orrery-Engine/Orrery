@@ -164,7 +164,7 @@ add_executable(orrery-hub apps/hub/main.cpp)
 target_link_libraries(orrery-hub PRIVATE core describe hub project)
 target_sources(orrery-hub PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 
-add_executable(orrery apps/cli/main.cpp)
+add_executable(orrery apps/cli/main.cpp apps/cli/capture.cpp)
 target_link_libraries(orrery PRIVATE bench core describe command hub link project)
 target_sources(orrery PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 
