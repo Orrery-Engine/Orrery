@@ -7,10 +7,10 @@
 namespace orrery::ui {
 
 // From the panel's top to its first row, the height of a row, and the width of the column that
-// names the styles, which is the inspector's.
+// names the styles.
 constexpr float start = 44;
 constexpr float row = 36;
-constexpr float names = 84;
+constexpr float names = 64;
 
 
 // A style, and what the panel calls it.

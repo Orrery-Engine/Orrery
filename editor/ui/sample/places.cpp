@@ -12,12 +12,14 @@ namespace orrery::ui {
 // The height of the bar along the top.
 constexpr float bar = 44;
 
-// A panel's width, and how tall each of them is. The inspector's is the page's own. The other two
-// take up what's left under it in a window 1080 tall.
+// The inspector's width, and that of the column on the left, where the page has its scene list.
 constexpr float wide = 360;
+constexpr float list = 256;
+
+// How tall each panel is. The inspector's is the page's own, and the other two fit their rows.
 constexpr float inspectorTall = 474;
 constexpr float lettersTall = 310;
-constexpr float iconsTall = 228;
+constexpr float iconsTall = 324;
 
 // The least the room can be. Any smaller and the glass over it would hide it, and any lower the
 // inspector wouldn't fit beside it.
@@ -27,10 +29,15 @@ constexpr float leastTall = 480;
 
 sample::Places sample::arrange(float width, float height) {
     float inner = width - 2 * look::gap;
+    float tall = std::max(height - bar - look::gap, leastTall);
     bool beside = inner - look::gap - wide >= leastWide;
+    bool listed = inner - 2 * look::gap - wide - list >= leastWide && tall >= lettersTall + look::gap + iconsTall;
+
+    float left = listed ? look::gap + list + look::gap : look::gap;
+    float right = beside ? width - look::gap - wide - look::gap : width - look::gap;
 
     Places places;
-    places.room = {look::gap, bar, beside ? inner - look::gap - wide : inner, std::max(height - bar - look::gap, leastTall)};
+    places.room = {left, bar, right - left, tall};
 
     float each = std::min(wide, inner);
     places.inspector = {0, 0, each, inspectorTall};
@@ -39,8 +46,17 @@ sample::Places sample::arrange(float width, float height) {
 
     float down = bar;
     std::vector<Box*> under;
+    std::vector<Box*> rest{&places.inspector, &places.letters, &places.icons};
 
-    for (Box* panel : {&places.inspector, &places.letters, &places.icons}) {
+    if (listed) {
+        places.letters = {look::gap, bar, list, lettersTall};
+        // Down to the room's foot, as the page's scene list goes.
+        float top = places.letters.bottom() + look::gap;
+        places.icons = {look::gap, top, list, places.room.bottom() - top};
+        rest = {&places.inspector};
+    }
+
+    for (Box* panel : rest) {
         if (!beside || down + panel->h > places.room.bottom()) {
             under.push_back(panel);
             continue;
