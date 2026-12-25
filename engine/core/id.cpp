@@ -45,3 +45,5 @@ std::string Id::text() const {
 }
 
 } // namespace orrery
+
+// A line for timing CI. It never merges.
