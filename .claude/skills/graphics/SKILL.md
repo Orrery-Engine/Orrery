@@ -81,6 +81,8 @@ The laptop's NVIDIA driver is set to turn vertical sync off for every program, s
 
 NVRHI crashes when it opens a command list on a card that has been taken away. Ask `direct3d::removed` before each piece of work. Anything in `editor/ui` that draws on the device itself has to ask too.
 
+NVRHI leaves depth clipping off unless a pipeline asks for it. A level camera exactly over a box's edge then lost the whole floor in front of it, as a corner level with the camera came out with a `w` of -0 and the card dropped its triangles. Every pipeline on our list asks for it now. A test that draws should stand its camera on a round number at least once, since a millimetre to the side hides this.
+
 A shadow ray that starts on its own surface doesn't always show. With job 22's 1 mm bias taken out, a flat floor under a sun 45 degrees up still passed, speck count and all. Only a sun 10 degrees up caught it, so a test of shadow rays has a low sun in it.
 
 Time a small cost against a noisy laptop inside one program, taking turns. Two builds of job 22 gave `refresh` anything from 11 to 27 ms, and once the branch came out faster than `main`. The same program doing it both ways, 400 times each in turn, gave a steady 3.5 to 4 ms.

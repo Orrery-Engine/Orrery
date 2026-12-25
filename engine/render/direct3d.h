@@ -87,7 +87,8 @@ bool present(Chain& chain);
 std::optional<Error> removed(nvrhi::IDevice& device);
 
 
-// Takes a renderer's card away, for a test, with Direct3D's own call for trying this.
+// Takes a renderer's card away, for a test, with Direct3D's own call for trying this. The software
+// card is left to finish what it was given first.
 void lose(Renderer& renderer);
 
 
