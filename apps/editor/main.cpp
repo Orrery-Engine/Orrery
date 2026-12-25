@@ -3,25 +3,31 @@
 
 #include "asset/cache.h"
 #include "asset/models.h"
+#include "core/json.h"
 #include "core/platform.h"
+#include "flags.h"
 #include "project/project.h"
 #include "render/direct3d.h"
 #include "render/renderer.h"
 #include "ui/draw.h"
+#include "ui/due.h"
 #include "ui/input.h"
 #include "ui/look.h"
+#include "ui/script.h"
 #include "ui/sheet.h"
 #include "ui/text.h"
 #include "window/window.h"
 
-#include <charconv>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <vector>
 
 using namespace orrery;
 
@@ -31,117 +37,12 @@ constexpr int fine = 0;
 constexpr int failed = 1;
 constexpr int noCard = 2;
 
-// The scales the page's pixels can be drawn at. Beyond them a panel has no room or no letters.
-constexpr double leastScale = 0.5;
-constexpr double mostScale = 4;
-
-// The frames drawn once something has happened. Dear ImGui takes one or two more to settle.
-constexpr int settling = 3;
-
-// Seconds between those frames in a shot, which has no clock of its own.
-constexpr double tick = 1 / 60.0;
-
 // Seconds that a window with nothing to draw sleeps before it looks again. Any input wakes it.
 constexpr double asleep = 3600;
-
-
-struct Size {
-    int width = 0, height = 0;
-};
 
 // A shot's size, and a window's that fits a laptop's screen with its title bar and the taskbar.
 constexpr Size pictured{1920, 1080};
 constexpr Size opened{1600, 900};
-
-
-// What somebody typed.
-struct Typed {
-    bool sheet = false, light = false;
-    std::optional<Size> size;    // in pixels
-    std::optional<double> scale; // or else the screen's, and 1 for a shot
-    std::filesystem::path shot;  // empty for a window
-};
-
-
-static Error refused(const std::string& flag, const std::string& detail) {
-    return {"invalid", flag, detail, "", ""};
-}
-
-
-// Two sides in pixels, as 1920x1080. Nothing for anything else.
-static std::optional<Size> sides(std::string_view text) {
-    Size size;
-    const char* end = text.data() + text.size();
-
-    auto width = std::from_chars(text.data(), end, size.width);
-    if (width.ec != std::errc() || width.ptr == end || *width.ptr != 'x') {
-        return std::nullopt;
-    }
-
-    auto height = std::from_chars(width.ptr + 1, end, size.height);
-    if (height.ec != std::errc() || height.ptr != end) {
-        return std::nullopt;
-    }
-
-    bool drawable = size.width >= 1 && size.width <= sideLimit && size.height >= 1 &&
-                    size.height <= sideLimit;
-    return drawable ? std::optional(size) : std::nullopt;
-}
-
-
-// Reads the command line. The error's detail is a sentence for whoever typed it.
-static Result<Typed> split(int count, char** words) {
-    Typed typed;
-
-    for (int index = 1; index < count; index++) {
-        std::string flag = words[index];
-        if (flag == "--sheet") {
-            typed.sheet = true;
-            continue;
-        }
-        if (flag == "--light") {
-            typed.light = true;
-            continue;
-        }
-        if (flag != "--size" && flag != "--scale" && flag != "--shot") {
-            return refused(flag, "orrery-editor takes nothing called " + flag +
-                                     ". It takes --sheet, --size 1920x1080, --scale 1.5, --light "
-                                     "and --shot out.png.");
-        }
-
-        // The rest are followed by a value.
-        std::string value = index + 1 < count ? words[++index] : "";
-
-        if (flag == "--size") {
-            typed.size = sides(value);
-            if (!typed.size) {
-                return refused(flag, "--size takes a width and a height in pixels, from 1 to " +
-                                         std::to_string(sideLimit) + ", such as 1920x1080.");
-            }
-        } else if (flag == "--scale") {
-            double scale = 0;
-            const char* end = value.data() + value.size();
-            auto read = std::from_chars(value.data(), end, scale);
-            bool whole = read.ec == std::errc() && read.ptr == end;
-            // Written so that nan is refused too.
-            if (!whole || !(scale >= leastScale && scale <= mostScale)) {
-                return refused(flag, "--scale takes a number from 0.5 to 4, such as 1.5.");
-            }
-            typed.scale = scale;
-        } else {
-            if (value.empty() || value.starts_with("--")) {
-                return refused(flag, "--shot takes the file to save, such as out.png.");
-            }
-            typed.shot = value;
-        }
-    }
-
-    if (!typed.sheet) {
-        return refused("", "There's nothing to open yet but the sample, with --sheet.");
-    }
-
-    return typed;
-}
 
 
 // A folder of this run's own, taken away when it ends.
@@ -155,13 +56,63 @@ struct Folder {
 };
 
 
-// Draws the sheet, for as many frames as it's asked to.
+// What --state says of one input. What a kind of input has nothing to say about is left out.
+static Json told(const window::Input& input) {
+    // In the order of window::Input::Kind.
+    constexpr const char* kinds[] = {"key",  "text",  "pointer", "button", "wheel",
+                                     "size", "scale", "front",   "drop",   "close"};
+    using Kind = window::Input::Kind;
+    Json::Map map{{"kind", kinds[int(input.kind)]}};
+
+    if (!input.name.empty()) {
+        map["name"] = input.name;
+    }
+    if (input.button) {
+        map["button"] = input.button;
+    }
+    if (input.kind == Kind::wheel) {
+        map["notches"] = input.notches;
+    }
+    if (input.kind == Kind::pointer || input.kind == Kind::button || input.kind == Kind::wheel ||
+        input.kind == Kind::drop) {
+        map["x"] = input.x;
+        map["y"] = input.y;
+    }
+    if (input.down) {
+        map["down"] = true;
+    }
+    if (input.ctrl) {
+        map["ctrl"] = true;
+    }
+    if (input.shift) {
+        map["shift"] = true;
+    }
+    if (input.alt) {
+        map["alt"] = true;
+    }
+
+    return map;
+}
+
+
+// The sheet as the program holds it: what draws it, what it has heard, and whether it's moving.
 struct Sheet {
     ui::Drawing& drawing;
     const ui::Look& look;
+    const Typed& typed;
     ui::Sheet sample;
+    Json::List heard;    // every input, kept for --state
     float scale = 0;     // that the fonts are open at
     bool moving = false; // whether the last frame wants another after it
+    int frames = 0;      // drawn so far
+
+    // A window's input and a script's both come through here.
+    void hear(const window::Input& input) {
+        if (typed.state) {
+            heard.push_back(told(input));
+        }
+        ui::input::hear(input);
+    }
 
     Result<Ok> frame(int width, int height, double wanted, double seconds) {
         if (scale != float(wanted)) {
@@ -172,24 +123,26 @@ struct Sheet {
             }
         }
 
+        double start = platform::now();
         ui::Pen pen{&drawing.begin(width, height, seconds), scale, look};
         moving = ui::sheet::draw(pen, float(width) / scale, float(height) / scale, sample);
-        return drawing.finish();
+        auto drawn = drawing.finish();
+        frames++;
+
+        // No list here has rows yet.
+        if (typed.count) {
+            std::printf("frame %d: %.3f ms, 0 rows\n", frames, (platform::now() - start) * 1000);
+            // Or a program reading along would get the lines only when this one ends.
+            std::fflush(stdout);
+        }
+
+        return drawn;
     }
 };
 
 
-// Saves the sheet as a picture.
-static Result<Ok> photograph(ui::Drawing& drawing, Sheet& sheet, const Typed& typed) {
-    Size size = typed.size.value_or(pictured);
-
-    for (int frame = 0; frame < settling; frame++) {
-        auto drawn = sheet.frame(size.width, size.height, typed.scale.value_or(1), tick);
-        if (!drawn.ok()) {
-            return drawn.error();
-        }
-    }
-
+// Saves the last frame as a picture.
+static Result<Ok> photograph(ui::Drawing& drawing, const std::filesystem::path& file) {
     auto picture = drawing.read();
     if (!picture.ok()) {
         return picture.error();
@@ -200,65 +153,149 @@ static Result<Ok> photograph(ui::Drawing& drawing, Sheet& sheet, const Typed& ty
     }
 
     std::string_view bytes(reinterpret_cast<const char*>(png.value().data()), png.value().size());
-    return platform::overwrite(typed.shot, bytes);
+    return platform::overwrite(file, bytes);
+}
+
+
+// Plays the script with no window, and then saves the shot. With no script it's the frames a window
+// draws as it opens.
+static Result<Ok> play(Sheet& sheet, std::span<const ui::script::Step> steps) {
+    Size size = sheet.typed.size.value_or(pictured);
+
+    auto hear = [&](const window::Input& input) { sheet.hear(input); };
+    auto frame = [&](double seconds) -> Result<bool> {
+        double scale = sheet.typed.scale.value_or(1);
+        auto drawn = sheet.frame(size.width, size.height, scale, seconds);
+        if (!drawn.ok()) {
+            return drawn.error();
+        }
+        return sheet.moving;
+    };
+
+    auto played = ui::script::play(steps, hear, frame);
+    if (!played.ok() || sheet.typed.shot.empty()) {
+        return played;
+    }
+
+    return photograph(sheet.drawing, sheet.typed.shot);
+}
+
+
+// Sends Dear ImGui's copying and pasting to the window, which has the person's clipboard.
+static void share(window::Window& window) {
+    ImGuiPlatformIO& system = ImGui::GetPlatformIO();
+    system.Platform_ClipboardUserData = &window;
+
+    system.Platform_SetClipboardTextFn = [](ImGuiContext*, const char* words) {
+        auto& system = ImGui::GetPlatformIO();
+        static_cast<window::Window*>(system.Platform_ClipboardUserData)->copy(words);
+    };
+
+    system.Platform_GetClipboardTextFn = [](ImGuiContext*) {
+        // Kept, as Dear ImGui reads it after this returns.
+        static std::string pasted;
+        auto& system = ImGui::GetPlatformIO();
+        pasted = static_cast<window::Window*>(system.Platform_ClipboardUserData)->pasted();
+        return pasted.c_str();
+    };
 }
 
 
 // Shows the sheet in a window until somebody closes it. It draws nothing while nothing happens.
-static Result<Ok> show(ui::Drawing& drawing, Sheet& sheet, window::Window& window,
-                       const Typed& typed) {
-    int due = settling;
+static Result<Ok> show(Sheet& sheet, window::Window& window) {
+    share(window);
+
+    ui::Due due;
     double last = platform::now();
 
     for (;;) {
         bool hidden = window.width() < 1 || window.height() < 1;
-        bool resting = hidden || (due == 0 && !sheet.moving && !ui::input::waiting());
+        bool resting = hidden || !due.owed();
 
         for (const auto& input : resting ? window.wait(asleep) : window.poll()) {
             if (input.kind == window::Input::Kind::close) {
                 return Ok{};
             }
-            ui::input::hear(input);
-            due = settling;
+            sheet.hear(input);
+            due.heard();
         }
 
         // Read once, as a drag can change them while a frame is drawn.
         int width = window.width();
         int height = window.height();
-        bool wanted = due > 0 || sheet.moving || ui::input::waiting();
-        if (width < 1 || height < 1 || !wanted) {
+        if (width < 1 || height < 1 || !due.owed()) {
             continue;
         }
 
         double now = platform::now();
-        auto drawn = sheet.frame(width, height, typed.scale.value_or(window.scale()), now - last);
+        double scale = sheet.typed.scale.value_or(window.scale());
+        auto drawn = sheet.frame(width, height, scale, now - last);
         last = now;
         if (!drawn.ok()) {
             return drawn.error();
         }
 
         // busy is a window that was minimised since, and the frame is drawn when it's back.
-        auto shown = drawing.show(window);
+        auto shown = sheet.drawing.show(window);
         if (!shown.ok() && shown.error().code != "busy") {
             return shown.error();
         }
-        if (shown.ok() && due > 0) {
-            due--;
+        if (shown.ok()) {
+            due.drew(sheet.moving);
         }
     }
 }
 
 
-// Says what went wrong, and gives back what to exit with.
-static int say(const Error& error) {
-    std::fprintf(stderr, "%s\n", error.detail.c_str());
+// The text of the script.
+static Result<std::string> load(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    if (!in) {
+        std::string detail = "There's no script to read at " + platform::spell(file) + ".";
+        return Error{"notFound", "--script", detail, "", ""};
+    }
 
-    return error.code == "notFound" && error.path == "gpu" ? noCard : failed;
+    return std::string(std::istreambuf_iterator<char>(in), {});
+}
+
+
+// The script's steps, and none when no script was named. It's read before a card is asked for, so
+// that a mistake in it is told on a machine with none.
+static Result<std::vector<ui::script::Step>> steps(const Typed& typed) {
+    if (typed.script.empty()) {
+        return std::vector<ui::script::Step>{};
+    }
+
+    auto text = load(typed.script);
+    if (!text.ok()) {
+        return text.error();
+    }
+
+    std::error_code lost;
+    auto folder = std::filesystem::absolute(typed.script, lost).parent_path();
+    auto scale = float(typed.scale.value_or(1));
+    return ui::script::read(text.value(), scale, folder);
+}
+
+
+// Says what went wrong, and gives back what to exit with. A missing card is shown in a box when
+// boxed, as whoever opened the editor from Windows sees nothing that's printed.
+static int say(const Error& error, bool boxed = false) {
+    bool card = error.code == "notFound" && error.path == "gpu";
+
+    if (card && boxed) {
+        window::alert("Orrery", error.detail);
+    } else {
+        std::fprintf(stderr, "%s\n", error.detail.c_str());
+    }
+
+    return card ? noCard : failed;
 }
 
 
 // Opens the renderer and everything over it, and lets go of it all before it returns.
-static int run(const Typed& typed) {
+static int run(const Typed& typed, std::span<const ui::script::Step> script) {
+    bool boxed = !typed.headless();
     std::error_code lost;
     auto temporary = std::filesystem::temp_directory_path(lost);
     if (lost) {
@@ -289,43 +326,61 @@ static int run(const Typed& typed) {
 
     auto renderer = render::Renderer::open(models, cache);
     if (!renderer.ok()) {
-        return say(renderer.error());
+        return say(renderer.error(), boxed);
     }
     auto drawing = ui::Drawing::open(*renderer.value(), cache);
     if (!drawing.ok()) {
-        return say(drawing.error());
+        return say(drawing.error(), boxed);
     }
 
     auto sample = ui::sheet::open(*drawing.value());
     if (!sample.ok()) {
-        return say(sample.error());
+        return say(sample.error(), boxed);
     }
-    Sheet sheet{*drawing.value(), typed.light ? ui::look::day : ui::look::dark, sample.value()};
+    const ui::Look& look = typed.light ? ui::look::day : ui::look::dark;
+    Sheet sheet{*drawing.value(), look, typed, sample.value()};
 
-    if (!typed.shot.empty()) {
-        auto saved = photograph(*drawing.value(), sheet, typed);
-        return saved.ok() ? fine : say(saved.error());
+    if (typed.headless()) {
+        auto played = play(sheet, script);
+        if (!played.ok()) {
+            return say(played.error());
+        }
+    } else {
+        Size size = typed.size.value_or(opened);
+        auto made = window::Window::open("Orrery", size.width, size.height);
+        if (!made.ok()) {
+            return say(made.error());
+        }
+        window = std::move(made.value());
+
+        auto ended = show(sheet, *window);
+        if (!ended.ok()) {
+            return say(ended.error(), boxed);
+        }
     }
 
-    Size size = typed.size.value_or(opened);
-    auto made = window::Window::open("Orrery", size.width, size.height);
-    if (!made.ok()) {
-        return say(made.error());
+    if (typed.state) {
+        Json panel = Json::Map{{"inputs", sheet.heard}, {"moving", sheet.moving}};
+        Json state = Json::Map{{"panels", Json::Map{{"sheet", panel}}}};
+        std::printf("%s", write(state).c_str());
     }
-    window = std::move(made.value());
 
-    auto ended = show(*drawing.value(), sheet, *window, typed);
-    return ended.ok() ? fine : say(ended.error());
+    return fine;
 }
 
 
 int main(int count, char** words) {
-    auto typed = split(count, words);
+    auto typed = flags(count, words);
     if (!typed.ok()) {
         return say(typed.error());
     }
 
-    int code = run(typed.value());
+    auto script = steps(typed.value());
+    if (!script.ok()) {
+        return say(script.error());
+    }
+
+    int code = run(typed.value(), script.value());
 
     // Asked once the renderer has closed, as the debug layer then reports what's still alive.
     for (const auto& message : render::direct3d::said()) {
