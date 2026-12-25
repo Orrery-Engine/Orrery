@@ -26,8 +26,13 @@ namespace files = std::filesystem;
 using orrery::window::Input;
 using orrery::window::Window;
 
-// Seconds that only a hang would reach.
-constexpr double hang = 60;
+// Seconds that only a hang would reach. A script compiles its C# before it does anything, and that
+// has taken over 20 seconds while other worktrees were building.
+constexpr double hang = 300;
+
+// Seconds a script holds a title bar when nobody tells it to let go. A second script may have to
+// start during the hold on a busy day. It's under hang, so that the script gives up first.
+constexpr int grip = 240;
 
 // A test's window shouldn't take the keyboard from whoever is typing. SDL copies the environment
 // once, so this has to come above every case, as their skip starts SDL before main.
@@ -686,7 +691,7 @@ function Test-Held {
     $null = $user::GetGUIThreadInfo($thread, [ref]$info)
     ($info.flags -band 2) -and $info.moved -eq $window
 }
-$limit = (Get-Date).AddSeconds(30)
+$limit = (Get-Date).AddSeconds($grip)
 $null = $user::PostMessage($window, 0x112, 0xF010, 0)
 while (-not (Test-Held) -and (Get-Date) -lt $limit) { Start-Sleep -Milliseconds 10 }
 if (-not (Test-Held)) { 'never held'; exit }
@@ -704,7 +709,8 @@ while ((Test-Held) -and (Get-Date) -lt $limit.AddSeconds(30)) { Start-Sleep -Mil
 
 // Starts the script above, and comes back once the window is held.
 static platform::Program hold(Window& window, const Signal& signal) {
-    std::string values = "$signal = '" + platform::spell(signal.file) + "'\n";
+    std::string values = "$signal = '" + platform::spell(signal.file) + "'\n" +
+                         "$grip = " + std::to_string(grip) + "\n";
     auto program = script(window, values + holding);
 
     // Polled all the while, as a game would be, since a hold starts when the message is taken.
