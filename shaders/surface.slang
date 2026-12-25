@@ -14,7 +14,7 @@ struct Push {
     uint first;        // where this model's objects start among the instances
 };
 
-[[vk::push_constant]] ConstantBuffer<Push> push : register(b0);
+ConstantBuffer<Push> push : register(b0);
 StructuredBuffer<Instance> instances : register(t0);
 
 struct Corner {

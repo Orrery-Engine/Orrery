@@ -5,7 +5,7 @@ struct Push {
     uint normal;  // 1 for the normals, 0 for the colours
 };
 
-[[vk::push_constant]] ConstantBuffer<Push> push : register(b0);
+ConstantBuffer<Push> push : register(b0);
 Texture2D<float4> colours : register(t0);
 Texture2D<float4> normals : register(t1);
 Texture2D<uint> objects : register(t2);
