@@ -190,6 +190,27 @@ $null = $user::SetWindowPos($window, 0, 0, 0, 500, 400, 0x16)
 }
 
 
+// Keeps the window's thread busy, then sends it a few messages that say nothing and a close. 0x7E
+// is WM_DISPLAYCHANGE, which SDL answers by listing the screens again. That's slow, and it makes no
+// event when they're as they were.
+static const char* const busy = R"~(
+foreach ($each in 1..300) { $null = $user::PostMessage($window, 0x7E, 0, 0) }
+Start-Sleep -Milliseconds 50
+foreach ($each in 1..8) { $null = $user::PostMessage($window, 0, 0, 0) }
+$null = $user::PostMessage($window, 0x10, 0, 0)
+)~";
+
+
+TEST_CASE("a close sent while the window is busy is heard" * doctest::skip(!Window::possible())) {
+    auto window = open();
+    window->poll();
+
+    run(*window, busy);
+
+    CHECK(count(until(*window, Input::Kind::close), Input::Kind::close) == 1);
+}
+
+
 // Sets a window's client area, as somebody dragging its edge would.
 static const char* const resize = R"~(
 $outer = New-Object Orrery.User+Rect

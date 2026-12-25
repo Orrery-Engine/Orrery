@@ -197,8 +197,8 @@ static std::optional<Input> translate(const SDL_Event& event) {
 // SDL calls this as it makes each event, which it goes on doing while a title bar is held. Its
 // queue is only read after the person lets go.
 static bool SDLCALL hear(void* data, SDL_Event* event) {
-    // Every other event stops here, among them the one post() pushes from other threads, which
-    // mustn't reach the list of windows.
+    // Every other event stops here, among them the one post() has wake() push from other threads,
+    // which mustn't reach the list of windows.
     SDL_WindowID window = addressee(*event);
     if (!window) {
         return true;
@@ -236,6 +236,27 @@ static bool SDLCALL hear(void* data, SDL_Event* event) {
     }
 
     host.changed.notify_all();
+    return true;
+}
+
+
+// Leaves an event in SDL's queue, which brings the window thread out of SDL_WaitEvent.
+static void wake() {
+    SDL_Event event{};
+    event.type = SDL_EVENT_USER;
+    SDL_PushEvent(&event);
+}
+
+
+// SDL calls this with each message it takes from Windows. When messages keep coming SDL stops with
+// some still waiting, and SDL_WaitEvent then sleeps on them until another arrives. With an event
+// left here it returns, and so it only sleeps after a look that found no message.
+static bool SDLCALL taken(void*, MSG*) {
+    // One is enough, and nobody reads the queue while a title bar is held.
+    if (!SDL_HasEvent(SDL_EVENT_USER)) {
+        wake();
+    }
+
     return true;
 }
 
@@ -302,12 +323,9 @@ static void post(std::function<void()> job) {
     }
     to.changed.notify_all();
 
-    // An event is what brings the thread out of SDL_WaitEvent. Not under the lock, as SDL calls
-    // hear while holding its own.
+    // Not under the lock, as SDL calls hear while holding its own.
     if (video) {
-        SDL_Event wake{};
-        wake.type = SDL_EVENT_USER;
-        SDL_PushEvent(&wake);
+        wake();
     }
 }
 
@@ -343,6 +361,7 @@ static std::string start() {
         return SDL_GetError();
     }
     SDL_AddEventWatch(hear, &here);
+    SDL_SetWindowsMessageHook(taken, nullptr);
 
     std::lock_guard guard(here.lock);
     here.video = true;
