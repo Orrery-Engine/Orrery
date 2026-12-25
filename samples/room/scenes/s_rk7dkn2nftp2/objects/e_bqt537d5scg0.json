@@ -1,0 +1,12 @@
+{
+  "id": "e_bqt537d5scg0",
+  "mesh": {
+    "model": "a_1rjzkn8vjs0y"
+  },
+  "name": "Crate",
+  "transform": {
+    "position": [0.9, 0.25, 0.3],
+    "scale": [0.5, 0.5, 0.5]
+  },
+  "v": 1
+}

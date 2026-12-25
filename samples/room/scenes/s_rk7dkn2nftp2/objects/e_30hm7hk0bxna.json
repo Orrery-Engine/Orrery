@@ -1,0 +1,12 @@
+{
+  "id": "e_30hm7hk0bxna",
+  "mesh": {
+    "model": "a_1rjzkn8vjs0y"
+  },
+  "name": "Back wall",
+  "transform": {
+    "position": [0.0, 1.5, -2.55],
+    "scale": [4.0, 3.0, 0.1]
+  },
+  "v": 1
+}
