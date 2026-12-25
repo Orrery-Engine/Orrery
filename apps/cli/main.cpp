@@ -108,7 +108,7 @@ static Result<Json> create(const Typed& typed, const Migrations& migrations) {
     const auto& name = typed.params["name"];
     if (!name.isText()) return Error{"mismatch", "name", "That isn't the kind of value that goes here.", "text", ""};
 
-    auto made = Project::create(typed.word,name.asText(), migrations);
+    auto made = Project::create(typed.word, name.asText(), migrations);
     if (!made.ok()) return made.error();
     return Json(Json::Map{{"folder", platform::spell(disk::absolute(made.value().root()))}});
 }
