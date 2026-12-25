@@ -1,5 +1,6 @@
 // orrery-run runs a scene's game with no picture, alone or following a running hub. It prints what happened to stdout and
-// errors to stderr, both as JSON, and it exits with 0 or 1.
+// errors to stderr, both as JSON. It exits with 0, with 1 when it can't do what was asked, and with 3 when a recording had to
+// stop early.
 
 #include "command/command.h"
 #include "core/hash.h"
@@ -46,6 +47,7 @@ static const char* const usage =
     "hub follows the project's running hub, and needs a maker from --maker <name> or else ORRERY_MAKER.\n"
     "frozen takes the level as the hub has it at the start and follows nothing after that.\n"
     "echo prints a line for each edit, once a tick has applied it.\n"
+    "A recording that loses its hub, or meets a prefab being made or placed, stops there with exit code 3.\n"
     "sample adds the velocity and wander components. A replay needs it when the recorded run had it.\n";
 
 // What somebody typed.
