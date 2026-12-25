@@ -21,8 +21,12 @@ using orrery::Vec3;
 using orrery::Vertex;
 namespace files = std::filesystem;
 
+namespace {
+
 // The buffers of box.gltf, one for each thing a box has, in the file's order.
 enum Stream { positions, normals, tangents, uvs, indices };
+
+} // namespace
 
 
 static files::path sample(const char* name) {
@@ -567,6 +571,8 @@ TEST_CASE("a file that's missing or held is told apart") {
 }
 
 
+namespace {
+
 // A folder of a test's own with a model's folder inside it, so that there's somewhere outside.
 struct Folders {
     files::path root, model;
@@ -605,6 +611,8 @@ struct Folders {
         junctions.push_back(link);
     }
 };
+
+} // namespace
 
 
 // The data of box.glb, which is every one of the box's lists end to end.
