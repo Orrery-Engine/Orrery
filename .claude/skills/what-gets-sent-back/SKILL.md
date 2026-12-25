@@ -25,6 +25,8 @@ Messages that were correct and flat came back as well, as bitter and dull. You c
 
 The chief engineer's replies to the director were bullets with a bold label on each, and the answer was "your messages can be seen as machine writing / big wall of text". They want a few plain sentences.
 
+On 26 December the director said, on a call, that a question or a choice of answers put on their screen often comes as a blob, written in a muddy way, and that a lot of the time they "can't comprehend what they're asking me". That night a page had gone to them with eight questions in one table, three of them about a stage that hasn't started, and several closing questions had named jobs and pull requests by number. They didn't say which part does it. We think it's a question buried in its own background and worded in our terms, with answers that don't say what they'd set going. `how-we-work` shows the form a question takes now.
+
 ## Pages the director reads
 
 Stage 1's plan went to the director as 2,400 lines of builders' briefs. "It was so hard to read it." A plan now has a page for them, and the briefs stay with the builders.

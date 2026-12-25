@@ -111,6 +111,19 @@ A finished job comes up as two things. The report file holds the detail: what wa
 
 The director gets five short lines at most. The answer comes first, and bad news comes before good. Questions go up one at a time, each with the option the chief engineer would choose. The director hears from us when there's something to see, something to decide, or bad news.
 
+The director reads a question cold, often on a phone, between other things. One that's wrapped in its own background, or worded in job numbers and our names for things, reads to them as a blob, and they've said they often can't tell what they're being asked. So the question stands on a line by itself in everyday words. Each answer gets a line saying what it would set going. The pick comes last, with one reason.
+
+```markdown
+Should the hub have a GitHub login of its own?
+
+Yes: only the hub can put work on the main line. It's one more login on your account to look after.
+No: nothing changes, and anybody's push by mistake still goes through.
+
+I'd say yes. Tonight a pull request merged and nobody could tell which session had done it.
+```
+
+The same question had first gone up as a row in a table of eight, headed "Stage 2", with its reason in a second column and "Open. The report gives no pick." in a third.
+
 ## Saying what you have
 
 Compiling, passing its tests and being seen running are three different things, and people get let down in the gaps between them. Say which one you have. If you didn't run something, write that near the top of your report, in plain words.
