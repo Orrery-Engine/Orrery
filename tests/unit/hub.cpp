@@ -1615,3 +1615,82 @@ TEST_CASE_FIXTURE(Desk, "a scene that isn't there is refused") {
     CHECK(refused.error().path == "scene");
     CHECK(call("kit", "scene.read").error().code == "invalid");
 }
+
+
+namespace {
+
+Json::List logged(Desk& desk) {
+    return desk.call("kit", "changes", R"({"since": 0})").value()["changes"].asList();
+}
+
+double secondsSince1970() {
+    const auto since = std::chrono::system_clock::now().time_since_epoch();
+    return std::chrono::duration<double>(since).count();
+}
+
+} // namespace
+
+TEST_CASE_FIXTURE(Desk, "a change says when it was applied") {
+    open();
+    const double before = secondsSince1970();
+    REQUIRE(call("remy", "object.set", setting(lamp, "light.lumens", "450")).ok());
+    const double after = secondsSince1970();
+
+    const auto log = logged(*this);
+    REQUIRE(log.size() == 1);
+    CHECK(log[0]["at"].asNumber() >= before);
+    CHECK(log[0]["at"].asNumber() <= after);
+    CHECK_FALSE(log[0].has("replaced"));
+}
+
+TEST_CASE_FIXTURE(Desk, "a set that replaced a value says whose it was") {
+    open();
+    call("wren", "object.set", setting(lamp, "light.lumens", "300"));
+    auto set = call("otis", "object.set", setting(lamp, "light.lumens", "500")).value();
+
+    const auto log = logged(*this);
+    CHECK(log[1]["replaced"] == Json(Json::Map{{"by", "wren"}, {"value", 300.0}}));
+    CHECK(log[1]["replaced"] == set["replaced"]);
+    CHECK_FALSE(log[0].has("replaced"));
+}
+
+TEST_CASE_FIXTURE(Desk, "a delete that took two makers' values names them both") {
+    open();
+    call("wren", "object.set", setting(lamp, "light.lumens", "300"));
+    call("remy", "object.set", setting(door, "name", "\"Gate\""));
+    auto deleted = call("otis", "object.delete", idOnly(room)).value();
+    CHECK_FALSE(deleted.has("replaced"));
+
+    const Json gate = Json::Map{{"by", "remy"}, {"object", door}, {"path", "name"}, {"value", "Gate"}};
+    const Json lumens = Json::Map{
+        {"by", "wren"}, {"object", lamp}, {"path", "light.lumens"}, {"value", 300.0}};
+    CHECK(logged(*this)[2]["replaced"] == Json(Json::List{gate, lumens}));
+}
+
+TEST_CASE_FIXTURE(Desk, "a remove names the maker whose value it took") {
+    open();
+    call("wren", "object.set", setting(lamp, "light.lumens", "300"));
+    const auto light = "{\"id\": \"" + lamp + "\", \"component\": \"light\"}";
+    auto removed = call("otis", "object.remove", light).value();
+    CHECK_FALSE(removed.has("replaced"));
+
+    const Json lumens = Json::Map{
+        {"by", "wren"}, {"object", lamp}, {"path", "light.lumens"}, {"value", 300.0}};
+    CHECK(logged(*this)[1]["replaced"] == Json(Json::List{lumens}));
+}
+
+TEST_CASE_FIXTURE(Desk, "an edit from outside says whose value it took, and is named in turn") {
+    open();
+    call("wren", "object.set", setting(lamp, "light.lumens", "300"));
+    auto text = slurp(file(lamp));
+    text.replace(text.find("300.0"), 5, "450.0");
+    spill(file(lamp), text);
+    hub->outside({file(lamp)});
+    call("remy", "object.set", setting(lamp, "light.lumens", "500"));
+
+    const auto log = logged(*this);
+    REQUIRE(log.size() == 3);
+    CHECK(log[1]["maker"] == Json("outside"));
+    CHECK(log[1]["replaced"] == Json(Json::Map{{"by", "wren"}, {"value", 300.0}}));
+    CHECK(log[2]["replaced"] == Json(Json::Map{{"by", "outside"}, {"value", 450.0}}));
+}

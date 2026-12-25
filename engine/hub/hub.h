@@ -57,6 +57,8 @@ private:
         std::string maker, method;
         Json params;
         Id scene;
+        double at;     // seconds since 1970, UTC
+        Json replaced; // what it took from other makers, or null when it took nothing
     };
 
     struct Committed {
@@ -94,16 +96,19 @@ private:
     Result<Json> status() const;
     // Lets go of the lock while it waits, and leaves what it found in found, to be laid out without it.
     Result<Json> changes(const Json& params, std::unique_lock<std::mutex>& lock, std::vector<std::shared_ptr<const Change>>& found);
-    Result<Committed> commit(Id scene, const std::vector<Command>& wanted);
+    Result<Committed> commit(Id scene, const std::vector<Command>& wanted, const Json& took);
     void unapply(World& world, const std::vector<Applied>& done);          // takes back what went into the world, last first
-    void record(Id scene, const Command& command, const Applied& applied); // takes the next seq
+    // Takes the next seq. took is what replaced made of the command's losses.
+    void record(Id scene, const Command& command, const Applied& applied, const Json& took);
     Result<Ok> unchanged(Id scene, Id object);                             // busy when the object's file isn't what the world agrees with
     Result<Ok> store(Id scene, Id object);
     // What an object.set, object.remove or object.delete would take from other makers. Ask before commit, which changes both
     // the values and the record of who wrote them.
     std::vector<Loss> losses(const World& world, const Command& command) const;
     void tell(Id scene, const std::vector<Loss>& lost, const std::string& by); // once the command has been committed
-    void append(const Command& command, Id scene);
+    // A command's losses as its own maker and whoever reads changes are given them.
+    static Json replaced(const std::string& method, const std::vector<Loss>& lost);
+    void append(const Command& command, Id scene, const Json& took);
     Result<Id> named(const Json& scene) const;
     Id holding(Id object) const; // the scene whose world has it, or empty
     // Whether a file has the ID, or a world other than that of the scene besides.
