@@ -28,13 +28,44 @@ jobs:
                       build/dev/_deps/*-subbuild
                   key: deps-windows-2025-vs2026-${{ hashFiles('**/CMakeLists.txt', '**/*.cmake', '!prototypes/**') }}
 
+            # The runner has no graphics card, so without this the tests that draw are skipped. It lets
+            # them have Windows' software renderer.
             - shell: pwsh
+              env:
+                  ORRERY_SOFTWARE: 1
               run: ./tools/dev.ps1 test
 
             - name: summary
               if: ${{ !cancelled() }}
               shell: pwsh
               run: ./.github/scripts/summary.ps1 | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+
+            # Only here to ask, and comes out once the answer is in docs/ci.md. It comes after the
+            # summary so that it can't touch the log the summary reads, and it can't fail the build.
+            # The time limit is there so that a hung test can't use up the job's.
+            - name: ask the runner
+              if: ${{ !cancelled() }}
+              continue-on-error: true
+              timeout-minutes: 8
+              shell: pwsh
+              run: |
+                  cmd /c ver
+                  foreach ($each in 'D3D12SDKLayers.dll', 'dxgidebug.dll') {
+                      "$each in System32: $(Test-Path "$env:SystemRoot\System32\$each")"
+                  }
+
+                  # A failing program mustn't end the script, as the second run may well fail.
+                  $PSNativeCommandUseErrorActionPreference = $false
+
+                  $env:ORRERY_SOFTWARE = '1'
+                  '=== gpuTests.exe with ORRERY_SOFTWARE=1'
+                  ./build/dev/gpuTests.exe --duration=true
+                  "exit code: $LASTEXITCODE"
+
+                  $env:ORRERY_GRAPHICS_DEBUG = '1'
+                  '=== gpuTests.exe with ORRERY_SOFTWARE=1 and ORRERY_GRAPHICS_DEBUG=1'
+                  ./build/dev/gpuTests.exe --duration=true
+                  "exit code: $LASTEXITCODE"
 
             # The tests start real hubs and stop them. One still running means a test let it go.
             - name: nothing is left running
