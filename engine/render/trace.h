@@ -6,7 +6,6 @@
 
 #include <nvrhi/nvrhi.h>
 
-
 namespace orrery::render {
 
 // Makes and builds the structure for a model whose mesh is in the shape's buffers. Nothing when the

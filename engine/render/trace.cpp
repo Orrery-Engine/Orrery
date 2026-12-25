@@ -5,6 +5,13 @@
 
 namespace orrery::render {
 
+// createAccelStruct can give back a handle when the card had no room for the structure's buffer,
+// and building that one crashes. A structure that has its buffer has a size.
+static bool backed(nvrhi::IDevice& device, nvrhi::rt::IAccelStruct* made) {
+    return made && device.getAccelStructMemoryRequirements(made).size > 0;
+}
+
+
 nvrhi::rt::AccelStructHandle structure(nvrhi::IDevice& device,
                                        nvrhi::ICommandList& commands, // open, and left open
                                        const Model& model, const Shape& shape) {
@@ -35,12 +42,13 @@ nvrhi::rt::AccelStructHandle structure(nvrhi::IDevice& device,
     }
 
     auto made = device.createAccelStruct(description);
-    if (made) {
-        const auto& geometries = description.bottomLevelGeometries;
-        auto flags = description.buildFlags;
-        commands.buildBottomLevelAccelStruct(made, geometries.data(), geometries.size(), flags);
+    if (!backed(device, made)) {
+        return nullptr;
     }
 
+    const auto& geometries = description.bottomLevelGeometries;
+    auto flags = description.buildFlags;
+    commands.buildBottomLevelAccelStruct(made, geometries.data(), geometries.size(), flags);
     return made;
 }
 
@@ -52,7 +60,7 @@ bool gather(nvrhi::IDevice& device,
         nvrhi::rt::AccelStructDesc description;
         description.setTopLevelMaxInstances(placed.size()).setDebugName("rays");
         auto made = device.createAccelStruct(description);
-        if (!made) {
+        if (!backed(device, made)) {
             return false;
         }
 
