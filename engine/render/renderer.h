@@ -103,7 +103,9 @@ public:
     // gpu when the card can't make it.
     Result<Picture> capture(const View& view, int width, int height, Layer layer = Layer::lit);
 
-    // Puts the eye's picture in the window at the screen's next refresh, and waits for it. The
+    // Puts the eye's picture in the window, and holds a loop to about the rate of the screen the
+    // window is on, whether or not anybody can see it. Where the graphics driver has vertical sync
+    // off, a timer does the holding, and a frame can now and then be shown twice or not at all. The
     // picture isn't stretched: what fits is shown from the top left, and the rest of the window is
     // the background. A window of no size is shown nothing and gives Ok at once, so a loop should
     // wait on its window while it's minimised, or it'll spin.

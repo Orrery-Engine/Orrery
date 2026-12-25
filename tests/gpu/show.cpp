@@ -425,6 +425,24 @@ TEST_CASE("an eye larger than its window is cut to fit" * needsBoth) {
 }
 
 
+// Where the driver doesn't wait for the screen, this is all that holds a loop back.
+TEST_CASE("each show has a slot one period after the last") {
+    // Halves and quarters, which a double holds exactly.
+    CHECK(direct3d::slot(8, 0.5, 8.25) == 8.5);
+
+    // One that comes late by less than a period doesn't put off the ones after it.
+    CHECK(direct3d::slot(8, 0.5, 8.75) == 8.5);
+}
+
+
+TEST_CASE("a loop that stalls makes up one show and no more") {
+    double late = direct3d::slot(8, 0.5, 20);
+    CHECK(late == 19.5);
+    CHECK(direct3d::slot(late, 0.5, 20) == 20);
+    CHECK(direct3d::slot(20, 0.5, 20) == 20.5);
+}
+
+
 TEST_CASE("twenty windows shown and closed leave no message from the debug layer" *
           doctest::skip(!gpu() || !Window::possible() || !listening())) {
     Stage stage;
@@ -441,9 +459,8 @@ TEST_CASE("twenty windows shown and closed leave no message from the debug layer
 // It's skipped, so that no run opens it by itself. gpuTests.exe opens it when it's given --no-skip
 // and this case's name as --test-case.
 TEST_CASE("the sample room stays in a window until it's closed" * doctest::skip()) {
-    // Seconds between frames when nothing happens to the window. show can't be relied on to wait
-    // for the screen, and without a wait of its own the loop would run flat out.
-    constexpr double frame = 1.0 / 60;
+    // Seconds between looks at a minimised window, which show doesn't wait for.
+    constexpr double pause = 0.1;
     // The fewest pixels an eye's side can have. A window smaller than this shows part of one.
     constexpr int smallest = 16;
 
@@ -463,11 +480,12 @@ TEST_CASE("the sample room stays in a window until it's closed" * doctest::skip(
     int width = 0, height = 0; // of the window the eye was made for
     bool closed = false;
     while (!closed) {
-        for (const Input& input : window->wait(frame)) {
+        bool minimised = window->width() < 1 || window->height() < 1;
+        for (const Input& input : minimised ? window->wait(pause) : window->poll()) {
             closed = closed || input.kind == Input::Kind::close;
         }
 
-        // A minimised window has no size, and is only waited on.
+        // Asked again, as it can have been minimised or brought back since.
         if (closed || window->width() < 1 || window->height() < 1) {
             continue;
         }

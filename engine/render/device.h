@@ -43,7 +43,7 @@ struct Frame {
 Result<Frame> begin(Renderer& renderer, window::Window& window);
 
 
-// Puts the frame begin gave on screen, and waits until the screen can take another.
+// Puts the frame begin gave on screen, and waits as Renderer::show does.
 Result<Ok> present(Renderer& renderer, window::Window& window);
 
 } // namespace orrery::render

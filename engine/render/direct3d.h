@@ -72,8 +72,13 @@ int current(const Chain& chain);
 bool resize(Chain& chain, int width, int height);
 
 
-// Puts the current buffer on screen at its next refresh, and waits until the chain can take
-// another frame.
+// When a show may return, from when the last one could, the seconds each takes up and the time now.
+// It's one period after the last. A loop that has fallen behind makes up one period and no more.
+double slot(double last, double period, double now);
+
+
+// Puts the current buffer on screen, and waits until the chain can take another frame and the
+// show's slot has come, which is about a refresh of the window's screen after the last one's.
 bool present(Chain& chain);
 
 

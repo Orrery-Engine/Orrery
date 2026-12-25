@@ -38,6 +38,9 @@ constexpr UINT swapFlags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
 // has stopped refreshing can't stop the program.
 constexpr DWORD longestWait = 1000;
 
+// Refreshes a second for a screen that won't say.
+constexpr DWORD usualRate = 60;
+
 
 // How many swap chains there are.
 std::atomic<int> chainCount = 0;
@@ -139,6 +142,26 @@ bool displayOnly(LUID luid) {
     D3DKMTCloseAdapter(&done);
 
     return answered && type.IndirectDisplayDevice && !type.RenderSupported;
+}
+
+
+// Seconds a show takes up on the screen the window is on, or on most of. It's asked at every show,
+// at under a tenth of a millisecond, as a window can be moved and a screen's rate changed.
+double period(HWND window) {
+    MONITORINFOEXW screen{};
+    screen.cbSize = sizeof(screen);
+    GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &screen);
+
+    DEVMODEW mode{};
+    mode.dmSize = sizeof(mode);
+    EnumDisplaySettingsW(screen.szDevice, ENUM_CURRENT_SETTINGS, &mode);
+
+    // It's still 0 when the call failed, and 1 means that the driver hasn't said.
+    DWORD rate = mode.dmDisplayFrequency > 1 ? mode.dmDisplayFrequency : usualRate;
+
+    // One more than the rate, as Windows gives 59.94 as 59. Held to a rate below the screen's own,
+    // a loop would miss a refresh every second.
+    return 1.0 / (rate + 1);
 }
 
 
@@ -247,11 +270,16 @@ struct direct3d::Chain {
     RefCountPtr<ID3D12Fence> passed; // signalled after whatever the queue holds
     HANDLE reached = nullptr;        // the event passed sets
     UINT64 count = 0;
-    HANDLE room = nullptr; // signalled when the chain can take another frame
+    HANDLE room = nullptr;  // signalled when the chain can take another frame
+    HANDLE timer = nullptr; // signalled when the last show's time is up
+    double slot = 0;        // the last show's, in platform::now's seconds
 
     Chain() { chainCount++; }
 
     ~Chain() {
+        if (timer) {
+            CloseHandle(timer);
+        }
         if (room) {
             CloseHandle(room);
         }
@@ -299,6 +327,10 @@ Result<std::shared_ptr<direct3d::Chain>> direct3d::chain(nvrhi::IDevice& device,
     auto made = std::make_shared<Chain>();
     made->queue = queue;
     made->reached = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    // An ordinary timer is late by up to 15 ms, which is several refreshes of a fast screen.
+    DWORD precise = CREATE_WAITABLE_TIMER_HIGH_RESOLUTION;
+    DWORD access = TIMER_MODIFY_STATE | SYNCHRONIZE;
+    made->timer = CreateWaitableTimerExW(nullptr, nullptr, precise, access);
     if (FAILED(card->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&made->passed)))) {
         return refused;
     }
@@ -351,12 +383,35 @@ bool direct3d::resize(Chain& chain, int width, int height) {
 }
 
 
+double direct3d::slot(double last, double period, double now) {
+    double next = last + period;
+    double earliest = now - period;
+
+    return std::max(next, earliest);
+}
+
+
+// Present and the wait for room keep time with the screen on most machines. A driver told to leave
+// vertical sync off lets both through at once, so each show is held to a slot as well. The slot is
+// kept by a timer, as WaitForVBlank has no limit and two windows would each wait a refresh.
 bool direct3d::present(Chain& chain) {
     if (FAILED(chain.swap->Present(1, 0))) {
         return false;
     }
 
     WaitForSingleObject(chain.room, longestWait);
+
+    HWND window = nullptr;
+    chain.swap->GetHwnd(&window);
+    chain.slot = slot(chain.slot, period(window), platform::now());
+
+    // Below zero is a time from now, in units of 100 nanoseconds.
+    LARGE_INTEGER due{};
+    due.QuadPart = LONGLONG((platform::now() - chain.slot) * 1e7);
+    if (due.QuadPart < 0 && SetWaitableTimer(chain.timer, &due, 0, nullptr, nullptr, FALSE)) {
+        WaitForSingleObject(chain.timer, longestWait);
+    }
+
     return true;
 }
 
