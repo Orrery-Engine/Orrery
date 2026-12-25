@@ -7,7 +7,7 @@ description: The Graphics department, which looks after the renderer, the shader
 
 An agent checks its work by looking at a capture, a person looks at the editor's viewport, and a player looks at the game. All three pictures are meant to come out of one renderer, and this department builds it. Its folders are `engine/render` and `shaders`, along with the renderer's tests in `tests/gpu`, which need a graphics card to run. Editor's tests for its panels sit in that folder too, and those stay Editor's.
 
-Graphics opened for stage 1. So far it opens a card, makes the pipelines on its list and draws every mesh in a level as flat colour or as normals, with the object at each pixel. There's no light yet. A changed shader is drawn after a reload. The rest of what's here comes from section 9 of the design and from the stage 1 briefs, `docs/superpowers/plans/2026-12-25-stage-1-briefs.md`.
+Graphics opened for stage 1. So far it opens a card, makes the pipelines on its list and draws every mesh in a level as flat colour or as normals, with the object at each pixel. There's no light yet. A changed shader is drawn after a reload, and an eye's picture shows in a real window. The rest of what's here comes from section 9 of the design and from the stage 1 briefs, `docs/superpowers/plans/2026-12-25-stage-1-briefs.md`.
 
 `panel.slang`, `shadow.slang` and `glass.slang` are the shaders the editor draws its panels with. They sit in `shaders` with ours and they belong to Editor. An Editor job writes them, and a change to one is Editor's to make.
 
@@ -74,3 +74,9 @@ Time the renderer in a program that hasn't asked for a card yet. `gpuTests.exe` 
 A box can't show a normal that's bent by the wrong matrix. Its faces are square to its own axes, and for those the object's matrix and the right one agree however uneven the scale is. Job 21's test turns a child inside an unevenly scaled parent, and it's the only one that catches the mistake.
 
 The sample room in flat colour was one grey from edge to edge, as every mesh in it was the same grey box with no light on it. That picture proves nearly nothing. Take the normals and the objects as well, and look at those.
+
+A picture read back from an eye says nothing about a window. Job 26's brief compared the eye after `show` with a capture, and a `show` that did nothing would have passed. `tests/gpu/show.cpp` reads the window's own pixels with Windows' `PrintWindow`, which works when the window is covered and never takes anybody else's.
+
+The laptop's NVIDIA driver is set to turn vertical sync off for every program, so waiting on the swap chain waits for nothing. Our window ran at up to 911 frames a second on a 120 Hz screen. The Intel card did the same and sent two builders the wrong way, as both screens hang off the NVIDIA one. A small program with nothing of ours in it settled it, and that's the place to start when a machine and our code could each be at fault. `show` now keeps its own time as well.
+
+NVRHI crashes when it opens a command list on a card that has been taken away. Ask `direct3d::removed` before each piece of work. Anything in `editor/ui` that draws on the device itself has to ask too.
