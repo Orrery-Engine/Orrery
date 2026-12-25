@@ -43,6 +43,11 @@ public:
     // path gpu when the card can't make it.
     Result<Picture> capture(int width, int height);
 
+    // Makes again the pipelines whose shaders have changed on disk, and gives back whether any had.
+    // One that fails keeps drawing as it was and its error comes back, and it isn't tried again
+    // until its file changes. It compiles, so call it between frames, on the thread that draws.
+    Result<bool> reload();
+
 private:
     // NVRHI's types stay out of this header.
     struct Inside;

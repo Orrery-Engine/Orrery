@@ -6,8 +6,10 @@
 
 #include <nvrhi/nvrhi.h>
 
+#include <algorithm>
 #include <cstring>
 #include <format>
+#include <iterator>
 #include <optional>
 #include <utility>
 
@@ -53,59 +55,44 @@ static Error unusable(const char* file) {
 }
 
 
-// One entry point of a file, compiled or taken from the cache, as a shader on the card.
-static Result<nvrhi::ShaderHandle> load(nvrhi::IDevice& device, Shaders& shaders, const char* file,
-                                        const char* entry, nvrhi::ShaderType type) {
-    auto code = shaders.find(file, entry);
-    if (!code.ok()) {
-        return code.error();
+// Makes one pipeline on the list. open and reload both do it here, on one thread, as NVRHI keeps
+// the root signatures that pipelines share in a cache with no lock.
+static Result<nvrhi::GraphicsPipelineHandle> make(nvrhi::IDevice& device, Shaders& shaders,
+                                                  const Listed& entry) {
+    // Both are asked for before either answer is looked at. Shaders notes what it read for each
+    // entry point, so one left unasked would stay stale and be compiled again at every reload.
+    auto vertexCode = shaders.find(entry.file, entry.vertex);
+    auto pixelCode = shaders.find(entry.file, entry.pixel);
+    if (!vertexCode.ok()) {
+        return vertexCode.error();
+    }
+    if (!pixelCode.ok()) {
+        return pixelCode.error();
     }
 
-    auto description = nvrhi::ShaderDesc().setShaderType(type).setDebugName(file);
-    auto shader = device.createShader(description, code.value().data(), code.value().size());
-    if (!shader) {
-        return unusable(file);
+    auto description = nvrhi::ShaderDesc().setDebugName(entry.file);
+    auto vertex = device.createShader(description.setShaderType(nvrhi::ShaderType::Vertex),
+                                      vertexCode.value().data(), vertexCode.value().size());
+    auto pixel = device.createShader(description.setShaderType(nvrhi::ShaderType::Pixel),
+                                     pixelCode.value().data(), pixelCode.value().size());
+    if (!vertex || !pixel) {
+        return unusable(entry.file);
     }
 
-    return shader;
-}
-
-
-// Makes every pipeline on the list, in its order. This stays on one thread, as NVRHI keeps the root
-// signatures that pipelines share in a cache with no lock.
-static Result<std::vector<nvrhi::GraphicsPipelineHandle>> make(nvrhi::IDevice& device,
-                                                               Shaders& shaders) {
     // A triangle hides nothing yet, and there's no depth buffer to test against.
     nvrhi::RenderState state;
     state.depthStencilState.disableDepthTest();
 
-    auto target = nvrhi::FramebufferInfo().addColorFormat(format);
-    std::vector<nvrhi::GraphicsPipelineHandle> pipelines;
-
-    for (const auto& each : listed) {
-        auto vertex = load(device, shaders, each.file, each.vertex, nvrhi::ShaderType::Vertex);
-        if (!vertex.ok()) {
-            return vertex.error();
-        }
-
-        auto pixel = load(device, shaders, each.file, each.pixel, nvrhi::ShaderType::Pixel);
-        if (!pixel.ok()) {
-            return pixel.error();
-        }
-
-        auto description = nvrhi::GraphicsPipelineDesc()
-                               .setVertexShader(vertex.value())
-                               .setPixelShader(pixel.value())
-                               .setRenderState(state);
-        auto pipeline = device.createGraphicsPipeline(description, target);
-        if (!pipeline) {
-            return unusable(each.file);
-        }
-
-        pipelines.push_back(std::move(pipeline));
+    auto pipeline = device.createGraphicsPipeline(nvrhi::GraphicsPipelineDesc()
+                                                      .setVertexShader(vertex)
+                                                      .setPixelShader(pixel)
+                                                      .setRenderState(state),
+                                                  nvrhi::FramebufferInfo().addColorFormat(format));
+    if (!pipeline) {
+        return unusable(entry.file);
     }
 
-    return pipelines;
+    return pipeline;
 }
 
 
@@ -119,12 +106,15 @@ Result<std::unique_ptr<Renderer>> Renderer::open(Cache& cache, bool software) {
     Shaders shaders(direct3d::shaders(), cache);
     auto inside = std::make_unique<Inside>(std::move(device.value()), std::move(shaders));
 
-    auto pipelines = make(*inside->device.nvrhi, inside->shaders);
-    if (!pipelines.ok()) {
-        return pipelines.error();
+    for (const auto& entry : listed) {
+        auto pipeline = make(*inside->device.nvrhi, inside->shaders, entry);
+        if (!pipeline.ok()) {
+            return pipeline.error();
+        }
+
+        inside->pipelines.push_back(std::move(pipeline.value()));
     }
 
-    inside->pipelines = std::move(pipelines.value());
     return std::unique_ptr<Renderer>(new Renderer(std::move(inside)));
 }
 
@@ -137,6 +127,33 @@ Renderer::~Renderer() = default;
 
 // The card this renderer is open on.
 const Gpu& Renderer::gpu() const { return inside->device.gpu; }
+
+
+// Makes again what has changed. A pipeline that fails is left as it was, and the others still get
+// their turn. The first failure is the one given back.
+Result<bool> Renderer::reload() {
+    auto changed = inside->shaders.stale();
+    std::optional<Error> failed;
+
+    for (size_t index = 0; index < std::size(listed); index++) {
+        if (std::ranges::find(changed, listed[index].file) == changed.end()) {
+            continue;
+        }
+
+        auto pipeline = make(*inside->device.nvrhi, inside->shaders, listed[index]);
+        if (pipeline.ok()) {
+            inside->pipelines[index] = std::move(pipeline.value());
+        } else if (!failed) {
+            failed = pipeline.error();
+        }
+    }
+
+    if (failed) {
+        return *failed;
+    }
+
+    return !changed.empty();
+}
 
 
 // Why a side of a capture can't be that long, or nothing when it can.

@@ -3,6 +3,8 @@
 #include "gpu.h"
 
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -95,4 +97,119 @@ TEST_CASE("with ORRERY_SHADERS unset, shaders beside the program are read" *
     REQUIRE(_get_pgmptr(&self) == 0);
 
     checkMissing({}, disk::path(self).parent_path() / "shaders");
+}
+
+
+// A renderer over a copy of the shaders folder, so that a test can save over the triangle.
+struct Edited {
+    // Ahead of the renderer, so that it looks after the renderer has closed.
+    Quiet quiet;
+    Temporary folder{L"orrery gpu edited"};
+    std::unique_ptr<Renderer> renderer;
+
+    Edited() {
+        disk::copy(testShaders(), folder.path);
+        auto made = opened(folder.path);
+        REQUIRE(made.ok());
+        renderer = std::move(made.value());
+    }
+
+    // Saves the triangle with one piece of its text changed for another.
+    void save(const std::string& from, const std::string& to) const {
+        auto file = folder.path / "triangle.slang";
+        std::ifstream in(file, std::ios::binary);
+        std::string text(std::istreambuf_iterator<char>(in), {});
+        in.close();
+
+        auto at = text.find(from);
+        REQUIRE(at != std::string::npos);
+        text.replace(at, from.size(), to);
+
+        std::ofstream(file, std::ios::binary) << text;
+    }
+
+    // The colour in the middle of the triangle.
+    std::vector<int> middle() const {
+        auto picture = renderer->capture(64, 36);
+        REQUIRE(picture.ok());
+        return colour(picture.value(), 32, 24);
+    }
+
+    // Reloads, and checks that something had changed and all of it was made.
+    void reload() const {
+        auto changed = renderer->reload();
+        REQUIRE(changed.ok());
+        CHECK(changed.value());
+    }
+};
+
+
+// What the triangle's file says, to be changed by a test. The pixel part's colour is on line 12.
+constexpr const char* redText = "float4(1, 0, 0, 1)";
+constexpr const char* greenText = "float4(0, 1, 0, 1)";
+constexpr const char* cornerText = "float4(corners[index], 0, 1)";
+
+
+TEST_CASE_FIXTURE(Edited, "a changed shader draws after a reload" * doctest::skip(!gpu())) {
+    save(redText, greenText);
+
+    reload();
+    CHECK(middle() == std::vector<int>{0, 255, 0});
+}
+
+
+TEST_CASE_FIXTURE(Edited,
+                  "a reload that fails keeps the old shader drawing" * doctest::skip(!gpu())) {
+    save(redText, "missing");
+
+    auto changed = renderer->reload();
+    REQUIRE_FALSE(changed.ok());
+    CHECK(changed.error().code == "invalid");
+    CHECK(changed.error().path == "triangle.slang");
+    CAPTURE(changed.error().detail);
+    CHECK(changed.error().detail.starts_with("triangle.slang, line 12."));
+    CHECK(middle() == std::vector<int>{255, 0, 0});
+}
+
+
+// The mistake is in the vertex part, which is asked for first.
+TEST_CASE_FIXTURE(Edited,
+                  "a broken shader isn't tried again until it's saved" * doctest::skip(!gpu())) {
+    save(cornerText, "missing");
+
+    auto first = renderer->reload();
+    REQUIRE_FALSE(first.ok());
+    CHECK(first.error().code == "invalid");
+
+    auto second = renderer->reload();
+    REQUIRE(second.ok());
+    CHECK_FALSE(second.value());
+}
+
+
+TEST_CASE_FIXTURE(Edited, "a mended shader draws again" * doctest::skip(!gpu())) {
+    save(redText, "missing");
+    REQUIRE_FALSE(renderer->reload().ok());
+
+    save("missing", greenText);
+    reload();
+    CHECK(middle() == std::vector<int>{0, 255, 0});
+}
+
+
+TEST_CASE_FIXTURE(Edited, "a shader put back to its first text draws" * doctest::skip(!gpu())) {
+    save(redText, greenText);
+    reload();
+
+    save(greenText, redText);
+    reload();
+    CHECK(middle() == std::vector<int>{255, 0, 0});
+}
+
+
+TEST_CASE_FIXTURE(Edited, "a reload with nothing changed is false" * doctest::skip(!gpu())) {
+    auto changed = renderer->reload();
+
+    REQUIRE(changed.ok());
+    CHECK_FALSE(changed.value());
 }
