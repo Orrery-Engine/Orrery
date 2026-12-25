@@ -717,22 +717,7 @@ TEST_CASE("every mesh in "
           doctest::skip(!gpu())) {
     Quiet quiet;
     Level level(repository() / "samples/room");
-    auto scenes = level.project.scenes(level.migrations);
-    REQUIRE(scenes.size() == 1);
-    auto records = level.project.read(scenes[0].id, level.schema, level.migrations);
-    REQUIRE(records.ok());
-
-    Id camera;
-    for (const auto& record : records.value()) {
-        REQUIRE(put(level.world, record, {}).ok());
-        Id object = record.id;
-        if (const Mesh* mesh = level.world.read<Mesh>(object)) {
-            REQUIRE(level.models.wait(mesh->model).ok());
-        }
-        if (level.world.read<Camera>(object)) {
-            camera = object;
-        }
-    }
+    Id camera = level.load();
 
     auto renderer = opened(level);
     REQUIRE(renderer.ok());

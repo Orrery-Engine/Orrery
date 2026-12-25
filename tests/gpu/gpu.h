@@ -161,6 +161,28 @@ struct Level {
         return id;
     }
 
+    // Puts the one scene of an existing project in the world, with every model in, and gives back
+    // its camera.
+    orrery::Id load() {
+        auto scenes = project.scenes(migrations);
+        REQUIRE(scenes.size() == 1);
+        auto records = project.read(scenes[0].id, schema, migrations);
+        REQUIRE(records.ok());
+
+        orrery::Id camera;
+        for (const auto& record : records.value()) {
+            REQUIRE(orrery::put(world, record, {}).ok());
+            if (const orrery::Mesh* mesh = world.read<orrery::Mesh>(record.id)) {
+                REQUIRE(models.wait(mesh->model).ok());
+            }
+            if (world.read<orrery::Camera>(record.id)) {
+                camera = record.id;
+            }
+        }
+
+        return camera;
+    }
+
     // The room's box in red.
     orrery::Id red() {
         auto text = slurp(repository() / "tests/gpu/models/red.gltf");

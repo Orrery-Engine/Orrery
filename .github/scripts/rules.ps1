@@ -39,6 +39,9 @@ $windowsNames = @(
 # The folders that may include NVRHI.
 $nvrhiFolders = 'engine/render', 'editor/ui'
 
+# The one file that may include SDL.
+$sdlFile = 'engine/window/window.cpp'
+
 # The folders whose sources are read, and what makes a file a source.
 $sourceFolders = 'engine', 'editor', 'apps', 'tests', 'bench'
 $sourceExtensions = '.h', '.hpp', '.inl', '.c', '.cc', '.cpp'
@@ -77,6 +80,15 @@ $nvrhiHeader = '^nvrhi/'
 
 # The path of a source that may include NVRHI.
 $nvrhiSource = "^($($nvrhiFolders -join '|'))/"
+
+# A header of SDL's: anything under SDL2/ or SDL3/, or SDL.h or an SDL_ header by its name alone.
+$sdlHeader = '^SDL[23]/|^SDL(_[^/]*)?\.h$'
+
+# A path that goes into engine, or with dots into editor. A library's header is written from the
+# library, as hub/hub.h, which only a file that links the library can find. Spelled by its path it's
+# found without the link, and then no test label says that a change to it matters here.
+$intoEngine = '^(\./)*engine/|(^|/)\.\./engine/'
+$intoEditor = '(^|/)\.\./editor/'
 
 # The dots or the engine/ that another spelling of an include puts in front.
 $prefix = '^((\.\.?|engine)/)+'
@@ -164,6 +176,11 @@ foreach ($source in $sources) {
                 "and this is <$included>. Move the code that needs it into one of them.")
         }
 
+        if ($included -match $sdlHeader -and $path -ne $sdlFile) {
+            Add-Fault $path $number ("Only $sdlFile includes SDL, and this is <$included>. " +
+                'Put the call there, behind a header of our own.')
+        }
+
         # Where the include goes. Capitals don't matter, as Windows ignores them.
         $target = ($included -replace $prefix).ToLower()
 
@@ -171,6 +188,12 @@ foreach ($source in $sources) {
             Add-Fault $path $number ('The files straight in editor include nothing from render, ' +
                 "window or editor/ui, and this is $included. " +
                 'Move this code into editor/ui or editor/panels, or pass in what it needs.')
+        } elseif ($parts[0] -ne 'engine' -and $included -match $intoEngine) {
+            Add-Fault $path $number ("Nothing outside engine spells a path into engine, and this is $included. " +
+                'Write it from the library, as hub/hub.h, and link that library.')
+        } elseif ($parts[0] -in 'tests', 'apps', 'bench' -and $included -match $intoEditor) {
+            Add-Fault $path $number ("This reaches editor by dots, as $included. " +
+                'Write it from the library, as editor/session.h, and link editor.')
         }
 
         # A folder with no list has had its fault already.
@@ -179,6 +202,50 @@ foreach ($source in $sources) {
             $fault = Get-LayerFault $path $layer $included $used
             if ($fault) {
                 Add-Fault $path $number $fault
+            }
+        }
+    }
+}
+
+
+# The test files: two types of one name.
+
+# A type's definition at the left margin, which is where clang-format puts one that no class or
+# function holds. A declaration such as struct Name; doesn't match.
+$definition = '^(template\s*<.*>\s*)?(enum class|enum struct|enum|struct|class|union)\s+' +
+    '(?<type>\w+)\s*(final\b\s*)?(\{|:(?!.*;\s*$)|$)'
+
+# The first file to define each name outside an unnamed namespace. Capitals matter, as they do to
+# the linker.
+$owners = [Collections.Generic.Dictionary[string, string]]::new()
+
+foreach ($source in $sources) {
+    $path = $source.FullName.Substring($root.Length + 1).Replace('\', '/')
+    if (-not $path.StartsWith('tests/') -or $source.Extension -ne '.cpp') {
+        continue
+    }
+
+    $number = 0
+    # The line that opened the unnamed namespace being read, or 0 outside one.
+    $opened = 0
+
+    foreach ($line in [IO.File]::ReadAllLines($source.FullName)) {
+        $number++
+
+        if ($line -match '^namespace\s*\{') {
+            $opened = $number
+        } elseif ($opened) {
+            # clang-format names the end of a namespace, unless it holds one line.
+            if ($line -match '^\}\s*//\s*namespace\s*$' -or ($line -match '^\}' -and $number -le $opened + 2)) {
+                $opened = 0
+            }
+        } elseif ($line -match $definition) {
+            $type = $Matches.type
+            if (-not $owners.ContainsKey($type)) {
+                $owners[$type] = $path
+            } elseif ($owners[$type] -cne $path) {
+                Add-Fault $path $number ("$($owners[$type]) has a type called $type too, and the linker keeps " +
+                    'only one of them. Put this one in an unnamed namespace.')
             }
         }
     }
