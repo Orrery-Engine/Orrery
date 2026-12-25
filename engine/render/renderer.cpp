@@ -22,6 +22,8 @@ const nvrhi::Color background(13 / 255.0f, 13 / 255.0f, 15 / 255.0f, 1);
 // It isn't an sRGB one, so that no curve touches the bytes.
 constexpr nvrhi::Format format = nvrhi::Format::RGBA8_UNORM;
 
+using Pipeline = nvrhi::GraphicsPipelineHandle;
+
 // The fewest and the most pixels a side of a capture has.
 constexpr int smallestSide = 16;
 constexpr int largestSide = 8192;
@@ -42,7 +44,7 @@ struct Renderer::Inside {
     direct3d::Device device;
     Shaders shaders;
     // In the list's order. They're declared after the device, so that they're let go before it.
-    std::vector<nvrhi::GraphicsPipelineHandle> pipelines;
+    std::vector<Pipeline> pipelines;
 };
 
 
@@ -57,8 +59,7 @@ static Error unusable(const char* file) {
 
 // Makes one pipeline on the list. open and reload both do it here, on one thread, as NVRHI keeps
 // the root signatures that pipelines share in a cache with no lock.
-static Result<nvrhi::GraphicsPipelineHandle> make(nvrhi::IDevice& device, Shaders& shaders,
-                                                  const Listed& entry) {
+static Result<Pipeline> make(nvrhi::IDevice& device, Shaders& shaders, const Listed& entry) {
     // Both are asked for before either answer is looked at. Shaders notes what it read for each
     // entry point, so one left unasked would stay stale and be compiled again at every reload.
     auto vertexCode = shaders.find(entry.file, entry.vertex);
@@ -70,11 +71,12 @@ static Result<nvrhi::GraphicsPipelineHandle> make(nvrhi::IDevice& device, Shader
         return pixelCode.error();
     }
 
-    auto description = nvrhi::ShaderDesc().setDebugName(entry.file);
-    auto vertex = device.createShader(description.setShaderType(nvrhi::ShaderType::Vertex),
-                                      vertexCode.value().data(), vertexCode.value().size());
-    auto pixel = device.createShader(description.setShaderType(nvrhi::ShaderType::Pixel),
-                                     pixelCode.value().data(), pixelCode.value().size());
+    auto load = [&](nvrhi::ShaderType type, const std::vector<uint8_t>& code) {
+        auto description = nvrhi::ShaderDesc().setShaderType(type).setDebugName(entry.file);
+        return device.createShader(description, code.data(), code.size());
+    };
+    auto vertex = load(nvrhi::ShaderType::Vertex, vertexCode.value());
+    auto pixel = load(nvrhi::ShaderType::Pixel, pixelCode.value());
     if (!vertex || !pixel) {
         return unusable(entry.file);
     }
@@ -83,11 +85,10 @@ static Result<nvrhi::GraphicsPipelineHandle> make(nvrhi::IDevice& device, Shader
     nvrhi::RenderState state;
     state.depthStencilState.disableDepthTest();
 
-    auto pipeline = device.createGraphicsPipeline(nvrhi::GraphicsPipelineDesc()
-                                                      .setVertexShader(vertex)
-                                                      .setPixelShader(pixel)
-                                                      .setRenderState(state),
-                                                  nvrhi::FramebufferInfo().addColorFormat(format));
+    auto description = nvrhi::GraphicsPipelineDesc().setVertexShader(vertex).setPixelShader(pixel);
+    description.setRenderState(state);
+    auto target = nvrhi::FramebufferInfo().addColorFormat(format);
+    auto pipeline = device.createGraphicsPipeline(description, target);
     if (!pipeline) {
         return unusable(entry.file);
     }

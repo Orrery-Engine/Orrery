@@ -35,14 +35,16 @@ static void checkTriangle(int width, int height, int x, int y) {
 }
 
 
-TEST_CASE("the triangle is red in the middle and blank in the top corners" *
+TEST_CASE("the triangle is red in the middle "
+          "and blank in the top corners" *
           doctest::skip(!gpu())) {
     checkTriangle(64, 36, 32, 24);
 }
 
 
 // A row 64 pixels wide is exactly what Direct3D pads to, so it takes another width to see padding.
-TEST_CASE("the triangle is where it should be when the card pads its rows" *
+TEST_CASE("the triangle is where it should be "
+          "when the card pads its rows" *
           doctest::skip(!gpu())) {
     checkTriangle(50, 20, 25, 13);
 }
@@ -91,7 +93,8 @@ TEST_CASE("opening with no triangle in the folder names the folder" * doctest::s
 
 
 // The build copies the engine's shaders there, and the triangle isn't one of them.
-TEST_CASE("with ORRERY_SHADERS unset, shaders beside the program are read" *
+TEST_CASE("with ORRERY_SHADERS unset, "
+          "shaders beside the program are read" *
           doctest::skip(!gpu())) {
     char* self = nullptr;
     REQUIRE(_get_pgmptr(&self) == 0);
@@ -158,8 +161,9 @@ TEST_CASE_FIXTURE(Edited, "a changed shader draws after a reload" * doctest::ski
 }
 
 
-TEST_CASE_FIXTURE(Edited,
-                  "a reload that fails keeps the old shader drawing" * doctest::skip(!gpu())) {
+TEST_CASE_FIXTURE(Edited, "a reload that fails "
+                          "keeps the old shader drawing" *
+                              doctest::skip(!gpu())) {
     save(redText, "missing");
 
     auto changed = renderer->reload();
@@ -173,8 +177,9 @@ TEST_CASE_FIXTURE(Edited,
 
 
 // The mistake is in the vertex part, which is asked for first.
-TEST_CASE_FIXTURE(Edited,
-                  "a broken shader isn't tried again until it's saved" * doctest::skip(!gpu())) {
+TEST_CASE_FIXTURE(Edited, "a broken shader isn't tried "
+                          "again until it's saved" *
+                              doctest::skip(!gpu())) {
     save(cornerText, "missing");
 
     auto first = renderer->reload();

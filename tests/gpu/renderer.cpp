@@ -184,14 +184,16 @@ static void checkRefused(int width, int height) {
 }
 
 
-TEST_CASE("a capture is the size asked for, red inside the triangle and blank outside" *
+TEST_CASE("a capture is the size asked for, "
+          "red inside the triangle and blank outside" *
           doctest::skip(!gpu())) {
     checkCapture(64, 36);
 }
 
 
 // A row 64 pixels wide is exactly what Direct3D pads to, so it takes another width to see padding.
-TEST_CASE("a capture whose rows are padded on the card is right in every pixel" *
+TEST_CASE("a capture whose rows are padded on the card "
+          "is right in every pixel" *
           doctest::skip(!gpu())) {
     checkCapture(50, 20);
 }

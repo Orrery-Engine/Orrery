@@ -11,6 +11,8 @@
 #include <filesystem>
 #include <string>
 
+using orrery::Cache;
+
 
 // Which of these cards open takes, when each already says whether it traces rays.
 inline orrery::Result<size_t> chosen(std::span<const orrery::render::Gpu> cards, bool software) {
@@ -44,7 +46,8 @@ struct Quiet {
 
 // The repository's folder of test shaders.
 inline std::filesystem::path testShaders() {
-    return std::filesystem::path(__FILE__).parent_path() / "shaders";
+    auto here = std::filesystem::path(__FILE__).parent_path();
+    return here / "shaders";
 }
 
 
@@ -52,9 +55,9 @@ inline std::filesystem::path testShaders() {
 struct Temporary {
     std::filesystem::path path;
 
-    explicit Temporary(const std::wstring& name)
-        : path(std::filesystem::temp_directory_path() /
-               (name + L" " + std::to_wstring(orrery::platform::pid()))) {
+    explicit Temporary(const std::wstring& name) {
+        auto process = std::to_wstring(orrery::platform::pid());
+        path = std::filesystem::temp_directory_path() / (name + L" " + process);
         std::filesystem::remove_all(path);
     }
 
@@ -83,23 +86,20 @@ struct Named {
         _wputenv_s(L"ORRERY_SHADERS", folder.c_str());
     }
 
-    ~Named() {
-        _wputenv_s(L"ORRERY_SHADERS", before.c_str());
-    }
+    ~Named() { _wputenv_s(L"ORRERY_SHADERS", before.c_str()); }
 };
 
 
 // The cache most tests open over, so that the triangle is compiled once for the whole run.
-inline orrery::Cache& shared() {
+inline Cache& shared() {
     static const Temporary folder(L"orrery gpu cache");
-    static orrery::Cache cache(folder.path);
+    static Cache cache(folder.path);
     return cache;
 }
 
 
 // Opens a renderer that reads its shaders from a folder, the tests' own unless told otherwise.
-inline auto opened(const std::filesystem::path& folder = testShaders(),
-                   orrery::Cache& cache = shared()) {
+inline auto opened(const std::filesystem::path& folder = testShaders(), Cache& cache = shared()) {
     Named named(folder);
     return orrery::render::Renderer::open(cache);
 }

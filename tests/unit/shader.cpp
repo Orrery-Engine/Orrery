@@ -54,12 +54,14 @@ float4 pixel() : SV_Target { return missing * helper(); }
 
 // Where the folder of a test's own is. A started program is told only who started it.
 disk::path scratch(uint32_t process) {
-    return disk::temp_directory_path() / ("orrery shader " + std::to_string(process));
+    auto name = "orrery shader " + std::to_string(process);
+    return disk::temp_directory_path() / name;
 }
 
 
 void spill(const disk::path& file, const std::string& text) {
-    std::ofstream(file, std::ios::binary) << text;
+    std::ofstream out(file, std::ios::binary);
+    out << text;
 }
 
 
@@ -121,13 +123,15 @@ static Bytes compiled(Shaders& shaders, const char* file, const char* entry = "p
 
 // A shader's bytes as one short word, for a program to print.
 static std::string print(const Bytes& code) {
-    return orrery::hex(orrery::fnv({reinterpret_cast<const char*>(code.data()), code.size()}));
+    auto start = reinterpret_cast<const char*>(code.data());
+    return orrery::hex(orrery::fnv({start, code.size()}));
 }
 
 
 // The repository's folder of test shaders.
 static disk::path ours() {
-    return disk::path(__FILE__).parent_path().parent_path() / "gpu" / "shaders";
+    auto tests = disk::path(__FILE__).parent_path().parent_path();
+    return tests / "gpu" / "shaders";
 }
 
 

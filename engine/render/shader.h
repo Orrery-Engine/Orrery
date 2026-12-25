@@ -27,6 +27,10 @@ namespace orrery::render {
 using Files = std::map<std::string, std::optional<std::string>>;
 
 
+// A file, and the entry point in it that find was asked for.
+using Asked = std::pair<std::string, std::string>;
+
+
 // One thread at a time uses it, as Slang's session isn't thread safe.
 class Shaders {
 public:
@@ -51,7 +55,7 @@ private:
 
     // What was last read for each file and entry point. Each has its own, as somebody may save
     // between the two entry points of one file.
-    std::map<std::pair<std::string, std::string>, Files> tried;
+    std::map<Asked, Files> tried;
 };
 
 } // namespace orrery::render

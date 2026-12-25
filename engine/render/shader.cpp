@@ -24,6 +24,7 @@ namespace orrery::render {
 namespace disk = std::filesystem;
 
 using Slang::ComPtr;
+using Bytes = std::vector<uint8_t>;
 
 // Shader model 6.5, the first with the ray queries that shadows are traced with.
 constexpr const char* profile = "sm_6_5";
@@ -84,8 +85,8 @@ struct Reader : ISlangFileSystem {
     }
 
     void* castAs(const SlangUUID& id) override {
-        bool ours = id == ISlangUnknown::getTypeGuid() || id == ISlangCastable::getTypeGuid() ||
-                    id == ISlangFileSystem::getTypeGuid();
+        bool base = id == ISlangUnknown::getTypeGuid() || id == ISlangCastable::getTypeGuid();
+        bool ours = base || id == ISlangFileSystem::getTypeGuid();
         return ours ? this : nullptr;
     }
 
@@ -95,19 +96,14 @@ struct Reader : ISlangFileSystem {
     }
 
     // It lives on the stack and outlasts the session that reads through it, so nothing is counted.
-    uint32_t addRef() override {
-        return 1;
-    }
-    uint32_t release() override {
-        return 1;
-    }
+    uint32_t addRef() override { return 1; }
+    uint32_t release() override { return 1; }
 };
 
 
 // The key for what was made from these files. A length goes in front of each part, so that text
 // can't move from the end of one into the start of the next and give the same key.
-static std::string keyed(std::string_view kind, const std::string& file, const std::string& entry,
-                         const Files& files) {
+static std::string keyed(std::string_view kind, const Asked& shader, const Files& files) {
     std::string joined;
     auto add = [&](std::string_view part) {
         joined += std::format("{}:", part.size());
@@ -116,8 +112,8 @@ static std::string keyed(std::string_view kind, const std::string& file, const s
 
     add(std::to_string(revision));
     add(profile);
-    add(file);
-    add(entry);
+    add(shader.first);
+    add(shader.second);
 
     for (const auto& [name, text] : files) {
         add(name);
@@ -162,8 +158,9 @@ static Error refusal(const std::string& file, slang::IBlob* said) {
 
 
 // Compiles one entry point of a file the reader has already read.
-static Result<std::vector<uint8_t>> compile(slang::IGlobalSession& global, Reader& reader,
-                                            const std::string& file, const std::string& entry) {
+static Result<Bytes> compile(slang::IGlobalSession& global, Reader& reader, const Asked& shader) {
+    const auto& [file, entry] = shader;
+
     slang::TargetDesc target;
     target.format = SLANG_DXIL;
     target.profile = global.findProfile(profile);
@@ -181,17 +178,16 @@ static Result<std::vector<uint8_t>> compile(slang::IGlobalSession& global, Reade
     ComPtr<ISlangBlob> source(Slang::INIT_ATTACH, blob(*reader.read(file)));
 
     ComPtr<slang::IBlob> said;
-    auto module =
-        session->loadModuleFromSource(file.c_str(), file.c_str(), source, said.writeRef());
+    auto path = file.c_str();
+    auto module = session->loadModuleFromSource(path, path, source, said.writeRef());
     if (!module) {
         return refusal(file, said);
     }
 
     ComPtr<slang::IEntryPoint> point;
     if (SLANG_FAILED(module->findEntryPointByName(entry.c_str(), point.writeRef()))) {
-        auto detail = std::format(
-            "{} has no entry point called {}. Mark the function with [shader(\"...\")].", file,
-            entry);
+        auto advice = "Mark the function with [shader(\"...\")].";
+        auto detail = std::format("{} has no entry point called {}. {}", file, entry, advice);
         return Error{"invalid", file, detail, "", ""};
     }
 
@@ -200,15 +196,15 @@ static Result<std::vector<uint8_t>> compile(slang::IGlobalSession& global, Reade
     ComPtr<slang::IComponentType> linked;
     ComPtr<slang::IBlob> code;
 
-    if (SLANG_FAILED(session->createCompositeComponentType(parts, std::size(parts),
-                                                           program.writeRef(), said.writeRef())) ||
-        SLANG_FAILED(program->link(linked.writeRef(), said.writeRef())) ||
+    auto whole = program.writeRef();
+    auto composed = session->createCompositeComponentType(parts, 2, whole, said.writeRef());
+    if (SLANG_FAILED(composed) || SLANG_FAILED(program->link(linked.writeRef(), said.writeRef())) ||
         SLANG_FAILED(linked->getEntryPointCode(0, 0, code.writeRef(), said.writeRef()))) {
         return refusal(file, said);
     }
 
     auto bytes = static_cast<const uint8_t*>(code->getBufferPointer());
-    return std::vector<uint8_t>(bytes, bytes + code->getBufferSize());
+    return Bytes(bytes, bytes + code->getBufferSize());
 }
 
 
@@ -217,21 +213,21 @@ Shaders::Shaders(disk::path folder, Cache& cache) : folder(std::move(folder)), c
 
 // The shader from the cache, or compiled and kept. A cache that's busy, full or damaged only means
 // compiling, so none of its errors come out of here.
-Result<std::vector<uint8_t>> Shaders::find(std::string_view file, std::string_view entry) {
+Result<Bytes> Shaders::find(std::string_view file, std::string_view entry) {
     std::string name(file);
-    std::string point(entry);
-    Files& last = tried[{name, point}];
+    Asked asked{name, entry};
+    Files& last = tried[asked];
 
     Reader reader(folder);
     const auto& main = reader.read(name);
     if (!main) {
         last = reader.files;
-        auto detail = std::format("There's no shader of this name that can be read. Looked in {}.",
-                                  platform::spell(folder));
+        auto looked = platform::spell(folder);
+        auto detail = "There's no shader of this name to read. Looked in " + looked + ".";
         return Error{"notFound", name, detail, "", ""};
     }
 
-    auto listKey = keyed("shaderlist", name, point, reader.files);
+    auto listKey = keyed("shaderlist", asked, reader.files);
     auto list = cache.find(listKey);
     if (list.ok()) {
         auto names = parse(std::string(list.value().begin(), list.value().end()));
@@ -243,7 +239,7 @@ Result<std::vector<uint8_t>> Shaders::find(std::string_view file, std::string_vi
                 listed.read(each.asText());
             }
 
-            auto kept = cache.find(keyed("shader", name, point, listed.files));
+            auto kept = cache.find(keyed("shader", asked, listed.files));
             if (kept.ok()) {
                 last = listed.files;
                 return kept;
@@ -260,7 +256,7 @@ Result<std::vector<uint8_t>> Shaders::find(std::string_view file, std::string_vi
         global = {made, [](slang::IGlobalSession* session) { session->release(); }};
     }
 
-    auto code = compile(*global, reader, name, point);
+    auto code = compile(*global, reader, asked);
     last = reader.files;
     if (!code.ok()) {
         return code;
@@ -275,8 +271,8 @@ Result<std::vector<uint8_t>> Shaders::find(std::string_view file, std::string_vi
 
     // The shader goes first, so that a list is never found without it. A refusal is let go, as the
     // bytes are in hand and the next start tries to keep them again.
-    cache.keep(keyed("shader", name, point, reader.files), code.value());
-    cache.keep(listKey, std::vector<uint8_t>(written.begin(), written.end()));
+    cache.keep(keyed("shader", asked, reader.files), code.value());
+    cache.keep(listKey, Bytes(written.begin(), written.end()));
     return code;
 }
 
