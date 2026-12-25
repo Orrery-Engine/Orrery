@@ -319,7 +319,7 @@ static Result<Ok> swapIn(const disk::path& root, const disk::path& path, const s
     if (!written.ok()) {
         auto error = written.error();
         error.path = spelled(path);
-        error.detail = "Writing the .tmp file beside it failed. " + error.detail;
+        error.detail = "This is about the .tmp file beside it, and not the file itself. " + error.detail;
         return error;
     }
 
