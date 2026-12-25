@@ -2,6 +2,7 @@
 
 #include "core/jobs.h"
 #include "core/platform.h"
+#include "project/links.h"
 #include "project/settings.h"
 
 #include <algorithm>
@@ -58,23 +59,32 @@ static Id named(const disk::path& name, Id::Kind kind) {
     return id.ok() && id.value().kind() == kind ? id.value() : Id{};
 }
 
-static std::error_code list(const disk::path& folder, const std::function<void(const disk::directory_entry&)>& visit) {
+
+// Visits what's in a folder, links among it. A folder that isn't there has nothing in it.
+static Result<Ok> list(const disk::path& root, const disk::path& folder, const std::function<void(const disk::directory_entry&)>& visit) {
+    auto inside = unlinked(root, folder);
+    if (!inside.ok()) {
+        return inside.error();
+    }
+
     std::error_code failed;
-    for (disk::directory_iterator entry(folder, failed), end; !failed && entry != end; entry.increment(failed)) visit(*entry);
-    return failed;
+    for (disk::directory_iterator entry(root / folder, failed), end; !failed && entry != end; entry.increment(failed)) visit(*entry);
+    if (failed && failed != std::errc::no_such_file_or_directory)
+        return refusal("busy", folder, "The folder couldn't be listed. Check that you're allowed to open it.");
+    return Ok{};
 }
 
 // What's in a folder, by name. None when the folder isn't there, as Git drops empty ones.
 static Result<std::vector<disk::directory_entry>> entries(const disk::path& root, const disk::path& folder) {
     std::vector<disk::directory_entry> found;
-    auto failed = list(root / folder, [&](const disk::directory_entry& entry) { found.push_back(entry); });
-    if (failed && failed != std::errc::no_such_file_or_directory)
-        return refusal("busy", folder, "The folder couldn't be listed. Check that you're allowed to open it.");
+    auto listed = list(root, folder, [&](const disk::directory_entry& entry) { found.push_back(entry); });
+    if (!listed.ok()) return listed.error();
     std::ranges::sort(found, {}, [](const disk::directory_entry& entry) { return entry.path().filename(); });
     return found;
 }
 
-// The files among them that end in .json.
+// The files among them that end in .json. A link by such a name is among them, so that whoever reads
+// it is refused.
 static Result<std::vector<disk::path>> jsonFiles(const disk::path& root, const disk::path& folder) {
     auto found = entries(root, folder);
     if (!found.ok()) return found.error();
@@ -82,7 +92,8 @@ static Result<std::vector<disk::path>> jsonFiles(const disk::path& root, const d
     std::vector<disk::path> files;
     for (const auto& entry : found.value()) {
         std::error_code unreadable;
-        if (entry.path().extension() == ".json" && entry.is_regular_file(unreadable)) files.push_back(folder / entry.path().filename());
+        if (entry.path().extension() == ".json" && (isLink(entry) || entry.is_regular_file(unreadable)))
+            files.push_back(folder / entry.path().filename());
     }
     return files;
 }
@@ -94,23 +105,11 @@ struct Walk {
 };
 
 
-// Whether there's a link or a junction there. A junction is Microsoft's own kind of file type.
-static bool isLink(const disk::path& path) {
-    std::error_code failed;
-    auto type = disk::symlink_status(path, failed).type();
-
-    return type == disk::file_type::symlink || type == disk::file_type::junction;
-}
-
-
-// Goes through models and the folders in it. A link or a junction isn't gone into, as it can lead out
-// of the project, or back to a folder above and have us going round. models being one is a fault.
+// Goes through models and the folders in it. A link or a junction is passed over, as it can lead out
+// of the project, or back to a folder above and have us going round. contents reports it.
 static Walk walk(const disk::path& root) {
     Walk found;
     if (isLink(root / "models")) {
-        found.faults.push_back(refusal("invalid", "models",
-                                       "models is a link to somewhere else, so what's in it isn't part of the project. "
-                                       "Put a real folder there."));
         return found;
     }
 
@@ -131,10 +130,11 @@ static Walk walk(const disk::path& root) {
             disk::path path = folder.native() + L'/' + entry.path().filename().native();
             std::error_code unreadable;
 
-            // symlink_status, as is_directory follows a link.
-            if (entry.symlink_status(unreadable).type() == disk::file_type::directory) {
+            // symlink_status, as is_directory and is_regular_file follow a link.
+            auto type = entry.symlink_status(unreadable).type();
+            if (type == disk::file_type::directory) {
                 folders.push_back(std::move(path));
-            } else if (entry.is_regular_file(unreadable)) {
+            } else if (!isLink(entry) && entry.is_regular_file(unreadable)) {
                 found.files.push_back(std::move(path));
             }
         }
@@ -195,21 +195,40 @@ static Result<Ok> checkModel(const disk::path& file) {
 }
 
 
-// Refuses a path with a link or a junction on the way to it, as what's written or deleted there would
-// be outside the project. A folder that isn't there is left for the caller.
-static Result<Ok> checkFolders(const disk::path& root, const disk::path& file) {
-    disk::path folder;
-    for (const auto& part : file.parent_path()) {
-        folder = folder.empty() ? part : disk::path(folder.native() + L'/' + part.native());
-        if (!isLink(root / folder)) {
-            continue;
-        }
+// Every link and junction among the project's files, as a refusal each, by path. None is gone into.
+static std::vector<Error> links(const disk::path& root) {
+    std::vector<Error> found;
+    std::vector<disk::path> folders;
+    auto note = [&](const disk::path& place, bool link, bool folder) {
+        if (link)
+            found.push_back(linked(place));
+        else if (folder)
+            folders.push_back(place);
+    };
 
-        auto detail = spelled(folder) + " is a link to somewhere else. Move the model into a real folder in the project.";
-        return Error{"invalid", spelled(file), detail, "", ""};
+    // Named outright, as no listing of the root is taken.
+    std::vector<disk::path> top{projectFile, attributesFile, ignoreFile, "settings", "prefabs", "scenes", "models"};
+    for (const auto& file : {projectFile, attributesFile, ignoreFile}) {
+        top.push_back(disk::path(file) += ".tmp");
+    }
+    for (const auto& place : top) {
+        std::error_code failed;
+        note(place, isLink(root / place), disk::is_directory(root / place, failed));
     }
 
-    return Ok{};
+    while (!folders.empty()) {
+        auto folder = std::move(folders.back());
+        folders.pop_back();
+
+        // A folder that can't be listed is reported by whoever reads it.
+        list(root, folder, [&](const disk::directory_entry& entry) {
+            std::error_code failed;
+            note(folder / entry.path().filename(), isLink(entry), entry.is_directory(failed));
+        });
+    }
+
+    std::ranges::sort(found, {}, &Error::path);
+    return found;
 }
 
 
@@ -217,7 +236,7 @@ static Result<Ok> checkFolders(const disk::path& root, const disk::path& file) {
 // short name, and the small file would then not have its model's name.
 static bool listed(const disk::path& root, const disk::path& file) {
     bool found = false;
-    list(root / file.parent_path(), [&](const disk::directory_entry& entry) {
+    list(root, file.parent_path(), [&](const disk::directory_entry& entry) {
         std::error_code unreadable;
         if (entry.path().filename().native() == file.filename().native() && entry.is_regular_file(unreadable)) {
             found = true;
@@ -229,9 +248,17 @@ static bool listed(const disk::path& root, const disk::path& file) {
 
 
 // A scene is there once its scene.json is, which is the last thing written when one is made.
-static bool holds(const disk::path& root, Id scene) {
+static Result<Ok> present(const disk::path& root, Id scene) {
+    auto file = Project::sceneFile(scene);
+    auto inside = unlinked(root, file);
+    if (!inside.ok()) {
+        return inside.error();
+    }
+
     std::error_code failed;
-    return disk::is_regular_file(root / Project::sceneFile(scene), failed);
+    if (!disk::is_regular_file(root / file, failed))
+        return refusal("notFound", file, "There's no scene with that ID. It may have been deleted.");
+    return Ok{};
 }
 
 // Makes an attempt again while it's refused as busy. The last try begins after patience has run out, so a refusal means
@@ -250,8 +277,8 @@ template <class Attempt> static auto patiently(const Attempt& attempt) {
 }
 
 // The whole of a file, or notFound at once when there isn't one. The path in a refusal is left for the caller, who knows it
-// from the root.
-static Result<std::string> slurp(const disk::path& file) {
+// from the root. Links are the caller's to ask about.
+static Result<std::string> contentsOf(const disk::path& file) {
     return patiently([&]() -> Result<std::string> {
         std::ifstream in(file, std::ios::binary | std::ios::ate);
         if (in) {
@@ -269,16 +296,32 @@ static Result<std::string> slurp(const disk::path& file) {
     });
 }
 
-// Every file the project writes goes through here.
-static Result<Ok> store(const disk::path& root, const disk::path& path, const std::string& text) {
+// The same for a path from the root, refused when there's a link on the way to it or at it. The
+// link is then in path.
+static Result<std::string> slurp(const disk::path& root, const disk::path& path) {
+    auto inside = unlinked(root, path);
+    if (!inside.ok()) {
+        return inside.error();
+    }
+
+    return contentsOf(root / path);
+}
+
+
+// Writes beside the target and swaps it in. Links on the way there are the caller's to ask about.
+static Result<Ok> swapIn(const disk::path& root, const disk::path& path, const std::string& text) {
     auto target = root / path, temporary = target;
     temporary += ".tmp";
 
-    std::ofstream out(temporary, std::ios::binary);
-    out << text;
-    // A full disk may only show as the last of it goes out, and the swap would then put a short file over the good one.
-    out.close();
-    if (!out) return refusal("invalid", path, "The file couldn't be written. Check that the disk has room and the folder takes new files.");
+    // overwrite asks about the temporary file itself. The swap waits for all of it, or a short file
+    // would go over the good one.
+    auto written = platform::overwrite(temporary, text);
+    if (!written.ok()) {
+        auto error = written.error();
+        error.path = spelled(path);
+        error.detail = "This is about the .tmp file beside it, and not the file itself. " + error.detail;
+        return error;
+    }
 
     auto swapped = patiently([&] { return platform::replace(temporary, target); });
     if (swapped.ok()) return Ok{};
@@ -287,7 +330,18 @@ static Result<Ok> store(const disk::path& root, const disk::path& path, const st
     return error;
 }
 
+// Every file the project writes goes through here or through save, and both ask about links first.
+static Result<Ok> store(const disk::path& root, const disk::path& path, const std::string& text) {
+    auto inside = unlinked(root, path);
+    if (!inside.ok()) return inside.error();
+
+    return swapIn(root, path, text);
+}
+
 static Result<Ok> discard(const disk::path& root, const disk::path& path) {
+    auto inside = unlinked(root, path);
+    if (!inside.ok()) return inside.error();
+
     return patiently([&]() -> Result<Ok> {
         std::error_code failed;
         disk::remove(root / path, failed);
@@ -296,11 +350,18 @@ static Result<Ok> discard(const disk::path& root, const disk::path& path) {
     });
 }
 
-static Result<Ok> makeFolder(const disk::path& root, const disk::path& path) {
+static Result<Ok> createFolders(const disk::path& root, const disk::path& path) {
     std::error_code failed;
     disk::create_directories(root / path, failed);
     if (failed) return refusal("invalid", path, "The folder couldn't be made. Check that no file has its name and you can write there.");
     return Ok{};
+}
+
+static Result<Ok> makeFolder(const disk::path& root, const disk::path& path) {
+    auto inside = unlinked(root, path);
+    if (!inside.ok()) return inside.error();
+
+    return createFolders(root, path);
 }
 
 // A file can't give back a name that isn't UTF-8.
@@ -315,12 +376,18 @@ Result<Project> Project::create(const disk::path& root, std::string name, const 
 
     // project.json comes last, so a folder left by a killed program isn't taken for a project.
     const std::pair<disk::path, std::string> starting[] = {
-        {attributesFile, "*.json text eol=lf\n*.glb binary\n*.png binary\n*.jpg binary\n"},
+        {attributesFile, "*.json text eol=lf\n*.glb binary\n*.png binary\n*.jpg binary\n*.gltf text eol=lf\n"},
         {ignoreFile, ".orrery/\n"},
         {settingsFile("simulation"), write(defaults("simulation", migrations))},
         {projectFile, write(Json::Map{{"name", std::move(name)}, {"v", migrations.latest("project")}})},
     };
+    // Every link is found before the first file is written, so that a refusal leaves nothing half made.
     for (const auto& [path, text] : starting) {
+        auto inside = unlinked(root, path);
+        if (!inside.ok()) return inside.error();
+        if (isLink(root / (disk::path(path) += ".tmp")))
+            return refusal("invalid", path, "The .tmp file beside it is a link to somewhere else. Delete the .tmp file.");
+
         std::error_code failed;
         if (disk::exists(root / path, failed))
             return refusal("taken", path, "That file is already there. Pick an empty folder, or move the file out of it.");
@@ -336,6 +403,9 @@ Result<Project> Project::create(const disk::path& root, std::string name, const 
 }
 
 Result<Project> Project::open(const disk::path& root) {
+    auto inside = unlinked(root, projectFile);
+    if (!inside.ok()) return inside.error();
+
     std::error_code failed;
     if (!disk::is_regular_file(root / projectFile, failed))
         return refusal("notFound", projectFile, "There's no project in that folder. Point at the folder that holds project.json.");
@@ -344,13 +414,13 @@ Result<Project> Project::open(const disk::path& root) {
 
 std::vector<Scene> Project::scenes(const Migrations& migrations) const {
     std::vector<Scene> found;
-    list(base / "scenes", [&](const disk::directory_entry& entry) {
+    list(base, "scenes", [&](const disk::directory_entry& entry) {
         auto id = named(entry.path().filename(), Id::Kind::scene);
-        if (!id || !holds(base, id)) return;
+        if (!id || !present(base, id).ok()) return;
 
         // Listed even when its file is broken, or its objects would drop out of sight.
         Scene scene{id, ""};
-        if (auto text = slurp(base / sceneFile(id)); text.ok()) {
+        if (auto text = slurp(base, sceneFile(id)); text.ok()) {
             auto file = parse(text.value());
             if (file.ok() && migrations.lift("scene", file.value()).ok()) scene.name = file.value()["name"].asText();
         }
@@ -375,16 +445,17 @@ Result<Id> Project::addScene(std::string name, const Migrations& migrations) {
 }
 
 Result<std::vector<Record>> Project::read(Id scene, const Schema& schema, const Migrations& migrations) const {
-    if (!holds(base, scene)) return refusal("notFound", sceneFile(scene), "There's no scene with that ID. It may have been deleted.");
+    if (auto there = present(base, scene); !there.ok()) return there.error();
 
     // By name, so that with several bad files the same one is reported whichever thread gets to it first.
     auto listed = objects(scene);
     if (!listed.ok()) return listed.error();
-    const auto& files = listed.value();
+    const auto& [files, links] = listed.value();
+    if (!links.empty()) return links.front();
 
     std::vector<std::optional<Result<Record>>> loaded(files.size());
     each(files.size(), [&](size_t index) {
-        auto text = slurp(base / files[index]);
+        auto text = contentsOf(base / files[index]);
         if (text.ok())
             loaded[index] = readObject(text.value(), schema, migrations);
         else if (text.error().code != "notFound")
@@ -406,11 +477,20 @@ Result<std::vector<Record>> Project::read(Id scene, const Schema& schema, const 
 }
 
 Result<Ok> Project::save(Id scene, const Record& record) {
-    if (!holds(base, scene)) return refusal("notFound", sceneFile(scene), "There's no scene with that ID. It may have been deleted.");
+    // A save is timed against a budget, so links are asked about once: the whole of the object's path,
+    // which has the scene's folders on it, and then scene.json.
+    auto path = objectFile(scene, record.id);
+    if (auto inside = unlinked(base, path); !inside.ok()) return inside.error();
 
-    auto made = makeFolder(base, objectFolder(scene));
+    auto file = sceneFile(scene);
+    if (isLink(base / file)) return linked(file);
+    std::error_code failed;
+    if (!disk::is_regular_file(base / file, failed))
+        return refusal("notFound", file, "There's no scene with that ID. It may have been deleted.");
+
+    auto made = createFolders(base, objectFolder(scene));
     if (!made.ok()) return made.error();
-    return store(base, objectFile(scene, record.id), writeObject(record));
+    return swapIn(base, path, writeObject(record));
 }
 
 Result<Ok> Project::erase(Id scene, Id object) { return discard(base, objectFile(scene, object)); }
@@ -422,7 +502,7 @@ std::vector<Id> Project::prefabs() const {
     // A folder that can't be listed is reported through contents.
     if (auto files = jsonFiles(base, "prefabs"); files.ok())
         for (const auto& file : files.value())
-            if (auto id = named(file.stem(), Id::Kind::prefab)) found.push_back(id);
+            if (auto id = named(file.stem(), Id::Kind::prefab); id && !isLink(base / file)) found.push_back(id);
     std::ranges::sort(found);
     return found;
 }
@@ -432,7 +512,7 @@ Result<Prefab> Project::prefab(Id id, const Schema& schema, const Migrations& mi
     auto held = text(file);
     if (!held.ok()) {
         auto error = held.error();
-        error.path = spelled(file);
+        if (error.path.empty()) error.path = spelled(file);
         return error;
     }
     auto read = readPrefab(held.value(), schema, migrations);
@@ -456,7 +536,7 @@ std::vector<Asset> Project::assets(const Migrations& migrations) const {
     std::vector<Asset> found;
 
     for (const auto& file : smallFiles(walk(base).files)) {
-        auto text = slurp(base / file);
+        auto text = slurp(base, file);
         if (!text.ok()) {
             continue;
         }
@@ -486,9 +566,12 @@ Result<Ok> Project::addAsset(const Asset& asset) {
         return allowed.error();
     }
 
-    auto inside = checkFolders(base, asset.file);
+    auto inside = unlinked(base, asset.file);
     if (!inside.ok()) {
-        return inside.error();
+        // Named by the model, as the caller knows it. detail says which part is the link.
+        auto error = inside.error();
+        error.path = spelled(asset.file);
+        return error;
     }
 
     if (!listed(base, asset.file)) {
@@ -514,12 +597,18 @@ Result<Ok> Project::eraseAsset(const disk::path& file) {
         return allowed.error();
     }
 
-    auto inside = checkFolders(base, file);
+    auto small = assetFile(file);
+    auto inside = unlinked(base, small);
     if (!inside.ok()) {
-        return inside.error();
+        // The small file being the link is named as it is, and a linked folder by the model.
+        auto error = inside.error();
+        if (error.path != spelled(small)) {
+            error.path = spelled(file);
+        }
+        return error;
     }
 
-    return discard(base, assetFile(file));
+    return discard(base, small);
 }
 
 
@@ -532,7 +621,7 @@ Json Project::defaults(std::string_view topic, const Migrations& migrations) {
 
 Json Project::settings(std::string_view topic, const Migrations& migrations) const {
     auto standing = defaults(topic, migrations);
-    auto text = slurp(base / settingsFile(topic));
+    auto text = slurp(base, settingsFile(topic));
     if (!text.ok()) return standing;
     auto held = parse(text.value());
     if (!held.ok() || !migrations.lift("settings", held.value()).ok()) return standing;
@@ -548,16 +637,22 @@ Json Project::settings(std::string_view topic, const Migrations& migrations) con
 Project::Contents Project::contents() const {
     Contents found;
     found.documents.push_back({projectFile, "project", {}});
+    found.links = links(base);
+
+    // A linked folder is among the links, so only other faults are added.
+    auto unread = [&](const Error& fault) {
+        if (fault.code != "invalid") found.faults.push_back(fault);
+    };
 
     auto settings = jsonFiles(base, "settings");
     if (!settings.ok())
-        found.faults.push_back(settings.error());
+        unread(settings.error());
     else
         for (const auto& file : settings.value()) found.documents.push_back({file, "settings", {}});
 
     auto prefabs = jsonFiles(base, "prefabs");
     if (!prefabs.ok())
-        found.faults.push_back(prefabs.error());
+        unread(prefabs.error());
     else
         for (const auto& file : prefabs.value()) found.documents.push_back({file, "prefab", {}});
 
@@ -569,12 +664,12 @@ Project::Contents Project::contents() const {
 
     auto scenes = entries(base, "scenes");
     if (!scenes.ok()) {
-        found.faults.push_back(scenes.error());
+        unread(scenes.error());
         return found;
     }
     for (const auto& entry : scenes.value()) {
         std::error_code failed;
-        if (!entry.is_directory(failed)) continue;
+        if (isLink(entry) || !entry.is_directory(failed)) continue;
         if (auto scene = named(entry.path().filename(), Id::Kind::scene)) {
             found.documents.push_back({sceneFile(scene), "scene", scene});
         } else {
@@ -592,9 +687,27 @@ Project::Contents Project::contents() const {
     return found;
 }
 
-Result<std::vector<disk::path>> Project::objects(Id scene) const { return jsonFiles(base, objectFolder(scene)); }
+Result<Objects> Project::objects(Id scene) const {
+    auto folder = objectFolder(scene);
+    auto held = entries(base, folder);
+    if (!held.ok()) return held.error();
 
-Result<std::string> Project::text(const disk::path& file) const { return slurp(base / file); }
+    Objects found;
+    for (const auto& entry : held.value()) {
+        if (entry.path().extension() != ".json") continue;
+        auto file = folder / entry.path().filename();
+        std::error_code unreadable;
+        if (isLink(entry))
+            found.links.push_back(linked(file));
+        else if (entry.is_regular_file(unreadable))
+            found.files.push_back(std::move(file));
+    }
+    return found;
+}
+
+Result<std::string> Project::object(const disk::path& file) const { return contentsOf(base / file); }
+
+Result<std::string> Project::text(const disk::path& file) const { return slurp(base, file); }
 
 Result<Ok> Project::rewrite(const disk::path& file, const std::string& text) { return store(base, file, text); }
 
@@ -608,6 +721,8 @@ void Project::sweep() {
     // Only what store could have left, so that somebody's own notes.tmp stays. A file that won't go is written over by the
     // next save of its target.
     auto clear = [&](const disk::path& target) {
+        // A link at the .tmp itself is deleted, which takes only the link. Nothing is deleted through a folder that's one.
+        if (!unlinked(base, target.parent_path()).ok()) return;
         auto temporary = base / target;
         temporary += ".tmp";
         std::error_code failed;
@@ -615,7 +730,7 @@ void Project::sweep() {
     };
 
     for (const auto& target : {projectFile, attributesFile, ignoreFile, settingsFile("simulation")}) clear(target);
-    list(base / "prefabs", [&](const disk::directory_entry& left) {
+    list(base, "prefabs", [&](const disk::directory_entry& left) {
         auto name = left.path().filename();
         if (name.extension() != ".tmp" || name.stem().extension() != ".json") return;
         if (auto prefab = named(name.stem().stem(), Id::Kind::prefab)) clear(prefabFile(prefab));
@@ -632,12 +747,12 @@ void Project::sweep() {
     }
 
     // Every folder named as a scene, as one that was killed before its scene.json was swapped in isn't a scene yet.
-    list(base / "scenes", [&](const disk::directory_entry& entry) {
+    list(base, "scenes", [&](const disk::directory_entry& entry) {
         auto scene = named(entry.path().filename(), Id::Kind::scene);
         if (!scene) return;
         clear(sceneFile(scene));
 
-        list(base / objectFolder(scene), [&](const disk::directory_entry& left) {
+        list(base, objectFolder(scene), [&](const disk::directory_entry& left) {
             auto name = left.path().filename();
             if (name.extension() != ".tmp" || name.stem().extension() != ".json") return;
             if (auto object = named(name.stem().stem(), Id::Kind::object)) clear(objectFile(scene, object));

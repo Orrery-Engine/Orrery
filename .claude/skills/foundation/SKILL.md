@@ -30,3 +30,7 @@ The storage library, flecs, is on trial during stage 0. If it can't pass the wor
 Turn a path into text with `platform::spell`. In Task 7 a folder whose name wasn't valid Unicode made listing scenes throw, because `path::string()` and `u8string()` both throw on a name they can't spell, and Windows allows such names.
 
 When a rule is taken out and its test still passes, delete `build/dev/tests.exe` and run it again before you blame the test. In Task 8 the test program kept old engine code through several relinks. Incremental linking has been off since, and we never proved it was the cause.
+
+Ask about a link before touching the disk. A path from a project's root can lead outside it through a junction or a file link, and a save wrote and deleted out there until we tried it. `unlinked` in `engine/project/links.h` is the one question, and `platform::overwrite` is the one way to write a temporary file, as a hard link looks like any other file until its handle is asked. Asking about each part of each file made reading a big scene seven times slower, so the folders are asked about once, as they're listed.
+
+A source file put back with its old time isn't built again. In the links job two tests failed from an object file left over from a rule that had been taken out. Save the file again after putting it back.
