@@ -11,6 +11,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -19,6 +20,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace platform = orrery::platform;
@@ -66,6 +68,7 @@ public struct Thread {
 [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr window, uint message,
     IntPtr first, IntPtr second);
 [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint from, uint to, bool on);
+[DllImport("user32.dll")] public static extern bool SetKeyboardState(byte[] keys);
 [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
 [DllImport("kernel32.dll")] public static extern IntPtr OpenThread(uint access, bool inherit,
     uint thread);
@@ -326,9 +329,33 @@ TEST_CASE("a window gives front when it comes forward and when it goes back" * n
 }
 
 
+// A file whose arrival tells a script to go on.
+struct Signal {
+    // The process ID keeps two worktrees testing at once out of each other's way.
+    std::string name = "orrery window " + std::to_string(platform::pid());
+    files::path file = files::temp_directory_path() / name;
+
+    Signal() { files::remove(file); }
+    ~Signal() {
+        std::error_code ignored;
+        files::remove(file, ignored);
+    }
+    void give() const { std::ofstream{file}; }
+};
+
+
+// The next line a script prints, so that a failed check shows what the script said.
+static std::string answer(platform::Program& program) { return program.line(hang).value_or("nothing"); }
+
+
 // What a script posting input starts with. The window's thread is stopped while the messages are
 // posted, so that all of them are waiting when it looks. Otherwise Windows can say between two of
 // them that the real mouse isn't over the window, which moves SDL's idea of where it is.
+//
+// SDL takes messages a round at a time, and at the end of a round it lets go of shift unless Windows
+// says shift is down. A posted key changes nothing Windows says, and a round can end between any two
+// of ours. So the script shares the window thread's input and says that left shift is down. Windows
+// forgets that when the two part, so the script stays until the window has heard everything.
 static const char* const posting = R"~(
 function Send($message, $first, $second) {
     $null = $user::PostMessageW($window, $message, [IntPtr]$first, [IntPtr]$second)
@@ -340,19 +367,31 @@ $thread = $user::GetWindowThreadProcessId($window, 0)
 $stopped = $user::OpenThread(2, $false, $thread)
 $null = $user::SuspendThread($stopped)
 try {
+if (-not $user::AttachThreadInput($user::GetCurrentThreadId(), $thread, $true)) { throw 'apart' }
+$keys = New-Object byte[] 256
+$keys[0xA0] = 0x80
+if (-not $user::SetKeyboardState($keys)) { throw 'shift not set' }
 )~";
 
 
 // Posts what the script says and then a close, and gives back all the window said up to the close.
 static std::vector<Input> post(Window& window, const std::string& messages) {
-    run(window, posting + messages + R"~(
+    Signal heard;
+    std::string signal = "$signal = '" + platform::spell(heard.file) + "'\n";
+    auto program = script(window, signal + posting + messages + R"~(
 Send 0x10 0 0
 } finally {
     $null = $user::ResumeThread($stopped)
 }
+'posted'
+while (-not (Test-Path -LiteralPath $signal)) { Start-Sleep -Milliseconds 10 }
 )~");
+    REQUIRE(answer(program) == "posted");
 
-    return until(window, Input::Kind::close);
+    auto inputs = until(window, Input::Kind::close);
+    heard.give();
+    REQUIRE(program.wait(hang) == 0);
+    return inputs;
 }
 
 
@@ -676,21 +715,6 @@ TEST_CASE("a hundred windows opened and closed leave the process no bigger" * ne
 }
 
 
-// A file whose arrival tells a script to let go.
-struct Signal {
-    // The process ID keeps two worktrees testing at once out of each other's way.
-    std::string name = "orrery window " + std::to_string(platform::pid());
-    files::path file = files::temp_directory_path() / name;
-
-    Signal() { files::remove(file); }
-    ~Signal() {
-        std::error_code ignored;
-        files::remove(file, ignored);
-    }
-    void give() const { std::ofstream{file}; }
-};
-
-
 // Holds a title bar, as somebody starting to drag it does, until the file arrives. It says at the
 // end whether the window was held all along.
 static const char* const holding = R"~(
@@ -730,12 +754,35 @@ static platform::Program hold(Window& window, const Signal& signal) {
         window.poll();
         said = program.line(0.01);
     }
-    REQUIRE(said == "holding");
+    REQUIRE(said.value_or("nothing") == "holding");
     return program;
 }
 
 
+// Waits until no other run on the machine is holding a title bar, and gives back the turn. They
+// share one desktop, where a hold that starts in one program ends a hold already going in another.
+static platform::Lock turn() {
+    // No process ID, as every run has to find the same file.
+    files::path file = files::temp_directory_path() / "orrery title bar";
+    double deadline = platform::now() + hang;
+
+    auto taken = platform::lock(file);
+    if (!taken.ok()) {
+        MESSAGE("Waiting for another run to let go of its title bar.");
+    }
+
+    while (!taken.ok() && platform::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        taken = platform::lock(file);
+    }
+
+    REQUIRE(taken.ok());
+    return std::move(taken.value());
+}
+
+
 TEST_CASE("a held title bar leaves poll alone" * needsWindow) {
+    auto held = turn();
     auto window = open();
     window->poll();
     Signal signal;
@@ -746,12 +793,13 @@ TEST_CASE("a held title bar leaves poll alone" * needsWindow) {
     }
     signal.give();
 
-    CHECK(program.line(hang) == "still held");
+    CHECK(answer(program) == "still held");
     CHECK(program.wait(hang) == 0);
 }
 
 
 TEST_CASE("what happens during a hold is heard before it ends" * needsWindow) {
+    auto held = turn();
     auto window = open();
     window->poll();
     Signal signal;
@@ -762,12 +810,13 @@ TEST_CASE("what happens during a hold is heard before it ends" * needsWindow) {
     until(*window, Input::Kind::close);
     signal.give();
 
-    CHECK(program.line(hang) == "still held");
+    CHECK(answer(program) == "still held");
     CHECK(program.wait(hang) == 0);
 }
 
 
 TEST_CASE("a window closed during a hold doesn't wait for the person" * needsWindow) {
+    auto held = turn();
     auto window = open();
     Signal signal;
     auto program = hold(*window, signal);
@@ -782,6 +831,6 @@ if ($user::IsWindow($window)) { 'there' } else { 'gone' }
     window.reset();
     signal.give();
 
-    CHECK(program.line(hang) == "still held");
+    CHECK(answer(program) == "still held");
     CHECK(gone.line(hang) == "gone");
 }

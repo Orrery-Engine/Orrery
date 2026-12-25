@@ -45,7 +45,8 @@ public:
 
     // Every object, as changes shows them: the writes after since and no later than seq.
     void saw(const std::string& maker, uint64_t since, uint64_t seq);
-    void saw(const std::string& maker, Id object, uint64_t seq); // one object, as of seq
+    // One object, as of seq. It never takes back what a later look showed.
+    void saw(const std::string& maker, Id object, uint64_t seq);
     void tell(const std::string& maker, Json notice);
     Json::List take(const std::string& maker); // the maker's waiting notices, which are then gone
 
