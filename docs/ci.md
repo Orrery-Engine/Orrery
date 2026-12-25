@@ -4,9 +4,27 @@
 
 ## How it's laid out
 
-`.github/workflows/ci.yml` is what runs on a pull request. It calls one workflow for each suite, `ci-rules.yml`, `ci-lint.yml` and `ci-build.yml`, and ends in a job called `gate`. The rule on `main` asks for `gate` and nothing else, so suites can come and go without anybody touching that rule.
+`.github/workflows/ci.yml` is what runs on a pull request. It calls one workflow for each suite, `ci-rules.yml`, `ci-lint.yml` and `ci-build.yml`, and ends in a job called `gate`. The rule on `main` asks for `gate` and nothing else, so suites can come and go without anybody touching that rule. `main.yml` is what runs on a push to `main`, and has no say in a merge.
 
 The scripts the jobs run are in `.github/scripts`, and `tests/rules.ps1` breaks each rule on purpose to see it turned away. `labels.yml` puts department labels on pull requests and has no say in a merge.
+
+## What a run builds and tests
+
+A ready pull request builds and tests only what its changed files can reach. `run.ps1` lists the files, `reach.ps1` decides, and the answer is left in `build/dev/reach.json` for the summary.
+
+A file in `engine/<name>` or `editor` runs the tests labelled with that library and builds its `<name>Reach` target. The labels and targets are made in `tests/CMakeLists.txt` from what each program links, and no other list of them exists. A `.cpp` under `tests` runs the one program ninja says it's compiled into. A file that `builds.ps1` says can't change the build is passed over. Any other path runs everything, CMake files in an engine folder included, and so does anything the script can't read.
+
+The summary opens with what the run covers and skips, and `gate` prints the same line as a notice. It fails a run where a test that was meant to run isn't in ctest's log.
+
+## What runs on `main`
+
+A merge gets a full run on `main` when its pull request's own run skipped some tests. Anything that run skipped wrongly then shows with the merge that caused it. To stop that or make it nightly, change `main.yml` alone.
+
+When the pull request ran every test, or changed nothing that can change the build, `main` runs nothing more. That leans on the rule on `main` that a branch has to be up to date before it merges. What lands is then file for file what the pull request's run built, and running it again would tell us nothing. **Don't turn that rule off without knowing this.** `main.yml` compares the merge with the branch's last commit, so a branch that was behind would get a full run, and most merges would soon be paying for one.
+
+`gate` titles its notice "Ran every test" or "Skipped some tests", and `main.yml` reads that title from the branch's last commit. `owed.ps1` decides. When the title is missing, GitHub doesn't answer or the script fails, everything runs. The titles are written in `ci.yml` and read in `owed.ps1`, and `tests/rules.ps1` fails when they don't match.
+
+When that full run doesn't pass, `main.yml` opens an issue called "main is red", naming the merge and linking the run. If one is already open it adds a comment there. `red.ps1` writes the text and can be run by hand to see it. Close the issue once a full run on `main` has passed, or the next failure is added to the old one. To turn this off, delete the job called `tell` in `main.yml`. It's the only job in CI with `issues: write`.
 
 ## What's kept between runs
 
@@ -32,7 +50,7 @@ Every picture so far was blank. No shape, light or shadow has been drawn there, 
 
 It costs little so far. The graphics tests took about 0.1 seconds without the debug layer and 0.8 with it. The whole build job took 15:36 with the software renderer alone, against 14:38, 15:20 and 16:23 in three runs without it, so the difference is lost in how much a build varies. With both settings on, it has taken 11:52 and 14:29.
 
-A run that checks no picture fails, and the job summary says so. That's any run where `gpuTests.exe` doesn't print `gpu() says yes`. Look first for `ORRERY_SOFTWARE=1` on the test step in `ci-build.yml`. If it's still there, the runner's image may have changed.
+A run that was meant to check pictures and checked none fails, and the job summary says so. That's one where `gpuTests.exe` doesn't print `gpu() says yes`. Look first for `ORRERY_SOFTWARE=1` on the test step in `ci-build.yml`. If it's still there, the runner's image may have changed.
 
 One test is now run nowhere. "with no GPU that traces rays, opening says so" is skipped on the laptop and on CI alike. That's still open, and Graphics is being asked for a way to run it that needs no machine without a card.
 
@@ -40,13 +58,13 @@ One test is now run nowhere. "with no GPU that traces rays, opening says so" is 
 
 A new folder in the engine needs a line in `$allowed` in `.github/scripts/rules.ps1`, naming the folders it may include. Any folder that's going to include it needs its name added to that folder's line. It also needs a line in `.github/labeler.yml` to get a department, and a case in `tests/rules.ps1` that sees an include refused. In `CMakeLists.txt` it needs an `addLibrary` line with the same folders linked, or the build refuses their headers.
 
-The job summary counts the cases of every test ctest runs whose name ends in `Tests`, and of `gpu`. A new test program named that way needs no line in `summary.ps1`.
+The job summary counts the cases of every test ctest runs whose name ends in `Tests`, and of `gpu`. A new test program named that way needs no line in `summary.ps1`, and none in `reach.ps1`.
 
 A change in a new folder at the top of the repo gets built, unless it's only Markdown. That stays so until somebody lists the folder in `.github/scripts/builds.ps1` among the things that can't change the build.
 
 A new version of an action arrives as a pull request from Dependabot, once a month and at least a week after the release. It doesn't have to name an issue. If it changes `ci-build.yml`, it costs a Windows build.
 
-A new runner image is the `runs-on` line and the cache key below it, in both `ci-build.yml` and `libraries.yml`. The compiler may change with the image. CMake prints its version in the log of the `tools/dev.ps1 test` step, and the job summary has it too. The Linux jobs name `ubuntu-24.04` in `ci.yml`, `ci-rules.yml`, `ci-lint.yml` and `labels.yml`, and that image will be retired too. Dependabot doesn't change either image.
+A new runner image is the `runs-on` line and the cache key below it, in both `ci-build.yml` and `libraries.yml`. The compiler may change with the image. CMake prints its version in the log of the `run.ps1` step, and the job summary has it too. The Linux jobs name `ubuntu-24.04` in `ci.yml`, `ci-rules.yml`, `ci-lint.yml` and `labels.yml`, and that image will be retired too. Dependabot doesn't change either image.
 
 Nothing runs on a schedule yet. When a suite does, have it open an issue when it fails, because nobody watches a red run. It'll need `issues: write` for that.
 

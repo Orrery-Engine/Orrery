@@ -53,7 +53,7 @@ The chief engineer gives a head a job with a brief. The brief says what to build
 
 The head reads the brief and decides how to staff it. That's usually one builder. Two builders make sense only when their parts sit in different files, since two people in one file write over each other.
 
-The builder builds it, commits, and tells the head. The head reads the whole change and runs the job's own tests. Every test runs in CI, from a clean build, once the head marks the pull request ready. When something is wrong it goes back to the same builder, with the line and what's wrong with it, and that happens inside the department for as many rounds as it takes.
+The builder builds it, commits, and tells the head. The head reads the whole change and runs the job's own tests. Once the head marks the pull request ready, CI builds from nothing and runs the tests for the parts the change touches, or every test when it can't tell. When something is wrong it goes back to the same builder, with the line and what's wrong with it, and that happens inside the department for as many rounds as it takes.
 
 In Editor, anything a person will see goes past the tester and both reviewers as well, before the head is done with it. The head's report says what each of them found.
 
