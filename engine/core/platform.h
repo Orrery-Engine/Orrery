@@ -48,7 +48,7 @@ Result<std::vector<uint8_t>> encode(const Picture& picture);
 
 // A program this one started, with no console window, though it can open windows of its own. It inherits nothing of ours
 // but the pipe it prints to, errors and all, and it reads nothing. It and whatever it started are ended when this goes,
-// and when we end without tidying up, unless it was left.
+// and when we end without tidying up, unless it was left. One thread at a time uses it.
 class Program {
 public:
     // file is an .exe, and is never looked for on PATH. Each argument arrives as it is here, as UTF-8. path in a refusal

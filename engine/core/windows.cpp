@@ -330,7 +330,7 @@ struct Program::Running {
     std::mutex mutex;
     std::condition_variable printed;
     std::deque<std::string> lines;
-    std::string unfinished; // the line still being printed, which only the reader touches
+    std::string unfinished; // the line still being printed: the reader's, then finish's once it's gone
     size_t kept = 0;
     size_t dropped = 0; // lines thrown away since line last said so
     bool ended = false;
