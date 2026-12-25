@@ -584,7 +584,13 @@ try {
         $listener.Stop()
     }
 
-    $check = '21, a seq from a hub that has since stopped is refused'
+    # No benchmark runs here, so nothing hangs on a clock.
+    $check = '21, bench names what it has and needs the repository'
+    $failure = Confirm-Error (Invoke-Orrery $scratch @('bench', 'fly')) 'unknown' 'name'
+    Confirm-That ($failure.detail.Contains('roundTrip')) "it doesn't list the names: $($failure.detail)"
+    $null = Confirm-Error (Invoke-Orrery $scratch @('bench', 'hubMemory')) 'notFound' 'build/dev'
+
+    $check = '22, a seq from a hub that has since stopped is refused'
     $workspace = New-Workspace 'restarted'
     $lumens = { param($value) @('object.set', "id=$lamp", 'path=light.lumens', "value=$value", '--maker', 'remy') }
     $hub = Start-Hub $workspace
