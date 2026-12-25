@@ -147,6 +147,11 @@ static const char* fault(const Model& model) {
             return "A part runs past the indices.";
         }
 
+        // The ray tracing takes whole triangles only.
+        if (part.count % 3 != 0) {
+            return "A part's indices don't make whole triangles.";
+        }
+
         if (part.surface < 0 || size_t(part.surface) >= model.surfaces.size()) {
             return "A part has a surface the model hasn't got.";
         }

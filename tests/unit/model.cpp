@@ -213,6 +213,13 @@ TEST_CASE("a part whose end wraps round in 32 bits is refused") {
 }
 
 
+TEST_CASE("a part with part of a triangle left over is refused") {
+    // The first part's count is 6, so these are one short and two short of two triangles.
+    CHECK(refused(changed(partAt + 4, uint32_t(5)), "whole triangles"));
+    CHECK(refused(changed(partAt + 4, uint32_t(4)), "whole triangles"));
+}
+
+
 TEST_CASE("a part with a surface the model hasn't got is refused") {
     CHECK(refused(changed(partAt + 8, -1), "surface"));
     CHECK(refused(changed(partAt + 8, 2), "surface"));
