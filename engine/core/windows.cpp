@@ -137,8 +137,9 @@ Result<Picture> decode(std::span<const uint8_t> file) {
         return Error{"range", "", "The file is over 4 GB. Save the picture smaller.", "", ""};
     }
 
-    if (!whole(file)) {
-        return Error{"invalid", "", "This isn't a whole PNG or JPEG. Copy or save the file again.", "", ""};
+    auto checked = whole(file);
+    if (!checked.ok()) {
+        return checked.error();
     }
 
     Com com;
