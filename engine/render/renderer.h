@@ -1,6 +1,7 @@
-// Draws a world. So far it takes a picture with nothing in it.
+// Draws a world. So far it draws one triangle.
 #pragma once
 
+#include "asset/cache.h"
 #include "core/error.h"
 #include "core/picture.h"
 
@@ -27,14 +28,19 @@ class Renderer {
 public:
     // Opens the card with the most memory that traces rays. With software set, or
     // ORRERY_SOFTWARE=1, Windows' software renderer counts too. notFound with path gpu when none
-    // will do, and with path debug when ORRERY_GRAPHICS_DEBUG=1 and there's no debug layer.
-    static Result<std::unique_ptr<Renderer>> open(bool software = false);
+    // will do or it can't use a shader, and with path debug when ORRERY_GRAPHICS_DEBUG=1 and
+    // there's no debug layer.
+    //
+    // Every pipeline is made here, from the shaders in the folder ORRERY_SHADERS names, or else in
+    // shaders beside the program. A shader that's missing or doesn't compile gives Shaders::find's
+    // error. What's compiled is kept in the cache, which has to outlive the renderer.
+    static Result<std::unique_ptr<Renderer>> open(Cache& cache, bool software = false);
     ~Renderer();
 
     const Gpu& gpu() const;
 
-    // A picture with nothing drawn in it. range for a side under 16 or over 8,192, and notFound
-    // with path gpu when the card can't make it.
+    // A picture of one red triangle. range for a side under 16 or over 8,192, and notFound with
+    // path gpu when the card can't make it.
     Result<Picture> capture(int width, int height);
 
 private:

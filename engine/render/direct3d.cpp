@@ -255,6 +255,30 @@ std::optional<size_t> direct3d::choose(std::span<const Gpu> cards, bool software
 }
 
 
+// ORRERY_SHADERS is asked for, and the program's own path, in wide letters, as a folder's name can
+// hold ones that the narrow calls lose.
+std::filesystem::path direct3d::shaders() {
+    // Asked for its length first, which is nothing when it isn't set.
+    std::wstring named(GetEnvironmentVariableW(L"ORRERY_SHADERS", nullptr, 0), L'\0');
+    if (!named.empty()) {
+        auto size = DWORD(named.size());
+        named.resize(GetEnvironmentVariableW(L"ORRERY_SHADERS", named.data(), size));
+        return named;
+    }
+
+    // A path that fills the buffer was cut short, and can be far longer than MAX_PATH.
+    std::wstring program(MAX_PATH, L'\0');
+    DWORD length = GetModuleFileNameW(nullptr, program.data(), DWORD(program.size()));
+    while (length == program.size()) {
+        program.resize(program.size() * 2);
+        length = GetModuleFileNameW(nullptr, program.data(), DWORD(program.size()));
+    }
+    program.resize(length);
+
+    return std::filesystem::path(program).parent_path() / "shaders";
+}
+
+
 // Opens the chosen card and puts NVRHI's device on it.
 Result<direct3d::Device> direct3d::open(bool software) {
     if (debug().asked && !debug().on) {

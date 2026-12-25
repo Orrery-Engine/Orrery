@@ -1,9 +1,15 @@
 // What a test that needs a graphics card asks: whether there is one, and whether anything was said.
+// And how it opens a renderer over the tests' own shaders.
 #pragma once
 
+#include "core/platform.h"
 #include "render/direct3d.h"
 
 #include <doctest/doctest.h>
+
+#include <cstdlib>
+#include <filesystem>
+#include <string>
 
 
 // Which of these cards open takes, when each already says whether it traces rays.
@@ -34,3 +40,66 @@ struct Quiet {
         }
     }
 };
+
+
+// The repository's folder of test shaders.
+inline std::filesystem::path testShaders() {
+    return std::filesystem::path(__FILE__).parent_path() / "shaders";
+}
+
+
+// A folder of this run's own under the temporary one, taken away when the run ends.
+struct Temporary {
+    std::filesystem::path path;
+
+    explicit Temporary(const std::wstring& name)
+        : path(std::filesystem::temp_directory_path() /
+               (name + L" " + std::to_wstring(orrery::platform::pid()))) {
+        std::filesystem::remove_all(path);
+    }
+
+    ~Temporary() {
+        std::error_code ignored;
+        std::filesystem::remove_all(path, ignored);
+    }
+};
+
+
+// Names the folder of shaders in ORRERY_SHADERS while it lasts, or unsets it for an empty path, and
+// then puts back what was there.
+struct Named {
+    std::wstring before;
+
+    explicit Named(const std::filesystem::path& folder) {
+        size_t length = 0;
+        _wgetenv_s(&length, nullptr, 0, L"ORRERY_SHADERS");
+
+        if (length > 0) {
+            before.resize(length);
+            _wgetenv_s(&length, before.data(), before.size(), L"ORRERY_SHADERS");
+            before.pop_back();
+        }
+
+        _wputenv_s(L"ORRERY_SHADERS", folder.c_str());
+    }
+
+    ~Named() {
+        _wputenv_s(L"ORRERY_SHADERS", before.c_str());
+    }
+};
+
+
+// The cache most tests open over, so that the triangle is compiled once for the whole run.
+inline orrery::Cache& shared() {
+    static const Temporary folder(L"orrery gpu cache");
+    static orrery::Cache cache(folder.path);
+    return cache;
+}
+
+
+// Opens a renderer that reads its shaders from a folder, the tests' own unless told otherwise.
+inline auto opened(const std::filesystem::path& folder = testShaders(),
+                   orrery::Cache& cache = shared()) {
+    Named named(folder);
+    return orrery::render::Renderer::open(cache);
+}
