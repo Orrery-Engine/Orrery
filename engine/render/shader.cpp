@@ -267,8 +267,9 @@ Result<Bytes> Shaders::find(std::string_view file, std::string_view entry) {
     if (!main) {
         last = reader.files;
         auto looked = platform::spell(folder);
-        auto missing = "There's no shader called {} to read. Looked in {}.";
-        auto detail = std::vformat(missing, std::make_format_args(name, looked));
+        auto detail = std::format("There's no shader called {} to read. "
+                                  "Looked in {}.",
+                                  name, looked);
         return Error{"notFound", name, detail, "", ""};
     }
 

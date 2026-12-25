@@ -4,7 +4,6 @@
 #include "describe/builtin.h"
 #include "world/pose.h"
 
-#include <algorithm>
 #include <utility>
 
 namespace orrery::render {
@@ -115,11 +114,12 @@ void Scene::settle(nvrhi::IDevice& device,
                    const std::set<Id>& left) {
     // A shape kept with no object would hold its buffers for good. Letting go of them is safe
     // while the card draws, as NVRHI's command lists hold what they use until it has finished.
-    for (Id asset : left) {
-        auto draws = [&](const auto& each) { return each.second.model == asset; };
-        if (std::ranges::none_of(objects, draws)) {
-            shapes.erase(asset);
-        }
+    std::set<Id> unused = left;
+    for (auto each = objects.begin(); each != objects.end() && !unused.empty(); ++each) {
+        unused.erase(each->second.model);
+    }
+    for (Id asset : unused) {
+        shapes.erase(asset);
     }
 
     // Each model is asked for once, however many objects draw it. A replaced one comes back as
@@ -163,7 +163,9 @@ void Scene::changed(nvrhi::IDevice& device,
     while (!waiting.empty()) {
         Id object = waiting.back();
         waiting.pop_back();
-        left.insert(read(world, object));
+        if (Id dropped = read(world, object)) {
+            left.insert(dropped);
+        }
 
         if (world.has(object)) {
             auto below = world.children(object);
