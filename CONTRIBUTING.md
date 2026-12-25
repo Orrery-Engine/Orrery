@@ -41,7 +41,7 @@ git push -u origin HEAD
 gh pr create --draft --base main --title "Pick up edits made outside the hub" --body-file <file>
 ```
 
-A draft gets `rules` and `lint`. When the job is done and `tools/dev.ps1 test` passes on your own machine, mark it ready, which starts the build.
+A draft gets `rules` and `lint`. When the job is done and its own tests pass on your machine, run by name as in `tools/dev.ps1 test world`, mark it ready, which starts the build. The build is where every test runs.
 
 ```powershell
 gh pr ready
