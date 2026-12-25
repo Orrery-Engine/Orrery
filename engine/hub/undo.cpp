@@ -103,7 +103,7 @@ Result<Id> Undo::allows(const std::string& maker, const Entry& entry, const Worl
                 // A link was moved, or made again, which puts it somewhere too.
                 if (!own && links.contains(touch.object) && (touch.path == "parent" || touch.path.empty())) {
                     own = links.at(touch.object);
-                    what = "has since moved the object this goes back under, and the two would hold each other.";
+                    what = "has since moved something this goes back under, and the two would hold each other.";
                 }
                 if (!own) continue;
                 if (name != outsideMaker) return conflict(name, touch.object, touch.path, what);
