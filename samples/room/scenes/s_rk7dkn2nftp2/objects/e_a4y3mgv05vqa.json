@@ -1,0 +1,12 @@
+{
+  "id": "e_a4y3mgv05vqa",
+  "mesh": {
+    "model": "a_1rjzkn8vjs0y"
+  },
+  "name": "Floor",
+  "transform": {
+    "position": [0.0, -0.05, 0.0],
+    "scale": [4.0, 0.1, 5.0]
+  },
+  "v": 1
+}

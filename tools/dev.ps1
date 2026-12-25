@@ -10,6 +10,9 @@ param(
 # A command that can't be found leaves $LASTEXITCODE alone, so without this the script carries on and can exit 0.
 $ErrorActionPreference = 'Stop'
 
+# Seconds between the lines a build prints while it waits its turn, so it can be told from a hang.
+$reminder = 30
+
 Push-Location "$PSScriptRoot\.."
 try {
     # doctest passes when no file matches, so a mistyped name has to be caught here.
@@ -26,14 +29,35 @@ try {
         & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
     }
 
-    # Ninja reruns CMake by itself when the CMake files change, but it doesn't track the presets.
-    $ninja = 'build\dev\build.ninja'
-    if (-not (Test-Path $ninja) -or (Get-Item CMakePresets.json).LastWriteTime -gt (Get-Item $ninja).LastWriteTime) {
-        cmake --preset dev
-        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    # A build asks for every thread, so one on the machine compiles at a time. Global\ counts builds
+    # in other Windows sessions too. Windows gives a mutex up when its holder dies.
+    $turn = [System.Threading.Mutex]::new($false, 'Global\OrreryBuild')
+    $waiting = [System.Diagnostics.Stopwatch]::StartNew()
+    try {
+        $taken = $turn.WaitOne(0)
+        while (-not $taken) {
+            $seconds = [int]$waiting.Elapsed.TotalSeconds
+            Write-Host "A build elsewhere holds the turn. This one has waited $seconds s."
+            $taken = $turn.WaitOne($reminder * 1000)
+        }
+    } catch [System.Threading.AbandonedMutexException] {
+        # The holder was killed, and the turn has passed to this build all the same.
+        $taken = $true
     }
-    cmake --build --preset dev
-    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+    # Let go before the tests, which are mostly waiting and would queue everybody behind them.
+    try {
+        # Ninja reruns CMake by itself when the CMake files change, but it doesn't track the presets.
+        $ninja = 'build\dev\build.ninja'
+        if (-not (Test-Path $ninja) -or (Get-Item CMakePresets.json).LastWriteTime -gt (Get-Item $ninja).LastWriteTime) {
+            cmake --preset dev
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        }
+        cmake --build --preset dev
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    } finally {
+        $turn.ReleaseMutex()
+    }
 
     if ($command -eq 'test') {
         if (-not $name) {

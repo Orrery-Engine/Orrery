@@ -4,6 +4,9 @@ project(orrery LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# We have no C++ modules, and CMake would otherwise read every file once to look for them. Set above
+# the libraries so that theirs aren't read either.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 include(cmake/deps.cmake)
 
@@ -27,7 +30,8 @@ file(GLOB_RECURSE renderFiles CONFIGURE_DEPENDS
     engine/render/*.h engine/render/*.cpp engine/window/*.h engine/window/*.cpp)
 add_library(render STATIC ${renderFiles})
 # delayimp is what /DELAYLOAD needs to load a DLL at its first call.
-target_link_libraries(render PUBLIC engine nvrhi nvrhi_d3d12 slang dxc SDL3::SDL3 delayimp)
+target_link_libraries(render PUBLIC engine nvrhi nvrhi_d3d12 slang dxc SDL3::SDL3 delayimp
+    dxgi.lib dxguid.lib)
 # A program that draws nothing in a run, such as a runner that takes no capture, then never loads
 # these.
 target_link_options(render INTERFACE
@@ -76,12 +80,18 @@ target_link_libraries(orrery-editor PRIVATE editor)
 target_sources(orrery-editor PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 
 file(GLOB_RECURSE testFiles CONFIGURE_DEPENDS tests/*.cpp)
+file(GLOB_RECURSE gpuFiles CONFIGURE_DEPENDS tests/gpu/*.cpp)
+list(REMOVE_ITEM testFiles ${gpuFiles})
 add_executable(tests ${testFiles})
 target_link_libraries(tests PRIVATE editor doctest::doctest)
+target_precompile_headers(tests PRIVATE tests/pch.h)
 # Every program that opens a project needs this one.
 target_sources(tests PRIVATE cmake/longPaths.manifest)
 # tests/together/runner.cpp starts it.
 add_dependencies(tests orrery-run)
+# Its cases ask for a card before main, which costs every start seconds, so they have a program.
+add_executable(gpuTests ${gpuFiles})
+target_link_libraries(gpuTests PRIVATE editor doctest::doctest)
 
 enable_testing()
 add_test(NAME unit COMMAND tests)
