@@ -14,6 +14,7 @@
 #include <future>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <utility>
 
@@ -52,7 +53,10 @@ struct Host {
     std::vector<std::function<void()>> jobs;
     bool video = false; // whether SDL is up, and so may be what the thread is waiting in
 
+    Pointer pointer = Pointer::arrow; // the shape last asked for, by any window
+
     std::map<SDL_WindowID, std::shared_ptr<State>> windows; // the window thread's alone
+    std::map<Pointer, SDL_Cursor*> cursors;                 // the window thread's alone
 };
 
 } // namespace
@@ -71,46 +75,164 @@ static Shape measure(SDL_Window* sdl) {
 }
 
 
+// The window an event is about, and 0 for an event that says nothing to a program. Each kind of
+// event keeps it in a field of its own.
+static SDL_WindowID addressee(const SDL_Event& event) {
+    if (event.type >= SDL_EVENT_WINDOW_FIRST && event.type <= SDL_EVENT_WINDOW_LAST) {
+        return event.window.windowID;
+    }
+
+    switch (event.type) {
+    case SDL_EVENT_KEY_DOWN:
+    case SDL_EVENT_KEY_UP:
+        return event.key.windowID;
+    case SDL_EVENT_TEXT_INPUT:
+        return event.text.windowID;
+    case SDL_EVENT_MOUSE_MOTION:
+        return event.motion.windowID;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        return event.button.windowID;
+    case SDL_EVENT_MOUSE_WHEEL:
+        return event.wheel.windowID;
+    case SDL_EVENT_DROP_FILE:
+        return event.drop.windowID;
+    default:
+        return 0;
+    }
+}
+
+
+// An input of this kind that says which of Ctrl, Shift and Alt are held.
+static Input held(Input::Kind kind, SDL_Keymod keys) {
+    Input input{kind};
+    input.ctrl = (keys & SDL_KMOD_CTRL) != 0;
+    input.shift = (keys & SDL_KMOD_SHIFT) != 0;
+    input.alt = (keys & SDL_KMOD_ALT) != 0;
+
+    return input;
+}
+
+
+// What an event tells a program, if anything. A change of size or scale isn't here, as it takes the
+// window's last shape to know of one.
+static std::optional<Input> translate(const SDL_Event& event) {
+    switch (event.type) {
+    case SDL_EVENT_KEY_DOWN:
+    case SDL_EVENT_KEY_UP: {
+        Input key = held(Input::Kind::key, event.key.mod);
+        key.name = SDL_GetKeyName(event.key.key);
+        key.down = event.key.down;
+        key.again = event.key.repeat;
+        return key;
+    }
+
+    case SDL_EVENT_TEXT_INPUT: {
+        Input text{Input::Kind::text};
+        text.name = event.text.text;
+        return text;
+    }
+
+    case SDL_EVENT_MOUSE_MOTION: {
+        Input pointer{Input::Kind::pointer};
+        pointer.x = event.motion.x;
+        pointer.y = event.motion.y;
+        return pointer;
+    }
+
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP: {
+        // SDL numbers left, middle and right as Input does. The side buttons come after.
+        if (event.button.button > SDL_BUTTON_RIGHT) {
+            return std::nullopt;
+        }
+
+        Input button = held(Input::Kind::button, SDL_GetModState());
+        button.button = event.button.button;
+        button.down = event.button.down;
+        button.clicks = event.button.clicks;
+        button.x = event.button.x;
+        button.y = event.button.y;
+        return button;
+    }
+
+    case SDL_EVENT_MOUSE_WHEEL: {
+        // A wheel tipped sideways has nothing up or down to say.
+        if (event.wheel.y == 0) {
+            return std::nullopt;
+        }
+
+        Input wheel = held(Input::Kind::wheel, SDL_GetModState());
+        bool flipped = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED;
+        wheel.notches = flipped ? -event.wheel.y : event.wheel.y;
+        wheel.x = event.wheel.mouse_x;
+        wheel.y = event.wheel.mouse_y;
+        return wheel;
+    }
+
+    case SDL_EVENT_DROP_FILE: {
+        Input drop{Input::Kind::drop};
+        drop.name = event.drop.data;
+        drop.x = event.drop.x;
+        drop.y = event.drop.y;
+        return drop;
+    }
+
+    case SDL_EVENT_WINDOW_FOCUS_GAINED:
+    case SDL_EVENT_WINDOW_FOCUS_LOST: {
+        Input front{Input::Kind::front};
+        front.down = event.type == SDL_EVENT_WINDOW_FOCUS_GAINED;
+        return front;
+    }
+
+    case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+        return Input{Input::Kind::close};
+
+    default:
+        return std::nullopt;
+    }
+}
+
+
 // SDL calls this as it makes each event, which it goes on doing while a title bar is held. Its
 // queue is only read after the person lets go.
 static bool SDLCALL hear(void* data, SDL_Event* event) {
-    if (event->type < SDL_EVENT_WINDOW_FIRST || event->type > SDL_EVENT_WINDOW_LAST) {
+    // Every other event stops here, among them the one post() pushes from other threads, which
+    // mustn't reach the list of windows.
+    SDL_WindowID window = addressee(*event);
+    if (!window) {
         return true;
     }
 
     Host& host = *static_cast<Host*>(data);
-    auto found = host.windows.find(event->window.windowID);
+    auto found = host.windows.find(window);
     if (found == host.windows.end()) {
         return true;
     }
     State& state = *found->second;
 
     // SDL has two events for one change of size, so what counts is whether the size differs.
-    Shape now = measure(state.sdl);
+    std::optional<Shape> now;
+    if (event->type >= SDL_EVENT_WINDOW_FIRST && event->type <= SDL_EVENT_WINDOW_LAST) {
+        now = measure(state.sdl);
+    }
+    std::optional<Input> input = translate(*event);
 
     std::lock_guard guard(host.lock);
 
-    if (now.width != state.shape.width || now.height != state.shape.height) {
-        state.shape.width = now.width;
-        state.shape.height = now.height;
+    if (now && (now->width != state.shape.width || now->height != state.shape.height)) {
+        state.shape.width = now->width;
+        state.shape.height = now->height;
         state.inputs.push_back({Input::Kind::size});
     }
 
-    if (now.scale != state.shape.scale) {
-        state.shape.scale = now.scale;
+    if (now && now->scale != state.shape.scale) {
+        state.shape.scale = now->scale;
         state.inputs.push_back({Input::Kind::scale});
     }
 
-    if (event->type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
-        state.inputs.push_back({Input::Kind::front, true});
-    }
-
-    if (event->type == SDL_EVENT_WINDOW_FOCUS_LOST) {
-        state.inputs.push_back({Input::Kind::front, false});
-    }
-
-    if (event->type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
-        state.inputs.push_back({Input::Kind::close});
+    if (input) {
+        state.inputs.push_back(std::move(*input));
     }
 
     host.changed.notify_all();
@@ -211,6 +333,12 @@ static std::string start() {
     // Ctrl+C has to go on ending the program. SDL would turn it into an event.
     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
 
+    // Or an editor left open would keep the screen awake.
+    SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
+
+    // The click that brings a window forward counts, as it does in other programs on Windows.
+    SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
+
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
         return SDL_GetError();
     }
@@ -243,7 +371,28 @@ static std::string create(const std::shared_ptr<State>& state, const std::string
 
     host().windows[SDL_GetWindowID(sdl)] = state;
     SDL_ShowWindow(sdl);
+    // Without this SDL gives keys and never the text they type.
+    SDL_StartTextInput(sdl);
     return "";
+}
+
+
+// SDL's name for a shape.
+static SDL_SystemCursor shape(Pointer pointer) {
+    switch (pointer) {
+    case Pointer::text:
+        return SDL_SYSTEM_CURSOR_TEXT;
+    case Pointer::across:
+        return SDL_SYSTEM_CURSOR_EW_RESIZE;
+    case Pointer::updown:
+        return SDL_SYSTEM_CURSOR_NS_RESIZE;
+    case Pointer::hand:
+        return SDL_SYSTEM_CURSOR_POINTER;
+    case Pointer::arrow:
+        break;
+    }
+
+    return SDL_SYSTEM_CURSOR_DEFAULT;
 }
 
 
@@ -323,8 +472,43 @@ double Window::scale() const {
 }
 
 
-void* Window::handle() const {
-    return state->handle;
+void Window::show(Pointer pointer) {
+    Host& here = host();
+    {
+        std::lock_guard guard(here.lock);
+
+        // A program calls this every frame, so an unchanged shape mustn't wake the thread.
+        if (pointer == here.pointer) {
+            return;
+        }
+        here.pointer = pointer;
+    }
+
+    post([pointer] {
+        SDL_Cursor*& cursor = host().cursors[pointer];
+        if (!cursor) {
+            cursor = SDL_CreateSystemCursor(shape(pointer));
+        }
+        SDL_SetCursor(cursor);
+    });
 }
+
+
+std::string Window::pasted() const {
+    return ask([] {
+        char* text = SDL_GetClipboardText();
+        std::string copied = text;
+        SDL_free(text);
+        return copied;
+    });
+}
+
+
+void Window::copy(const std::string& text) {
+    post([text] { SDL_SetClipboardText(text.c_str()); });
+}
+
+
+void* Window::handle() const { return state->handle; }
 
 } // namespace orrery::window

@@ -1,5 +1,9 @@
 // Opening a window and hearing what happens to it. PowerShell plays the part of whoever else is at
-// the machine, and closes, resizes and holds the windows from outside.
+// the machine, and closes, resizes and holds the windows from outside. It posts its keys and clicks
+// to our own window, as anything that types for real would type into whatever is in front.
+//
+// Keys and text reach only the window in front, so those cases take the keyboard. They run on
+// GitHub, or where ORRERY_TAKE_KEYBOARD is 1.
 
 #include "window/window.h"
 #include "core/platform.h"
@@ -11,6 +15,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -53,6 +58,17 @@ public struct Thread {
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window,
     IntPtr process);
 [DllImport("user32.dll")] public static extern bool GetGUIThreadInfo(uint thread, ref Thread info);
+[DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr window, uint message,
+    IntPtr first, IntPtr second);
+[DllImport("user32.dll")] public static extern bool AttachThreadInput(uint from, uint to, bool on);
+[DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+[DllImport("kernel32.dll")] public static extern IntPtr OpenThread(uint access, bool inherit,
+    uint thread);
+[DllImport("kernel32.dll")] public static extern uint SuspendThread(IntPtr thread);
+[DllImport("kernel32.dll")] public static extern uint ResumeThread(IntPtr thread);
+[DllImport("kernel32.dll")] public static extern IntPtr GlobalAlloc(uint flags, UIntPtr size);
+[DllImport("kernel32.dll")] public static extern IntPtr GlobalLock(IntPtr memory);
+[DllImport("kernel32.dll")] public static extern bool GlobalUnlock(IntPtr memory);
 '@
 $user = [Orrery.User]
 # Or Windows would give this script sizes divided by the screen's scale.
@@ -61,12 +77,31 @@ $window = [IntPtr]$window
 )~";
 
 
+// An environment variable, and nothing when it isn't set.
+static std::string variable(const char* name) {
+    size_t size = 0;
+    getenv_s(&size, nullptr, 0, name);
+    if (!size) {
+        return "";
+    }
+
+    std::string value(size, '\0');
+    getenv_s(&size, value.data(), value.size(), name);
+    value.pop_back();
+    return value;
+}
+
+
+// Whether a case may take the keyboard from whoever is at the machine.
+static bool keyboard() {
+    return variable("GITHUB_ACTIONS") == "true" || variable("ORRERY_TAKE_KEYBOARD") == "1";
+}
+
+
 // Starts PowerShell on a script about a window.
 static platform::Program script(const Window& window, const std::string& body) {
-    char windows[260];
-    size_t length = 0;
-    REQUIRE(getenv_s(&length, windows, "windir") == 0);
-    auto powershell = files::path(windows) / "System32/WindowsPowerShell/v1.0/powershell.exe";
+    auto powershell =
+        files::path(variable("windir")) / "System32/WindowsPowerShell/v1.0/powershell.exe";
     auto number = std::to_string(reinterpret_cast<std::uintptr_t>(window.handle()));
     std::string whole = "$window = " + number + "\n" + prelude + body;
 
@@ -201,33 +236,336 @@ TEST_CASE("a minimised window is 0 by 0 until it comes back" * doctest::skip(!Wi
 }
 
 
+// The inputs of one kind, in the order they came.
+static std::vector<Input> only(const std::vector<Input>& inputs, Input::Kind kind) {
+    std::vector<Input> found;
+    for (const Input& input : inputs) {
+        if (input.kind == kind) {
+            found.push_back(input);
+        }
+    }
+
+    return found;
+}
+
+
+// Brings a window to the front. Windows lets a program do that only at some moments, and sharing
+// the input of whoever is in front now, then coming back from minimised, is what asks hardest.
+static const char* const forward = R"~(
+$other = $user::GetWindowThreadProcessId($user::GetForegroundWindow(), 0)
+$me = $user::GetCurrentThreadId()
+$null = $user::AttachThreadInput($me, $other, $true)
+$null = $user::ShowWindow($window, 6)
+$null = $user::ShowWindow($window, 9)
+$null = $user::SetForegroundWindow($window)
+$null = $user::AttachThreadInput($me, $other, $false)
+$user::GetForegroundWindow() -eq $window
+)~";
+
+
+// Brings a window forward, and fails the case when Windows refuses.
+static void front(Window& window) {
+    REQUIRE(run(window, forward) == "True");
+
+    auto heard = only(until(window, Input::Kind::front), Input::Kind::front);
+    REQUIRE(heard.back().down);
+}
+
+
 TEST_CASE("a window gives front when it comes forward and when it goes back" *
-          doctest::skip(!Window::possible())) {
+          doctest::skip(!Window::possible() || !keyboard())) {
     auto first = open();
     auto second = open();
     first->poll();
     second->poll();
 
-    const std::string forward = R"~(
-$null = $user::SetForegroundWindow($window)
-$user::GetForegroundWindow() -eq $window
+    front(*first);
+    front(*second);
+
+    auto went = only(until(*first, Input::Kind::front), Input::Kind::front);
+    CHECK_FALSE(went.back().down);
+}
+
+
+// What a script posting input starts with. The window's thread is stopped while the messages are
+// posted, so that all of them are waiting when it looks. Otherwise Windows can say between two of
+// them that the real mouse isn't over the window, which moves SDL's idea of where it is.
+static const char* const posting = R"~(
+function Send($message, $first, $second) {
+    $null = $user::PostMessageW($window, $message, [IntPtr]$first, [IntPtr]$second)
+}
+function At($x, $y) { (($y -band 0xFFFF) -shl 16) -bor ($x -band 0xFFFF) }
+function Press($code, $scan) { Send 0x100 $code (1 -bor ($scan -shl 16)) }
+function Release($code, $scan) { Send 0x101 $code (0xC0000001 -bor ($scan -shl 16)) }
+$thread = $user::GetWindowThreadProcessId($window, 0)
+$stopped = $user::OpenThread(2, $false, $thread)
+$null = $user::SuspendThread($stopped)
+try {
 )~";
 
-    // Windows lets a program take the front only at some moments, and not while somebody types.
-    if (run(*first, forward) != "True") {
-        MESSAGE("NOT TRIED: Windows wouldn't bring a test window to the front.");
-        return;
-    }
-    auto came = until(*first, Input::Kind::front);
-    CHECK(came.back().down);
 
-    if (run(*second, forward) != "True") {
-        MESSAGE("HALF TRIED: Windows wouldn't bring the second test window to the front.");
-        return;
+// Posts what the script says and then a close, and gives back all the window said up to the close.
+static std::vector<Input> post(Window& window, const std::string& messages) {
+    run(window, posting + messages + R"~(
+Send 0x10 0 0
+} finally {
+    $null = $user::ResumeThread($stopped)
+}
+)~");
+
+    return until(window, Input::Kind::close);
+}
+
+
+TEST_CASE("a moved and clicked mouse says where, which button and how many clicks" *
+          doctest::skip(!Window::possible())) {
+    auto window = open();
+    window->poll();
+
+    // Two left clicks, a middle one, a right one and a side button, which has no number.
+    auto heard = post(*window, R"~(
+Send 0x200 0 (At 100 50)
+foreach ($each in 1, 2) {
+    Send 0x201 1 (At 100 50)
+    Send 0x202 0 (At 100 50)
+}
+Send 0x207 0x10 (At 100 50)
+Send 0x208 0 (At 100 50)
+Send 0x204 2 (At 100 50)
+Send 0x205 0 (At 100 50)
+Send 0x20B 0x10020 (At 100 50)
+Send 0x20C 0x10000 (At 100 50)
+)~");
+
+    auto pointers = only(heard, Input::Kind::pointer);
+    REQUIRE_FALSE(pointers.empty());
+    CHECK(pointers.front().x == 100);
+    CHECK(pointers.front().y == 50);
+
+    auto buttons = only(heard, Input::Kind::button);
+    REQUIRE(buttons.size() == 8);
+    CHECK(buttons[0].button == 1);
+    CHECK(buttons[0].down);
+    CHECK(buttons[0].clicks == 1);
+    CHECK(buttons[0].x == 100);
+    CHECK(buttons[0].y == 50);
+    CHECK_FALSE(buttons[1].down);
+    CHECK(buttons[2].clicks == 2);
+    CHECK(buttons[4].button == 2);
+    CHECK(buttons[6].button == 3);
+}
+
+
+TEST_CASE("a pointer held down is followed past the left edge" *
+          doctest::skip(!Window::possible())) {
+    auto window = open();
+    window->poll();
+
+    auto heard = post(*window, R"~(
+Send 0x200 0 (At 100 50)
+Send 0x201 1 (At 100 50)
+Send 0x200 1 (At -20 50)
+Send 0x202 0 (At -20 50)
+)~");
+
+    auto pointers = only(heard, Input::Kind::pointer);
+    CHECK(std::any_of(pointers.begin(), pointers.end(),
+                      [](const Input& pointer) { return pointer.x == -20; }));
+}
+
+
+TEST_CASE("a wheel gives parts of a notch, over 0 away from the person" *
+          doctest::skip(!Window::possible())) {
+    auto window = open();
+    window->poll();
+
+    // Half a notch away, two towards, and one sideways, which is left out.
+    auto heard = post(*window, R"~(
+Send 0x200 0 (At 100 50)
+Send 0x20A (60 -shl 16) 0
+Send 0x20A (-240 -shl 16) 0
+Send 0x20E (120 -shl 16) 0
+)~");
+
+    auto wheels = only(heard, Input::Kind::wheel);
+    REQUIRE(wheels.size() == 2);
+    CHECK(wheels[0].notches == 0.5);
+    CHECK(wheels[0].x == 100);
+    CHECK(wheels[0].y == 50);
+    CHECK(wheels[1].notches == -2);
+}
+
+
+TEST_CASE("a wheel and a click say which of ctrl, shift and alt are held" *
+          doctest::skip(!Window::possible())) {
+    auto window = open();
+    window->poll();
+
+    auto heard = post(*window, R"~(
+Send 0x200 0 (At 100 50)
+Press 0x11 0x1D
+Send 0x104 0x12 (1 -bor (0x38 -shl 16))
+Press 0x10 0x2A
+Send 0x20A (120 -shl 16) 0
+Release 0x10 0x2A
+Send 0x201 1 (At 100 50)
+Send 0x202 0 (At 100 50)
+Release 0x11 0x1D
+Send 0x105 0x12 (0xC0000001 -bor (0x38 -shl 16))
+)~");
+
+    auto wheels = only(heard, Input::Kind::wheel);
+    REQUIRE(wheels.size() == 1);
+    CHECK(wheels[0].ctrl);
+    CHECK(wheels[0].shift);
+    CHECK(wheels[0].alt);
+
+    auto buttons = only(heard, Input::Kind::button);
+    REQUIRE(buttons.size() == 2);
+    CHECK(buttons[0].ctrl);
+    CHECK_FALSE(buttons[0].shift);
+    CHECK(buttons[0].alt);
+}
+
+
+// A file in the temp folder, gone when the case is.
+struct Dropped {
+    // UTF-8, with an accent in it.
+    std::string name = "orrery dr\xC3\xB6p " + std::to_string(platform::pid());
+    files::path file = files::temp_directory_path() / std::u8string(name.begin(), name.end());
+
+    Dropped() { std::ofstream{file}; }
+    ~Dropped() {
+        std::error_code ignored;
+        files::remove(file, ignored);
     }
-    auto went = until(*first, Input::Kind::front);
-    CHECK_FALSE(went.back().down);
-    CHECK(until(*second, Input::Kind::front).back().down);
+};
+
+
+TEST_CASE("a dropped file gives its path" * doctest::skip(!Window::possible())) {
+    auto window = open();
+    window->poll();
+    Dropped dropped;
+    std::string path = platform::spell(dropped.file);
+
+    // The block Explorer hands over: where the names start, a point and two flags, the last saying
+    // the names are wide. Not through post(), as Windows copies the block by sending to the
+    // window's thread, which would wait on a stopped one for ever.
+    run(*window, "$path = '" + path + "'\n" + R"~(
+$bytes = [byte[]]([BitConverter]::GetBytes(20) + (New-Object byte[] 12) +
+    [BitConverter]::GetBytes(1) + [Text.Encoding]::Unicode.GetBytes($path + "`0`0"))
+$memory = $user::GlobalAlloc(0x42, [UIntPtr][uint32]$bytes.Length)
+[Runtime.InteropServices.Marshal]::Copy($bytes, 0, $user::GlobalLock($memory), $bytes.Length)
+$null = $user::GlobalUnlock($memory)
+$null = $user::PostMessageW($window, 0x233, $memory, [IntPtr]::Zero)
+$null = $user::PostMessageW($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+)~");
+    auto heard = until(*window, Input::Kind::close);
+
+    auto drops = only(heard, Input::Kind::drop);
+    REQUIRE(drops.size() == 1);
+    // A bool, so that a failure prints no path.
+    bool same = drops[0].name == path;
+    CHECK(same);
+}
+
+
+TEST_CASE("a key gives its name, whether it went down and whether it's repeating" *
+          doctest::skip(!Window::possible() || !keyboard())) {
+    auto window = open();
+    front(*window);
+
+    auto heard = post(*window, R"~(
+Press 0x4B 0x25
+Press 0x4B 0x25
+Release 0x4B 0x25
+Press 0x1B 0x01
+Release 0x1B 0x01
+Press 0x25 0x14B
+Release 0x25 0x14B
+)~");
+
+    auto keys = only(heard, Input::Kind::key);
+    REQUIRE(keys.size() == 7);
+    CHECK(keys[0].name == "K");
+    CHECK(keys[0].down);
+    CHECK_FALSE(keys[0].again);
+    CHECK(keys[1].again);
+    CHECK_FALSE(keys[2].down);
+    CHECK(keys[3].name == "Escape");
+    CHECK(keys[5].name == "Left");
+}
+
+
+TEST_CASE("Ctrl+Shift+Z arrives as Z with both held" *
+          doctest::skip(!Window::possible() || !keyboard())) {
+    auto window = open();
+    front(*window);
+
+    auto heard = post(*window, R"~(
+Press 0x11 0x1D
+Press 0x10 0x2A
+Press 0x5A 0x2C
+Release 0x5A 0x2C
+Release 0x10 0x2A
+Release 0x11 0x1D
+)~");
+
+    auto keys = only(heard, Input::Kind::key);
+    REQUIRE(keys.size() == 6);
+    CHECK(keys[2].name == "Z");
+    CHECK(keys[2].ctrl);
+    CHECK(keys[2].shift);
+    CHECK_FALSE(keys[2].alt);
+}
+
+
+TEST_CASE("a key held while the window loses the front is let go" *
+          doctest::skip(!Window::possible() || !keyboard())) {
+    auto first = open();
+    auto second = open();
+    front(*first);
+    post(*first, "Press 0x4B 0x25");
+
+    front(*second);
+
+    auto keys = only(until(*first, Input::Kind::key), Input::Kind::key);
+    CHECK(keys.front().name == "K");
+    CHECK_FALSE(keys.front().down);
+}
+
+
+TEST_CASE("typed text arrives as UTF-8, an emoji in one piece" *
+          doctest::skip(!Window::possible() || !keyboard())) {
+    auto window = open();
+    front(*window);
+
+    // An e with an accent, then the two halves Windows sends a smiling face in.
+    auto heard = post(*window, R"~(
+Send 0x102 0xE9 1
+Send 0x102 0xD83D 1
+Send 0x102 0xDE00 1
+)~");
+
+    auto texts = only(heard, Input::Kind::text);
+    REQUIRE(texts.size() == 2);
+    CHECK(texts[0].name == "\xC3\xA9");
+    CHECK(texts[1].name == "\xF0\x9F\x98\x80");
+}
+
+
+// The clipboard may hold somebody's password, so this runs only on GitHub's machines. Never set
+// GITHUB_ACTIONS to run it anywhere else.
+TEST_CASE("a copied line is pasted back as it was" *
+          doctest::skip(!Window::possible() || variable("GITHUB_ACTIONS") != "true")) {
+    auto window = open();
+    const std::string line = "caf\xC3\xA9 \xF0\x9F\x98\x80";
+
+    window->copy(line);
+
+    // A bool, so that a failure prints neither text.
+    bool same = window->pasted() == line;
+    CHECK(same);
 }
 
 
@@ -236,6 +574,19 @@ TEST_CASE("waiting on a quiet window returns nothing" * doctest::skip(!Window::p
     window->poll();
 
     CHECK(window->wait(0.05).empty());
+    CHECK(window->wait(-1).empty());
+}
+
+
+TEST_CASE("an input wakes a wait that has no end" * doctest::skip(!Window::possible())) {
+    auto window = open();
+    window->poll();
+    auto program = script(*window, "$null = $user::PostMessage($window, 0x10, 0, 0)");
+
+    auto heard = window->wait(std::numeric_limits<double>::infinity());
+
+    CHECK(count(heard, Input::Kind::close) == 1);
+    CHECK(program.wait(hang) == 0);
 }
 
 
@@ -295,16 +646,12 @@ struct Signal {
     files::path file =
         files::temp_directory_path() / ("orrery window " + std::to_string(platform::pid()));
 
-    Signal() {
-        files::remove(file);
-    }
+    Signal() { files::remove(file); }
     ~Signal() {
         std::error_code ignored;
         files::remove(file, ignored);
     }
-    void give() const {
-        std::ofstream{file};
-    }
+    void give() const { std::ofstream{file}; }
 };
 
 
