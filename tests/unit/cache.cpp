@@ -9,6 +9,7 @@
 #include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <latch>
 #include <string>
 #include <thread>
@@ -87,6 +88,22 @@ TEST_CASE_FIXTURE(Scratch, "what is kept is found") {
     CHECK(found(cache, "lamp", bytes));
     CHECK(found(Cache(folder), "lamp", bytes));
     CHECK(count() == 1);
+}
+
+
+// Every cache already on a machine is laid out like this, so a change here strands them all.
+TEST_CASE_FIXTURE(Scratch, "an entry's file is its bytes and then their fnv, little end first") {
+    Bytes bytes{1, 2, 0, 255};
+    Bytes file{1, 2, 0, 255, 147, 198, 104, 81, 119, 3, 126, 190};
+    REQUIRE(cache.keep("lamp", bytes).ok());
+
+    std::ifstream in(folder / "lamp", std::ios::binary);
+    Bytes written{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    CHECK(written == file);
+
+    // Put there by hand, as an earlier build would have left it.
+    spill(folder / "older", file);
+    CHECK(found(cache, "older", bytes));
 }
 
 
