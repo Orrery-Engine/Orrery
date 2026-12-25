@@ -48,7 +48,8 @@ add_dependencies(runnerTests orrery-run)
 # Its cases ask for a card before main, which costs every start seconds, so they have a program.
 file(GLOB_RECURSE gpuFiles CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/gpu/*.cpp)
 add_executable(gpuTests ${gpuFiles})
-target_link_libraries(gpuTests PRIVATE render doctest::doctest)
+# render keeps NVRHI to itself, and these read the headers it uses inside. meshes.cpp sends commands.
+target_link_libraries(gpuTests PRIVATE render command nvrhi doctest::doctest)
 target_precompile_headers(gpuTests REUSE_FROM testMain)
 
 # Each script straight in tests is a test of the built programs, which it finds in build/dev.
