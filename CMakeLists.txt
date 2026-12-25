@@ -76,12 +76,17 @@ target_link_libraries(orrery-editor PRIVATE editor)
 target_sources(orrery-editor PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 
 file(GLOB_RECURSE testFiles CONFIGURE_DEPENDS tests/*.cpp)
+file(GLOB_RECURSE gpuFiles CONFIGURE_DEPENDS tests/gpu/*.cpp)
+list(REMOVE_ITEM testFiles ${gpuFiles})
 add_executable(tests ${testFiles})
 target_link_libraries(tests PRIVATE editor doctest::doctest)
 # Every program that opens a project needs this one.
 target_sources(tests PRIVATE cmake/longPaths.manifest)
 # tests/together/runner.cpp starts it.
 add_dependencies(tests orrery-run)
+# Its cases ask for a card before main, which costs every start seconds, so they have a program.
+add_executable(gpuTests ${gpuFiles})
+target_link_libraries(gpuTests PRIVATE editor doctest::doctest)
 
 enable_testing()
 add_test(NAME unit COMMAND tests)
