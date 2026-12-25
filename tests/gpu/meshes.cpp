@@ -738,7 +738,8 @@ TEST_CASE_FIXTURE(Drawing, "the floor is drawn under a camera "
 
     // The corner, an edge running each way, and a millimetre to either side of them.
     const std::pair<double, double> spots[]{
-        {0, 0}, {3, 0}, {0, 3}, {0.001, 0.001}, {-0.001, -0.001}, {3, 0.001}, {3, -0.001}, {0.001, 3}, {-0.001, 3},
+        {0, 0}, {3, 0}, {0, 3}, {0.001, 0.001}, {-0.001, -0.001},
+        {3, 0.001}, {3, -0.001}, {0.001, 3}, {-0.001, 3},
     };
 
     for (double turn : {0.0, 45.0, 90.0, 180.0, -90.0}) {
