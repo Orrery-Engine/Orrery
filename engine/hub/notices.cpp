@@ -6,6 +6,16 @@ namespace orrery {
 
 bool inside(const std::string& path, const std::string& wider) { return wider.empty() ? !path.empty() : path.starts_with(wider + "."); }
 
+size_t sentSize(const Json& item) {
+    // Spaces ahead of each line of an item, which is inside the reply, its result and the list.
+    constexpr size_t indent = 6;
+    const auto text = write(item);
+    const auto lines = static_cast<size_t>(std::ranges::count(text, '\n'));
+
+    // And one for the comma after it.
+    return text.size() + indent * lines + 1;
+}
+
 void Notices::meet(const std::string& maker) { seen.try_emplace(maker); }
 
 std::vector<std::string> Notices::makers() const {
@@ -102,8 +112,8 @@ void Notices::saw(const std::string& maker, uint64_t since, uint64_t seq) {
     // side.
     shown.from = since > shown.to ? since : std::min(shown.from, since);
     shown.to = seq;
-    // From 0, the range covers everything an object.get had shown.
-    if (shown.from == 0) shown.objects.clear();
+    // From 0, the range covers what an object.get had shown no later than seq, and nothing after it.
+    if (shown.from == 0) std::erase_if(shown.objects, [&](const auto& mark) { return mark.second <= seq; });
 }
 
 void Notices::saw(const std::string& maker, Id object, uint64_t seq) {
@@ -120,9 +130,41 @@ void Notices::saw(const std::string& maker, Id object, uint64_t seq) {
 
 void Notices::tell(const std::string& maker, Json notice) { waiting[maker].push_back(std::move(notice)); }
 
-Json::List Notices::take(const std::string& maker) {
-    auto found = waiting.extract(maker);
-    return found ? std::move(found.mapped()) : Json::List{};
+Json::List Notices::take(const std::string& maker, size_t room) {
+    auto found = waiting.find(maker);
+    if (found == waiting.end()) {
+        return {};
+    }
+
+    Json::List& queued = found->second;
+    Json::List taken;
+    size_t used = 0;
+
+    for (auto& notice : queued) {
+        size_t size = sentSize(notice);
+
+        // Only the first can be given short. A later one waits, and may have more room next time.
+        if (taken.empty() && size > room) {
+            notice.erase("yours");
+            notice.erase("theirs");
+            notice["big"] = true;
+            size = sentSize(notice);
+        }
+
+        if (!taken.empty() && used + size > room) {
+            break;
+        }
+
+        used += size;
+        taken.push_back(std::move(notice));
+    }
+
+    queued.erase(queued.begin(), queued.begin() + static_cast<ptrdiff_t>(taken.size()));
+    if (queued.empty()) {
+        waiting.erase(found);
+    }
+
+    return taken;
 }
 
 } // namespace orrery

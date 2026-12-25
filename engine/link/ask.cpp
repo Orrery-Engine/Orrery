@@ -35,8 +35,7 @@ Result<Json> ask(int port, std::string_view token, const Command& command) {
 
     // A long log or a very large scene can give more than parse reads.
     if (got->body.size() > textLimit)
-        return Error{"invalid", "hub", "The answer is over 8 MiB, more than can be read. Ask for less, such as changes from a later since.",
-                     "", ""};
+        return Error{"invalid", "hub", "The answer is over 8 MiB, more than can be read. Ask for less.", "", ""};
 
     auto reply = parse(got->body);
     if (got->status == httplib::StatusCode::OK_200 && reply.ok()) {

@@ -4,6 +4,7 @@
 #include "core/id.h"
 #include "core/json.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -14,6 +15,10 @@ namespace orrery {
 
 // Whether path is within the wider one. "" is the whole object and light holds light.lumens, but not lighting.level.
 bool inside(const std::string& path, const std::string& wider);
+
+// The bytes an item of a list in a reply's result takes as it's sent, where indenting makes every
+// line longer.
+size_t sentSize(const Json& item);
 
 // Who had written a value before a command wrote over it, for an undo of the command to give it back to.
 struct Held {
@@ -48,7 +53,9 @@ public:
     // One object, as of seq. It never takes back what a later look showed.
     void saw(const std::string& maker, Id object, uint64_t seq);
     void tell(const std::string& maker, Json notice);
-    Json::List take(const std::string& maker); // the maker's waiting notices, which are then gone
+    // The oldest of the maker's waiting notices that fit in room bytes, which are then gone. The rest
+    // wait. One too big for the room by itself is given without yours and theirs, and with big.
+    Json::List take(const std::string& maker, size_t room);
 
 private:
     struct Write {

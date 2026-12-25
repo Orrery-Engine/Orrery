@@ -1714,3 +1714,154 @@ TEST_CASE_FIXTURE(Desk, "an edit from outside says whose value it took, and is n
     CHECK(log[1]["replaced"] == Json(Json::List{wrens}));
     CHECK(log[2]["replaced"] == Json(Json::List{outsides}));
 }
+
+
+namespace {
+
+constexpr size_t mib = 1024 * 1024;
+
+// A value for a set, this long and told apart by its letter.
+std::string quoted(char letter, size_t length) { return "\"" + std::string(length, letter) + "\""; }
+
+// The bytes of an answer as the server sends it.
+size_t sent(const Json& result) { return orrery::write(Json::Map{{"jsonrpc", "2.0"}, {"id", 1}, {"result", result}}).size(); }
+
+orrery::Result<Json> changesSince(Desk& desk, const std::string& maker, const Json& since) {
+    return desk.hub->run({"changes", Json::Map{{"since", since}}, maker});
+}
+
+} // namespace
+
+TEST_CASE_FIXTURE(Desk, "a list too long for one answer comes in parts, each change once, with the notice") {
+    open();
+    call("ada", "object.set", setting(lamp, "light.lumens", "450"));
+    call("bob", "object.set", setting(lamp, "light.lumens", "300"));
+    for (char letter : {'a', 'b', 'c', 'd', 'e'}) {
+        REQUIRE(call("bob", "object.set", setting(door, "name", quoted(letter, 3 * mib))).ok());
+    }
+
+    Json answer = changesSince(*this, "ada", 0).value();
+    CHECK(answer["more"] == Json(true));
+    CHECK(answer["notices"].asList().size() == 1);
+
+    std::vector<int64_t> seqs;
+    while (true) {
+        CHECK(sent(answer) <= orrery::textLimit);
+        REQUIRE_FALSE(answer["changes"].asList().empty());
+        CHECK(answer["seq"] == answer["changes"].asList().back()["seq"]);
+        for (const auto& change : answer["changes"].asList()) {
+            seqs.push_back(change["seq"].asInt());
+        }
+
+        if (!answer.has("more")) {
+            break;
+        }
+
+        answer = changesSince(*this, "ada", answer["seq"]).value();
+    }
+
+    CHECK(seqs == std::vector<int64_t>{1, 2, 3, 4, 5, 6, 7});
+}
+
+TEST_CASE_FIXTURE(Desk, "writing over a value in the part not yet given tells its maker") {
+    open();
+    for (char letter : {'a', 'b', 'c'}) {
+        REQUIRE(call("bob", "object.set", setting(door, "name", quoted(letter, 3 * mib))).ok());
+    }
+    call("bob", "object.set", setting(lamp, "light.lumens", "300"));
+
+    CHECK(changesSince(*this, "ada", 0).value()["seq"] == Json(2));
+    CHECK(call("ada", "object.set", setting(lamp, "light.lumens", "450")).value()["replaced"]["by"] == Json("bob"));
+    auto told = call("bob", "notices").value()["notices"].asList();
+    REQUIRE(told.size() == 1);
+    CHECK(told[0]["path"] == Json("light.lumens"));
+}
+
+TEST_CASE_FIXTURE(Desk, "a change too big for any answer is refused as stale and takes no notices") {
+    open();
+    call("ada", "object.set", setting(lamp, "name", quoted('a', 4 * mib)));
+    // The change holds both names, which together are over the limit.
+    REQUIRE(call("bob", "object.set", setting(lamp, "name", quoted('b', 9 * mib / 2))).ok());
+
+    auto refused = changesSince(*this, "ada", 1);
+    REQUIRE_FALSE(refused.ok());
+    CHECK(refused.error().code == "stale");
+    CHECK(refused.error().path == "since");
+    CHECK(call("ada", "notices").value()["notices"].asList().size() == 1);
+
+    call("bob", "object.set", setting(lamp, "name", "\"Lamp\""));
+    auto seq = sceneRead(*this, "ada")["seq"];
+    CHECK(changesSince(*this, "ada", seq).value()["changes"] == Json(Json::List{}));
+}
+
+TEST_CASE_FIXTURE(Desk, "notices past an answer's room come with later answers, oldest first") {
+    open();
+    const std::vector<std::string> objects = {room, door, lamp};
+    for (const auto& object : objects) {
+        call("ada", "object.set", setting(object, "name", quoted('a', 20 * 1024)));
+    }
+    for (const auto& object : objects) {
+        call("bob", "object.set", setting(object, "name", quoted('b', 20 * 1024)));
+    }
+
+    for (const auto& object : objects) {
+        auto told = call("ada", "status").value()["notices"].asList();
+        REQUIRE(told.size() == 1);
+        CHECK(told[0]["object"] == Json(object));
+        CHECK_FALSE(told[0].has("big"));
+    }
+    CHECK_FALSE(call("ada", "status").value().has("notices"));
+}
+
+TEST_CASE_FIXTURE(Desk, "a notice too big for its answer comes without values, ahead of the rest") {
+    open();
+    const std::vector<std::pair<std::string, size_t>> sizes = {{room, 5 * mib}, {door, 5 * mib / 2}, {lamp, 5 * mib / 2}};
+    for (const auto& [object, size] : sizes) {
+        call("ada", "object.set", setting(object, "name", quoted('a', size)));
+    }
+    for (const auto& [object, size] : sizes) {
+        REQUIRE(call("bob", "object.set", setting(object, "name", quoted('b', size))).ok());
+    }
+
+    auto first = call("ada", "notices").value();
+    CHECK(sent(first) <= orrery::textLimit);
+    REQUIRE(first["notices"].asList().size() == 2);
+    const Json& brief = first["notices"][0];
+    CHECK(brief["big"] == Json(true));
+    CHECK_FALSE(brief.has("yours"));
+    CHECK_FALSE(brief.has("theirs"));
+    CHECK(brief["object"] == Json(room));
+    CHECK(brief["path"] == Json("name"));
+    CHECK(brief["by"] == Json("bob"));
+    CHECK(brief["seq"] == Json(4));
+    CHECK(first["notices"][1]["object"] == Json(door));
+    CHECK(first["notices"][1].has("yours"));
+
+    auto second = call("ada", "notices").value()["notices"].asList();
+    REQUIRE(second.size() == 1);
+    CHECK(second[0]["object"] == Json(lamp));
+}
+
+TEST_CASE("an item is measured as the bytes it adds to a list in a reply") {
+    const Json item = Json::Map{{"seq", 1}, {"params", Json::Map{{"path", "name"}, {"value", Json::List{"a", "b"}}}}};
+    auto reply = [](Json::List list) { return orrery::write(Json::Map{{"result", Json::Map{{"changes", std::move(list)}}}}).size(); };
+    CHECK(reply({item, item}) - reply({item}) == orrery::sentSize(item));
+}
+
+TEST_CASE("a list that stops short of what a maker saw before leaves what's between to be told") {
+    orrery::Notices notices;
+    const Id object = Id::parse(lamp).value();
+    notices.wrote({{object, "name"}}, "bob", 4);
+    notices.saw("kit", 3, 5);
+    notices.saw("kit", 0, 2);
+    CHECK(notices.losers(object, "name", "kit").size() == 1);
+}
+
+TEST_CASE("an object got after where a list stopped stays seen") {
+    orrery::Notices notices;
+    const Id object = Id::parse(lamp).value();
+    notices.wrote({{object, "name"}}, "bob", 4);
+    notices.saw("kit", object, 4);
+    notices.saw("kit", 0, 2);
+    CHECK(notices.losers(object, "name", "kit").empty());
+}
