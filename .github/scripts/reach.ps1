@@ -31,6 +31,20 @@ try {
         $reached[$test.name] = @(($test.properties | Where-Object name -CEQ 'LABELS').value)
     }
 
+    # The libraries compiled from each folder, as ninja has them. A folder inside a library can be one of its own, and a
+    # folder's name alone doesn't say. Capitals count, as they do in the labels. A folder with code only further down is
+    # here with no library, as nothing says whose its headers are.
+    $compiled = [System.Collections.Generic.Dictionary[string, string[]]]::new([StringComparer]::Ordinal)
+    $source = '(?m)^CMakeFiles[\\/](?<library>\w+)\.dir[\\/](?<folder>(engine|editor)([\\/][^\\/:\r\n]+)*)[\\/][^\\/:\r\n]+\.cpp\.obj:'
+    foreach ($match in [regex]::Matches($targets, $source)) {
+        $folder = $match.Groups['folder'].Value.Replace('\', '/')
+        $library = $match.Groups['library'].Value
+        for ($each = $folder; $each; $each = $each -creplace '/?[^/]*$') {
+            if (-not $compiled.ContainsKey($each)) { $compiled[$each] = @() }
+        }
+        if ($compiled[$folder] -cnotcontains $library) { $compiled[$folder] += $library }
+    }
+
     $build = @()
     $run = @()
     $changed = @()
@@ -40,16 +54,19 @@ try {
 
         # A CMake file can change any program, whichever folder it's in.
         $cmake = $path -cmatch '(^|/)CMakeLists\.txt$|\.cmake$'
-        $library = $null
-        if (-not $cmake -and $path -cmatch '^(engine/(?<library>[^/]+)|(?<library>editor))/.') {
-            $library = $Matches.library
-        }
-        $labelled = @($all | Where-Object { $library -and $reached[$_] -ccontains $library })
+        # The nearest folder ninja knows, as one can hold only headers.
+        $folder = if ($cmake) { '' } else { $path -creplace '/?[^/]*$' }
+        while ($folder -and -not $compiled.ContainsKey($folder)) { $folder = $folder -creplace '/?[^/]*$' }
+        $libraries = @(if ($folder) { $compiled[$folder] })
 
-        if ($labelled) {
-            $build += "${library}Reach"
-            $run += $labelled
-            $changed += if ($library -ceq 'editor') { 'editor' } else { "engine/$library" }
+        if ($libraries) {
+            foreach ($library in $libraries) {
+                $labelled = @($all | Where-Object { $reached[$_] -ccontains $library })
+                if (-not $labelled) { return Get-Everything "this changes $path, and no test is labelled $library" }
+                $build += "${library}Reach"
+                $run += $labelled
+            }
+            $changed += $folder
         } elseif ($path -cmatch '^tests/(?<file>.+\.cpp)$') {
             # Ninja knows which program each file is compiled into, as tools/dev.ps1 asks it.
             $object = "(?m)^tests[\\/]CMakeFiles[\\/](?<program>\w+Tests)\.dir[\\/]$([regex]::Escape($Matches.file))\.obj:"
