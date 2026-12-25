@@ -7,7 +7,7 @@ description: The Graphics department, which looks after the renderer, the shader
 
 An agent checks its work by looking at a capture, a person looks at the editor's viewport, and a player looks at the game. All three pictures are meant to come out of one renderer, and this department builds it. Its folders are `engine/render` and `shaders`, along with the renderer's tests in `tests/gpu`, which need a graphics card to run. Editor's tests for its panels sit in that folder too, and those stay Editor's.
 
-Graphics opened for stage 1. So far it opens a card and reads a blank picture back from it. The rest of what's here comes from section 9 of the design and from the stage 1 briefs, `docs/superpowers/plans/2026-12-25-stage-1-briefs.md`.
+Graphics opened for stage 1. So far it opens a card, makes the pipelines on its list and draws one red triangle, and a changed shader is drawn after a reload. The rest of what's here comes from section 9 of the design and from the stage 1 briefs, `docs/superpowers/plans/2026-12-25-stage-1-briefs.md`.
 
 `panel.slang`, `shadow.slang` and `glass.slang` are the shaders the editor draws its panels with. They sit in `shaders` with ours and they belong to Editor. An Editor job writes them, and a change to one is Editor's to make.
 
@@ -64,3 +64,9 @@ What runs before `main` runs on every start of a program. Job 17 asked whether t
 Run the graphics tests with `tools/dev.ps1 test gpu` and `ORRERY_GRAPHICS_DEBUG=1`. Without it nobody hears the debug layer, and a device that leaks closes without a word. A test that draws holds a `Quiet` from `tests/gpu/gpu.h`, declared ahead of its renderer, and that fails the test if either layer said anything. The test of twenty opens and closes is skipped when the layer is off, as it would prove nothing.
 
 Windows can list a screen as a graphics card. The laptop showed its RTX 4070 twice, and the second was a remote desktop's virtual display under the same name and numbers. We leave out what Windows marks as a display with no renderer, and never match by name, since a machine can have two cards of one model.
+
+A file in `tests/gpu` has a name no file in `tests/unit` has. `tools/dev.ps1 test <name>` runs only the unit one when both exist, and passes. Job 18's brief gave both files the name `shader.cpp`, so the graphics one is `pipelines.cpp`.
+
+The files in a cache and their times can't show that nothing was made again. `Cache::keep` leaves an entry alone when it already holds the same bytes, so they stay as they were either way. Put bytes in the entry that no compiler would make, and see that they come back.
+
+Time the renderer in a program that hasn't asked for a card yet. `gpuTests.exe` asks every card before `main`, which wakes them, and the opens job 18 first timed there couldn't be used.
