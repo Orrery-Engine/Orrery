@@ -51,11 +51,11 @@ The chief engineer gives a head a job with a brief. The brief says what to build
 
 The head reads the brief and decides how to staff it. That's usually one builder. Two builders make sense only when their parts sit in different files, since two people in one file write over each other.
 
-The builder builds it, commits, and tells the head. The head reads the whole change and runs the tests. When something is wrong it goes back to the same builder, with the line and what's wrong with it, and that happens inside the department for as many rounds as it takes.
+The builder builds it, commits, and tells the head. The head reads the whole change and runs the job's own tests. Every test runs in CI, from a clean build, once the head marks the pull request ready. When something is wrong it goes back to the same builder, with the line and what's wrong with it, and that happens inside the department for as many rounds as it takes.
 
 In Editor, anything a person will see goes past the tester and both reviewers as well, before the head is done with it. The head's report says what each of them found.
 
-Once the head is satisfied, one report goes up. The chief engineer runs the full test suite, reads the report beside the brief, writes the job into the ledger and hands out the next one. The line-by-line read is the head's. The chief engineer reads the code where the report points: a choice somebody might question, a risk, a fault that was sent back. A job that sets what every other job is judged by, such as the checks CI runs, gets read in full. A second full read of every job at the top would mean everything is read twice, and the whole stage gets a read from Quality at the end.
+Once the head is satisfied, one report goes up. The chief engineer checks that CI's gate is green, reads the report beside the brief, writes the job into the ledger and hands out the next one. The line-by-line read is the head's. The chief engineer reads the code where the report points: a choice somebody might question, a risk, a fault that was sent back. A job that sets what every other job is judged by, such as the checks CI runs, gets read in full. A second full read of every job at the top would mean everything is read twice, and the whole stage gets a read from Quality at the end.
 
 ## When to stop and ask
 
