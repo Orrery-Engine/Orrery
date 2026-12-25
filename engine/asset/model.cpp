@@ -18,6 +18,9 @@ constexpr size_t surfaceBytes = 53;
 constexpr size_t pictureBytes = 12; // its two sides and the count of its pixels
 constexpr size_t textBytes = 4;     // its length
 
+// The lists a packed model holds, each with its count in front.
+constexpr size_t listCount = 6;
+
 // A list of vertices or parts is copied whole, so neither may have a gap in it. A field added to
 // one changes its size: check for a gap, and raise modelVersion.
 static_assert(sizeof(Vertex) == 48);
@@ -185,9 +188,33 @@ static const char* fault(const Model& model) {
 }
 
 
+// How many bytes the model packs into, to the byte.
+static size_t packedSize(const Model& model) {
+    size_t size = sizeof(magic) + sizeof(modelVersion) + listCount * sizeof(uint32_t);
+
+    size += model.vertices.size() * sizeof(Vertex);
+    size += model.indices.size() * sizeof(uint32_t);
+    size += model.parts.size() * sizeof(Part);
+    size += model.surfaces.size() * surfaceBytes;
+
+    for (const Picture& picture : model.pictures) {
+        size += pictureBytes + picture.pixels.size();
+    }
+
+    for (const std::string& text : model.skipped) {
+        size += textBytes + text.size();
+    }
+
+    return size + sizeof(Box);
+}
+
+
 // The model as bytes.
 std::vector<uint8_t> pack(const Model& model) {
     std::vector<uint8_t> bytes;
+
+    // Taken once, as a vector that grows holds its old bytes beside the new while it does.
+    bytes.reserve(packedSize(model));
 
     put(bytes, magic);
     put(bytes, modelVersion);
