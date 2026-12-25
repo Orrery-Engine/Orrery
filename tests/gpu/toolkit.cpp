@@ -1,48 +1,15 @@
 // Runs orrery-editor as somebody would, and reads the pictures it saves. The build puts it in
 // build/dev.
-#include "gpu.h"
-
-#include "core/picture.h"
-#include "core/platform.h"
+#include "editor.h"
 
 #include <algorithm>
-#include <cstdint>
 #include <cstdlib>
-#include <span>
 #include <string>
 #include <vector>
 
 using namespace orrery;
 
 namespace {
-
-// Seconds that only a hang would reach.
-constexpr double hang = 300;
-
-
-// What the program printed, and what it exited with.
-struct Ended {
-    int code = 0;
-    std::string printed;
-};
-
-
-Ended edit(const std::vector<std::string>& arguments) {
-    auto file = repository() / "build/dev/orrery-editor.exe";
-    auto program = platform::Program::start(file, arguments);
-    REQUIRE(program.ok());
-
-    Ended ended;
-    while (auto line = program.value().line(hang)) {
-        ended.printed += *line + "\n";
-    }
-
-    auto code = program.value().wait(hang);
-    REQUIRE(code.has_value());
-    ended.code = *code;
-    return ended;
-}
-
 
 // The sheet at a size in pixels and a scale.
 Picture sheet(const Temporary& folder, const std::string& size, const std::string& scale) {
@@ -52,11 +19,7 @@ Picture sheet(const Temporary& folder, const std::string& size, const std::strin
     INFO(ended.printed);
     REQUIRE(ended.code == 0);
 
-    auto bytes = slurp(file);
-    std::span encoded(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size());
-    auto picture = platform::decode(encoded);
-    REQUIRE(picture.ok());
-    return picture.value();
+    return saved(file);
 }
 
 
