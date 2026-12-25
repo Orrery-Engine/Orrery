@@ -20,6 +20,7 @@
 #include <deque>
 #include <limits>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -336,19 +337,10 @@ static Error oversize(uint32_t width, uint32_t height) {
 }
 
 
-// Reads a PNG or a JPEG into RGBA.
-Result<Picture> decode(std::span<const uint8_t> file) {
-    // Windows takes the length as 32 bits, and a longer file would reach it cut short.
-    if (file.size() > std::numeric_limits<DWORD>::max()) {
-        return Error{"range", "", "The file is over 4 GB. Save the picture smaller.", "", ""};
-    }
-
-    auto checked = whole(file);
-    if (!checked.ok()) {
-        return checked.error();
-    }
-
-    Com com;
+// A picture opened as far as its size. Members are let go from the last up, so every COM pointer
+// is gone before com is.
+struct Reading {
+    std::optional<Com> com; // not started until the bytes are a kind we read
     Calls calls;
     ComPtr<IWICImagingFactory> factory;
     ComPtr<IWICStream> stream;
@@ -356,24 +348,78 @@ Result<Picture> decode(std::span<const uint8_t> file) {
     ComPtr<IWICBitmapFrameDecode> frame;
     UINT width = 0;
     UINT height = 0;
+};
 
-    auto unreadable = [&] { return Error{"invalid", "", "Windows couldn't read the picture. Save the file again.", "", calls.said()}; };
+
+// The refusal for a picture Windows gave up on.
+static Error unreadable(const Calls& calls) {
+    const char* detail = "Windows couldn't read the picture. Save the file again.";
+    return {"invalid", "", detail, "", calls.said()};
+}
+
+
+// Opens a PNG's or a JPEG's bytes and reads its size, with no pixels. Gives back what's wrong with
+// them, a side over the limit included.
+static std::optional<Error> start(std::span<const uint8_t> file, Reading& reading) {
+    // Windows takes the length as 32 bits, and a longer file would reach it cut short.
+    if (file.size() > std::numeric_limits<DWORD>::max()) {
+        return Error{"range", "", "The file is over 4 GB. Save the picture smaller.", "", ""};
+    }
+
+    // Asked before Windows sees a byte, as it would hand them to any picture codec installed here,
+    // and these can come from anywhere.
+    auto kind = format(file);
+    if (!kind.ok()) {
+        return kind.error();
+    }
+
+    reading.com.emplace();
 
     // Windows only reads through the pointer, though it asks for one it could write to.
     auto bytes = const_cast<BYTE*>(file.data());
     auto length = static_cast<DWORD>(file.size());
 
+    Calls& calls = reading.calls;
+    auto& factory = reading.factory;
+    auto& stream = reading.stream;
+    auto& decoder = reading.decoder;
+    auto& frame = reading.frame;
+    UINT& width = reading.width;
+    UINT& height = reading.height;
+
     if (calls.failed(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))) ||
         calls.failed(factory->CreateStream(&stream)) || calls.failed(stream->InitializeFromMemory(bytes, length)) ||
         calls.failed(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &decoder)) ||
         calls.failed(decoder->GetFrame(0, &frame)) || calls.failed(frame->GetSize(&width, &height))) {
-        return unreadable();
+        return unreadable(calls);
     }
 
-    // Looked at before there's room made for the pixels.
+    // Looked at before anybody makes room for the pixels.
     if (width > sideLimit || height > sideLimit) {
         return oversize(width, height);
     }
+
+    return std::nullopt;
+}
+
+
+// Reads a PNG or a JPEG into RGBA.
+Result<Picture> decode(std::span<const uint8_t> file) {
+    auto checked = whole(file);
+    if (!checked.ok()) {
+        return checked.error();
+    }
+
+    Reading reading;
+    if (auto wrong = start(file, reading)) {
+        return *wrong;
+    }
+
+    Calls& calls = reading.calls;
+    auto& factory = reading.factory;
+    auto& frame = reading.frame;
+    UINT width = reading.width;
+    UINT height = reading.height;
 
     Picture picture{static_cast<int>(width), static_cast<int>(height), {}};
     picture.pixels.resize(size_t(width) * height * 4);
@@ -387,10 +433,21 @@ Result<Picture> decode(std::span<const uint8_t> file) {
         calls.failed(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0.0,
                                            WICBitmapPaletteTypeCustom)) ||
         calls.failed(converter->CopyPixels(nullptr, stride, size, picture.pixels.data()))) {
-        return unreadable();
+        return unreadable(calls);
     }
 
     return picture;
+}
+
+
+// The sides of a picture, from its header.
+Result<Sides> measure(std::span<const uint8_t> file) {
+    Reading reading;
+    if (auto wrong = start(file, reading)) {
+        return *wrong;
+    }
+
+    return Sides{static_cast<int>(reading.width), static_cast<int>(reading.height)};
 }
 
 
