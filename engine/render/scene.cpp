@@ -9,7 +9,7 @@
 namespace orrery::render {
 
 // What's drawn for a model that won't import: a box from -0.5 to 0.5 on each axis, coloured to be
-// noticed. The editor picks with the same box.
+// noticed. halfSide in editor/pick.cpp has to match it, or a click misses what's on screen.
 static Model standIn() {
     Model model;
     for (int axis = 0; axis < 3; axis++) {
