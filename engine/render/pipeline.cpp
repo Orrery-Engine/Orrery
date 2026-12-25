@@ -96,6 +96,9 @@ Result<Ok> Pipelines::make(Made& made) {
     nvrhi::RenderState state;
     // A mirrored object's triangles wind the other way round, so neither side is culled.
     state.rasterState.setCullNone();
+    // NVRHI leaves this off. A corner level with the camera comes out of the vertex shader with a w
+    // of -0, and unless the card clips it at nearest, it drops every triangle that has that corner.
+    state.rasterState.enableDepthClip();
 
     auto target = nvrhi::FramebufferInfo();
     for (auto format : listed.colours) {
