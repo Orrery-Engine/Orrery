@@ -480,24 +480,30 @@ try {
     Confirm-That ($LASTEXITCODE -eq 1 -and "$said" -match '19\.99\.1.*no test log') 'a build with no test log fails and says so' $said
     Set-Content "$build/Testing/Temporary/LastTest.log" 'Start testing'
     $said = @(& $summary $build)
-    Confirm-That ($LASTEXITCODE -eq 1 -and "$said".Contains('tests.exe: there is no count') -and "$said".Contains('gpuTests.exe: there is no count') -and -not "$said".Contains($unchecked)) 'a test log with no count fails' $said
+    Confirm-That ($LASTEXITCODE -eq 1 -and "$said".Contains('No test program is in the log') -and "$said".Contains('gpuTests.exe: there is no count') -and -not "$said".Contains($unchecked)) 'a test log with no count fails' $said
 
     # What ctest keeps: a line naming each test ahead of what its program printed.
     $drawn = "2/2 Testing: gpu`nrenderer.cpp(84): MESSAGE: gpu() says yes`n[doctest] test cases:  11 |  11 passed | 0 failed | 2 skipped"
-    Set-Content "$build/Testing/Temporary/LastTest.log" "1/2 Testing: unit`n[doctest] test cases:   0 |   0 passed | 0 failed | 12 skipped`n$drawn"
+    Set-Content "$build/Testing/Temporary/LastTest.log" "1/2 Testing: hubTests`n[doctest] test cases:   0 |   0 passed | 0 failed | 12 skipped`n$drawn"
     $said = @(& $summary $build)
-    Confirm-That ($LASTEXITCODE -eq 1 -and $said -contains 'No test case ran in tests.exe, so nothing was tested.' -and -not "$said".Contains($unchecked)) 'a count of 0 fails' $said
+    Confirm-That ($LASTEXITCODE -eq 1 -and $said -contains 'No test case ran in hubTests.exe, so nothing in it was tested.' -and -not "$said".Contains($unchecked)) 'a count of 0 fails' $said
     Set-Content "$build/Testing/Temporary/LastTest.log" $drawn
     $said = @(& $summary $build)
-    Confirm-That ($LASTEXITCODE -eq 1 -and "$said".Contains('tests.exe: there is no count') -and -not "$said".Contains($unchecked)) "the graphics program's count doesn't cover for tests.exe's" $said
-    Set-Content "$build/Testing/Temporary/LastTest.log" "1/2 Testing: unit`n[doctest] test cases:  12 |  12 passed | 0 failed | 0 skipped"
+    Confirm-That ($LASTEXITCODE -eq 1 -and "$said".Contains('No test program is in the log') -and -not "$said".Contains($unchecked)) "the graphics program's count doesn't stand in for the others" $said
+    Set-Content "$build/Testing/Temporary/LastTest.log" "1/2 Testing: hubTests`n[doctest] test cases:  12 |  12 passed | 0 failed | 0 skipped"
     $said = @(& $summary $build)
     Confirm-That ($LASTEXITCODE -eq 1 -and "$said".Contains('gpuTests.exe: there is no count') -and -not "$said".Contains($unchecked)) 'a graphics program that never ran fails' $said
-    Set-Content "$build/Testing/Temporary/LastTest.log" "1/2 Testing: unit`nTEST CASE:  a lamp lights`nlamp.cpp(3): MESSAGE: skipped: no lamp`n[doctest] test cases:  1 |  1 passed | 0 failed | 0 skipped`n$drawn"
+    Set-Content "$build/Testing/Temporary/LastTest.log" "1/2 Testing: hubTests`nTEST CASE:  a lamp lights`nlamp.cpp(3): MESSAGE: skipped: no lamp`n[doctest] test cases:  1 |  1 passed | 0 failed | 0 skipped`n$drawn"
     $said = @(& $summary $build)
-    Confirm-That ($LASTEXITCODE -eq 1 -and $said -contains 'tests.exe: test cases run: 0. Skipped: 1.' -and -not "$said".Contains($unchecked)) 'a run whose only case says it skipped fails' $said
+    Confirm-That ($LASTEXITCODE -eq 1 -and $said -contains 'hubTests.exe: test cases run: 0. Skipped: 1.' -and -not "$said".Contains($unchecked)) 'a run whose only case says it skipped fails' $said
+    Set-Content "$build/Testing/Temporary/LastTest.log" "1/3 Testing: hubTests`n[doctest] test cases:  12 |  12 passed | 0 failed | 0 skipped`n2/3 Testing: editorTests`n$drawn"
+    $said = @(& $summary $build)
+    Confirm-That ($LASTEXITCODE -eq 1 -and "$said".Contains('editorTests.exe: there is no count')) "another program's count doesn't cover for one that gave none" $said
+    Set-Content "$build/Testing/Temporary/LastTest.log" "1/3 Testing: hubTests`n[doctest] test cases:  12 |  12 passed | 0 failed | 0 skipped`n2/3 Testing: links`nlinks: every check passed`n$drawn"
+    $said = @(& $summary $build)
+    Confirm-That ($LASTEXITCODE -eq 0 -and -not "$said".Contains('links')) "a script's test isn't taken for a program" $said
     Set-Content "$build/Testing/Temporary/LastTest.log" @'
-1/2 Testing: unit
+1/2 Testing: hubTests
 TEST CASE:  a lamp lights
 
 lamp.cpp(3): MESSAGE: nothing to see
@@ -516,13 +522,13 @@ renderer.cpp(84): MESSAGE: gpu() says yes
 '@
     $said = @(& $summary $build)
     $expected = '- the server answers only on the loopback address (this machine has no address but the loopback one)'
-    Confirm-That ($LASTEXITCODE -eq 0 -and $said -contains 'tests.exe: test cases run: 11. Skipped: 1.' -and $said -contains $expected) 'a case that says it skipped is counted and named' $said
+    Confirm-That ($LASTEXITCODE -eq 0 -and $said -contains 'hubTests.exe: test cases run: 11. Skipped: 1.' -and $said -contains $expected) 'a case that says it skipped is counted and named' $said
     Confirm-That ($said -contains 'gpuTests.exe: test cases run: 11. Skipped: 2.' -and $said -contains '- 2 marked skip() in the code') 'cases doctest skipped are counted' $said
     Confirm-That ($said -contains '- a lamp lit in 3 ms' -and -not "$said".Contains('nothing to see')) 'a figure a case timed is shown' $said
-    Set-Content "$build/Testing/Temporary/LastTest.log" "1/2 Testing: unit`n[doctest] test cases:  12 |  12 passed | 0 failed | 0 skipped`n2/2 Testing: gpu`nrenderer.cpp(84): MESSAGE: gpu() says no`n[doctest] test cases:   0 |   0 passed | 0 failed | 13 skipped"
+    Set-Content "$build/Testing/Temporary/LastTest.log" "1/2 Testing: hubTests`n[doctest] test cases:  12 |  12 passed | 0 failed | 0 skipped`n2/2 Testing: gpu`nrenderer.cpp(84): MESSAGE: gpu() says no`n[doctest] test cases:   0 |   0 passed | 0 failed | 13 skipped"
     $said = @(& $summary $build)
     Confirm-That ($LASTEXITCODE -eq 1 -and "$said".Contains('Skipped: 13.') -and "$said".Contains($unchecked) -and "$said".Contains('ORRERY_SOFTWARE=1') -and "$said".Contains("runner's image")) 'a machine with no card fails and says no picture was checked' $said
-    Set-Content "$build/Testing/Temporary/LastTest.log" "1/2 Testing: unit`n[doctest] test cases:  12 |  12 passed | 0 failed | 0 skipped`n2/2 Testing: gpu`n[doctest] test cases:  11 |  11 passed | 0 failed | 2 skipped"
+    Set-Content "$build/Testing/Temporary/LastTest.log" "1/2 Testing: hubTests`n[doctest] test cases:  12 |  12 passed | 0 failed | 0 skipped`n2/2 Testing: gpu`n[doctest] test cases:  11 |  11 passed | 0 failed | 2 skipped"
     $said = @(& $summary $build)
     Confirm-That ($LASTEXITCODE -eq 1 -and "$said".Contains($unchecked)) 'a graphics run that never says it can draw fails' $said
 } finally {

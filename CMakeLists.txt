@@ -15,23 +15,85 @@ add_compile_options(/W4 /WX /permissive- /utf-8)
 # CMake links with /INCREMENTAL in this build type, and a tests.exe once kept old engine code through a relink. A passing
 # run on old code is the worst a build can do. The cause was never proved, and incremental linking is the likeliest.
 add_link_options(/INCREMENTAL:NO)
+# Debug information goes into each object (/Z7). With a file per target, sharing a precompiled
+# header means copying that file, and the copy waits for every library below to be built, so the
+# libraries would compile one after another.
+set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>")
 
-file(GLOB_RECURSE engineFiles CONFIGURE_DEPENDS engine/*.h engine/*.cpp)
-# Graphics is in render, which the hub and the command line don't link.
-list(FILTER engineFiles EXCLUDE REGEX "/engine/(render|window)/")
-add_library(engine STATIC ${engineFiles})
-target_include_directories(engine PUBLIC engine)
-# bcrypt is Windows's own, for the random bytes in windows.cpp.
-target_link_libraries(engine PUBLIC flecs::flecs_static yyjson httplib::httplib enkiTS Tracy::TracyClient bcrypt)
-target_link_libraries(engine PRIVATE fastgltf::fastgltf simdjson::simdjson)
-target_precompile_headers(engine PRIVATE engine/pch.h)
+# Adds the library for one folder under parent. Its headers are reached through an include folder of
+# its own, holding a one-line header for each real one, so a file that doesn't link the library
+# can't include them. A real header's folder is on nobody's path.
+function(addLibrary name parent)
+    file(GLOB_RECURSE files CONFIGURE_DEPENDS ${parent}/${name}/*.h ${parent}/${name}/*.cpp)
+    add_library(${name} STATIC ${files})
+    set_property(GLOBAL APPEND PROPERTY orreryLibraries ${name})
 
-file(GLOB_RECURSE renderFiles CONFIGURE_DEPENDS
-    engine/render/*.h engine/render/*.cpp engine/window/*.h engine/window/*.cpp)
-add_library(render STATIC ${renderFiles})
+    set(folder ${CMAKE_BINARY_DIR}/include/${name})
+    list(FILTER files INCLUDE REGEX "\\.h$")
+    foreach(header IN LISTS files)
+        cmake_path(RELATIVE_PATH header BASE_DIRECTORY ${parent} OUTPUT_VARIABLE spelled)
+        # Written only when it changes, so configuring again compiles nothing.
+        file(CONFIGURE OUTPUT ${folder}/${spelled} CONTENT "#include \"@header@\"\n" @ONLY)
+    endforeach()
+    target_include_directories(${name} PUBLIC ${folder})
+endfunction()
+
+# Each engine library links the ones $allowed in .github/scripts/rules.ps1 lets it include. Ours are
+# PUBLIC, as their headers include each other's. A library from outside is PRIVATE when only a .cpp
+# includes it.
+set(engine ${CMAKE_SOURCE_DIR}/engine)
+
+# The engine's precompiled header is compiled once, here. A target of its own, as core's libraries
+# bring definitions that the others don't have, and MSVC then refuses to share it. The source is
+# an empty file, written because a target needs one.
+file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/enginePch.cpp CONTENT "")
+add_library(enginePch OBJECT ${CMAKE_BINARY_DIR}/enginePch.cpp)
+# For Tracy's definitions, which every engine file has when a build asks for profiling.
+target_link_libraries(enginePch PRIVATE Tracy::TracyClient)
+target_precompile_headers(enginePch PRIVATE engine/pch.h)
+
+addLibrary(core ${engine})
+# Tracy is PUBLIC, as any folder may be profiled. bcrypt is Windows's own, for the random bytes in
+# windows.cpp.
+target_link_libraries(core PUBLIC Tracy::TracyClient PRIVATE yyjson enkiTS bcrypt)
+
+addLibrary(describe ${engine})
+target_link_libraries(describe PUBLIC core)
+
+addLibrary(world ${engine})
+target_link_libraries(world PUBLIC core describe PRIVATE flecs::flecs_static)
+
+addLibrary(project ${engine})
+target_link_libraries(project PUBLIC core describe world)
+
+addLibrary(command ${engine})
+target_link_libraries(command PUBLIC core describe world project)
+
+addLibrary(hub ${engine})
+target_link_libraries(hub PUBLIC core describe world project command PRIVATE httplib::httplib)
+
+addLibrary(link ${engine})
+target_link_libraries(link PUBLIC core command PRIVATE httplib::httplib)
+
+addLibrary(sim ${engine})
+target_link_libraries(sim PUBLIC core describe world command)
+
+addLibrary(asset ${engine})
+target_link_libraries(asset PUBLIC core project PRIVATE fastgltf::fastgltf simdjson::simdjson)
+
+# Graphics is in window and render, which the hub and the command line don't link.
+addLibrary(window ${engine})
+target_link_libraries(window PUBLIC core PRIVATE SDL3::SDL3)
+
+addLibrary(render ${engine})
 # delayimp is what /DELAYLOAD needs to load a DLL at its first call.
-target_link_libraries(render PUBLIC engine nvrhi nvrhi_d3d12 slang dxc SDL3::SDL3 delayimp
-    dxgi.lib dxguid.lib)
+target_link_libraries(render PUBLIC core describe world asset window
+    PRIVATE nvrhi nvrhi_d3d12 slang dxc delayimp dxgi.lib dxguid.lib)
+
+foreach(library IN ITEMS core describe world project command hub link sim asset)
+    target_precompile_headers(${library} REUSE_FROM enginePch)
+endforeach()
+
 # A program that draws nothing in a run, such as a runner that takes no capture, then never loads
 # these.
 target_link_options(render INTERFACE
@@ -68,52 +130,27 @@ endforeach()
 add_custom_target(shaderFiles DEPENDS ${shaderCopies})
 add_dependencies(render shaderFiles)
 
-file(GLOB_RECURSE editorFiles CONFIGURE_DEPENDS editor/*.h editor/*.cpp)
-add_library(editor STATIC ${editorFiles})
-# Programs include editor/session.h from the root, and the files in editor/ui include session.h by
-# its name.
-target_include_directories(editor PUBLIC ${CMAKE_SOURCE_DIR} PRIVATE editor)
-target_link_libraries(editor PUBLIC render)
+# Programs include editor/session.h, and the files in editor/ui include session.h by its name. It
+# links no renderer, as nothing in it draws yet. The job that puts a viewport in it will link render.
+addLibrary(editor ${CMAKE_SOURCE_DIR})
+target_include_directories(editor PRIVATE editor)
+target_link_libraries(editor PUBLIC core describe world asset)
 
 add_executable(orrery-hub apps/hub/main.cpp)
-target_link_libraries(orrery-hub PRIVATE engine)
+target_link_libraries(orrery-hub PRIVATE core describe hub project)
 target_sources(orrery-hub PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 
 add_executable(orrery apps/cli/main.cpp)
-target_link_libraries(orrery PRIVATE engine)
+target_link_libraries(orrery PRIVATE core describe command hub link project)
 target_sources(orrery PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 
 add_executable(orrery-run apps/runner/main.cpp)
-target_link_libraries(orrery-run PRIVATE render)
+target_link_libraries(orrery-run PRIVATE core describe command hub link project sim render)
 target_sources(orrery-run PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 
 add_executable(orrery-editor apps/editor/main.cpp)
-target_link_libraries(orrery-editor PRIVATE editor)
+target_link_libraries(orrery-editor PRIVATE editor render)
 target_sources(orrery-editor PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 
-file(GLOB_RECURSE testFiles CONFIGURE_DEPENDS tests/*.cpp)
-file(GLOB_RECURSE gpuFiles CONFIGURE_DEPENDS tests/gpu/*.cpp)
-list(REMOVE_ITEM testFiles ${gpuFiles})
-add_executable(tests ${testFiles})
-target_link_libraries(tests PRIVATE editor doctest::doctest)
-target_precompile_headers(tests PRIVATE tests/pch.h)
-# Every program that opens a project needs this one.
-target_sources(tests PRIVATE cmake/longPaths.manifest)
-# tests/together/runner.cpp starts it.
-add_dependencies(tests orrery-run)
-# Its cases ask for a card before main, which costs every start seconds, so they have a program.
-add_executable(gpuTests ${gpuFiles})
-target_link_libraries(gpuTests PRIVATE editor doctest::doctest)
-target_precompile_headers(gpuTests PRIVATE tests/pch.h)
-
 enable_testing()
-add_test(NAME unit COMMAND tests)
-# Each script straight in tests is a test of the built programs, which it finds in build/dev.
-# rules.ps1 reads no program, and CI runs it before anything is built.
-find_program(powershell NAMES pwsh powershell REQUIRED)
-file(GLOB scripts CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/tests/*.ps1)
-list(REMOVE_ITEM scripts ${CMAKE_SOURCE_DIR}/tests/rules.ps1)
-foreach(script IN LISTS scripts)
-    cmake_path(GET script STEM name)
-    add_test(NAME ${name} COMMAND ${powershell} -NoProfile -File ${script})
-endforeach()
+add_subdirectory(tests)
