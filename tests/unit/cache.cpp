@@ -7,9 +7,12 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <latch>
+#include <new>
 #include <string>
 #include <thread>
 #include <vector>
@@ -21,6 +24,29 @@ namespace platform = orrery::platform;
 namespace disk = std::filesystem;
 
 using Bytes = std::vector<uint8_t>;
+
+// What this thread has asked operator new for, in bytes, since the program began.
+static thread_local size_t asked = 0;
+
+
+// Replaced for every test in this program, so that one can see whether keep takes room for a copy.
+void* operator new(size_t size) {
+    asked += size;
+
+    void* room = std::malloc(size > 0 ? size : 1);
+    if (!room) {
+        throw std::bad_alloc{};
+    }
+
+    return room;
+}
+
+
+void operator delete(void* room) noexcept { std::free(room); }
+
+
+void operator delete(void* room, size_t) noexcept { std::free(room); }
+
 
 namespace {
 
@@ -65,6 +91,12 @@ static void spill(const disk::path& file, const Bytes& bytes) {
 }
 
 
+static Bytes slurp(const disk::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+
 static bool found(const Cache& cache, std::string_view name, const Bytes& bytes) {
     auto held = cache.find(name);
     return held.ok() && held.value() == bytes;
@@ -87,6 +119,93 @@ TEST_CASE_FIXTURE(Scratch, "what is kept is found") {
     CHECK(found(cache, "lamp", bytes));
     CHECK(found(Cache(folder), "lamp", bytes));
     CHECK(count() == 1);
+}
+
+
+// Every cache already on a machine is laid out like this, so a change here strands them all.
+TEST_CASE_FIXTURE(Scratch, "an entry's file is its bytes and then their fnv, little end first") {
+    Bytes bytes{1, 2, 0, 255};
+    Bytes file{1, 2, 0, 255, 147, 198, 104, 81, 119, 3, 126, 190};
+    REQUIRE(cache.keep("lamp", bytes).ok());
+
+    CHECK(slurp(folder / "lamp") == file);
+
+    // Put there by hand, as an earlier build would have left it.
+    spill(folder / "older", file);
+    CHECK(found(cache, "older", bytes));
+}
+
+
+// Two and a half of the pieces an entry is compared in. No piece is like another, and bytes over
+// 127 are among them.
+static Bytes several() {
+    Bytes bytes(5 * 1024 * 1024 / 2);
+    for (size_t at = 0; at < bytes.size(); at++) {
+        bytes[at] = uint8_t(at % 251);
+    }
+
+    return bytes;
+}
+
+
+TEST_CASE_FIXTURE(Scratch, "an entry that differs from the bytes in any piece is replaced") {
+    Bytes bytes = several();
+    REQUIRE(cache.keep("lamp", bytes).ok());
+    Bytes whole = slurp(folder / "lamp");
+
+    // In the first piece, in the last one, and at both ends of the ending.
+    for (size_t at : {size_t(0), bytes.size() - 1, bytes.size(), whole.size() - 1}) {
+        CAPTURE(at);
+        Bytes damaged = whole;
+        damaged[at] ^= 1;
+        spill(folder / "lamp", damaged);
+
+        REQUIRE(cache.keep("lamp", bytes).ok());
+        CHECK((slurp(folder / "lamp") == whole));
+    }
+
+    Bytes longer = whole;
+    longer.push_back(0);
+    Bytes shorter = whole;
+    shorter.pop_back();
+
+    for (const Bytes& wrong : {longer, shorter}) {
+        CAPTURE(wrong.size());
+        spill(folder / "lamp", wrong);
+
+        REQUIRE(cache.keep("lamp", bytes).ok());
+        CHECK((slurp(folder / "lamp") == whole));
+    }
+}
+
+
+// A wrong "no" would try to replace the entry, which the reader makes busy.
+TEST_CASE_FIXTURE(Scratch, "keeping the same bytes in several pieces leaves the entry alone") {
+    Bytes bytes = several();
+    REQUIRE(cache.keep("lamp", bytes).ok());
+
+    std::ifstream reader(folder / "lamp", std::ios::binary);
+    REQUIRE(reader.is_open());
+
+    CHECK(cache.keep("lamp", bytes).ok());
+}
+
+
+TEST_CASE_FIXTURE(Scratch, "keeping bytes never takes room for a copy of them") {
+    // Far more than anything keep needs room for besides the bytes.
+    constexpr size_t large = 8 * 1024 * 1024;
+    Bytes bytes(large, 1);
+    Bytes others(large, 2);
+
+    // Nothing there yet, then the same bytes there, then other bytes of the same length.
+    for (const Bytes* kept : {&bytes, &bytes, &others}) {
+        size_t before = asked;
+        auto outcome = cache.keep("lamp", *kept);
+        size_t taken = asked - before;
+
+        REQUIRE(outcome.ok());
+        CHECK(taken < large / 2);
+    }
 }
 
 
