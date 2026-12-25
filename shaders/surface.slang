@@ -11,6 +11,7 @@ struct Instance {
 struct Push {
     float4 colour;     // the surface's, linear
     float4 projection; // across, up, and the two numbers that give the depth
+    float4 axes[3];    // the camera's right, up and back in the world
     uint first;        // where this model's objects start among the instances
 };
 
@@ -25,6 +26,7 @@ struct Corner {
 struct Shaded {
     float4 position : SV_Position;
     float3 normal : NORMAL;
+    float3 seen : SEEN; // the point in the camera's axes
     nointerpolation uint object : OBJECT;
 };
 
@@ -48,6 +50,7 @@ Shaded vertex(Corner corner, uint instance : SV_InstanceID) {
     shaded.normal = float3(dot(placed.normal[0].xyz, corner.normal),
                            dot(placed.normal[1].xyz, corner.normal),
                            dot(placed.normal[2].xyz, corner.normal));
+    shaded.seen = seen;
     // 0 stands for no object.
     shaded.object = index + 1;
     return shaded;
@@ -57,7 +60,21 @@ Shaded vertex(Corner corner, uint instance : SV_InstanceID) {
 Buffers pixel(Shaded shaded) {
     Buffers buffers;
     buffers.colour = float4(push.colour.rgb, 1);
-    buffers.normal = float4(normalize(shaded.normal), 0);
+    float3 normal = normalize(shaded.normal);
+
+    // Nothing is culled, and the side the camera sees is the side that's lit, so a normal that
+    // points out of the other side is turned round. The face itself says which side is which, as
+    // the card's idea of a front face is wrong for a mirrored object.
+    float3 face = cross(ddx(shaded.seen), ddy(shaded.seen));
+    float3 turned = float3(dot(push.axes[0].xyz, normal),
+                           dot(push.axes[1].xyz, normal),
+                           dot(push.axes[2].xyz, normal));
+    // The camera is at the origin of these axes, whichever way round face came out.
+    if (dot(turned, face) * dot(shaded.seen, face) > 0) {
+        normal = -normal;
+    }
+
+    buffers.normal = float4(normal, 0);
     buffers.object = shaded.object;
     return buffers;
 }

@@ -1,12 +1,18 @@
-// Reads a world's meshes, all of them or those that changed, and copies their models to the card.
+// Reads a world's meshes and suns, all of them or those that changed, and copies their models to
+// the card.
 #include "render/scene.h"
 
 #include "describe/builtin.h"
+#include "render/trace.h"
 #include "world/pose.h"
 
 #include <utility>
 
 namespace orrery::render {
+
+// The place of "sun" in the kinds of light that builtin.cpp lists.
+constexpr int sunKind = 2;
+
 
 // What's drawn for a model that won't import: a box from -0.5 to 0.5 on each axis, coloured to be
 // noticed. halfSide in editor/pick.cpp has to match it, or a click misses what's on screen.
@@ -64,6 +70,7 @@ static void upload(nvrhi::IDevice& device,
     shape.from = &model;
     shape.vertices = nullptr;
     shape.indices = nullptr;
+    shape.traced = nullptr;
     shape.parts = model.parts;
     shape.surfaces = model.surfaces;
 
@@ -73,17 +80,21 @@ static void upload(nvrhi::IDevice& device,
     }
 
     auto vertices = nvrhi::BufferDesc().setIsVertexBuffer(true).setDebugName("vertices");
-    vertices.setInitialState(nvrhi::ResourceStates::VertexBuffer);
+    vertices.setInitialState(nvrhi::ResourceStates::VertexBuffer).setIsAccelStructBuildInput(true);
     size_t size = model.vertices.size() * sizeof(Vertex);
     shape.vertices = filled(device, commands, vertices, model.vertices.data(), size);
 
     auto indices = nvrhi::BufferDesc().setIsIndexBuffer(true).setDebugName("indices");
-    indices.setInitialState(nvrhi::ResourceStates::IndexBuffer);
+    indices.setInitialState(nvrhi::ResourceStates::IndexBuffer).setIsAccelStructBuildInput(true);
     size = model.indices.size() * sizeof(uint32_t);
     shape.indices = filled(device, commands, indices, model.indices.data(), size);
 
+    if (shape.vertices && shape.indices) {
+        shape.traced = structure(device, commands, model, shape);
+    }
+
     // Tried again at the next refresh.
-    if (!shape.vertices || !shape.indices) {
+    if (!shape.traced) {
         shape.vertices = nullptr;
         shape.indices = nullptr;
         shape.from = nullptr;
@@ -106,6 +117,19 @@ Id Scene::read(const World& world, Id object) {
     }
 
     return before == after ? Id{} : before;
+}
+
+
+void Scene::shine(const World& world, Id object) {
+    suns.erase(object);
+    const Light* light = world.read<Light>(object);
+    if (light && light->kind == sunKind) {
+        // A light shines along its own -Z, so the way to it is where its Z goes.
+        Mat4 placed = pose(world, object);
+        Vec3 toward = unit(Vec3{placed.cell[8], placed.cell[9], placed.cell[10]});
+        Vec3 colour{light->colour[0], light->colour[1], light->colour[2]};
+        suns[object] = {toward, colour * light->lux};
+    }
 }
 
 
@@ -145,8 +169,12 @@ void Scene::refresh(nvrhi::IDevice& device, nvrhi::ICommandList& commands, const
     }
 
     objects.clear();
+    suns.clear();
     for (Id object : world.all()) {
         read(world, object);
+    }
+    for (Id object : world.holding<Light>()) {
+        shine(world, object);
     }
 
     settle(device, commands, held);
@@ -166,6 +194,7 @@ void Scene::changed(nvrhi::IDevice& device,
         if (Id dropped = read(world, object)) {
             left.insert(dropped);
         }
+        shine(world, object);
 
         if (world.has(object)) {
             auto below = world.children(object);
