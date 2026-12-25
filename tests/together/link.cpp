@@ -1,9 +1,11 @@
 #include "link/link.h"
 
+#include "core/hash.h"
 #include "core/platform.h"
 #include "describe/builtin.h"
 #include "hub/server.h"
 #include "link/ask.h"
+#include "project/files.h"
 
 #include <doctest/doctest.h>
 #include <httplib.h>
@@ -24,6 +26,7 @@ using orrery::Hub;
 using orrery::Id;
 using orrery::Json;
 using orrery::Link;
+using orrery::Reach;
 namespace files = std::filesystem;
 
 namespace {
@@ -143,6 +146,77 @@ TEST_CASE_FIXTURE(Followable, "two makers' changes arrive once each, in order an
     CHECK(taken.changes[0].params == orrery::parse(setting(lamp, "light.lumens", "450")).value());
     CHECK(taken.changes[1].params == orrery::parse(setting(door, "name", "\"Hatch\"")).value());
     CHECK(link.take().value().empty());
+}
+
+TEST_CASE_FIXTURE(Followable, "a change arrives with when it was made and what it took") {
+    Link link(port, token, 0, "remy.run");
+    send("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    send("kit", "object.set", setting(lamp, "light.lumens", "500"));
+    const Json said = send("sam", "changes", "{\"since\": 0}");
+
+    auto taken = gather(link, 2);
+    REQUIRE(taken.changes.size() == 2);
+    for (size_t each = 0; each < 2; each++) {
+        CHECK(taken.changes[each].at > 0);
+        CHECK(taken.changes[each].at == said["changes"][each]["at"].asNumber());
+    }
+    CHECK(taken.changes[0].replaced.isNull());
+
+    const Json& took = taken.changes[1].replaced;
+    REQUIRE(took.asList().size() == 1);
+    CHECK(took[0]["by"] == Json("remy"));
+    CHECK(took[0]["object"] == Json(lamp));
+    CHECK(took[0]["path"] == Json("light.lumens"));
+    CHECK(took[0]["value"].asNumber() == 450);
+}
+
+TEST_CASE_FIXTURE(Followable, "start gives a scene as the hub holds it, with the seq that's true at") {
+    send("remy", "object.set", setting(lamp, "light.lumens", "450"));
+
+    auto got = orrery::start(port, token, "remy.run", "Room");
+
+    REQUIRE(got.ok());
+    CHECK(got.value().scene == scene);
+    CHECK(got.value().seq == 1);
+    CHECK(got.value().hash == orrery::hex(hub->hash(scene)));
+    orrery::World world{schema};
+    REQUIRE(orrery::fill(world, got.value().objects, migrations).ok());
+    CHECK(orrery::hex(orrery::hash(world)) == got.value().hash);
+}
+
+TEST_CASE_FIXTURE(Followable, "start gives back the hub's refusal as the hub gave it") {
+    auto got = orrery::start(port, token, "remy.run", "Nowhere");
+    auto told = orrery::ask(port, token, {"scene.read", Json::Map{{"scene", "Nowhere"}}, "remy.run"});
+
+    REQUIRE_FALSE(got.ok());
+    REQUIRE_FALSE(told.ok());
+    CHECK(got.error().code == told.error().code);
+    CHECK(got.error().path == "scene");
+    CHECK(got.error().detail == told.error().detail);
+}
+
+TEST_CASE("reach says what a change means to somebody holding a scene") {
+    const Id other = Id::parse("s_000000000001").value();
+    const Id nowhere;
+    const Json placing = Json::Map{{"prefab", "p_000000000001"}};
+    const auto means = [](const std::string& method, Id in, Json params = Json::Map()) {
+        return orrery::reach({1, "kit", method, std::move(params), in}, scene);
+    };
+
+    CHECK(means("object.set", scene) == Reach::world);
+    CHECK(means("object.create", scene) == Reach::world);
+    CHECK(means("object.create", scene, placing) == Reach::restart);
+    CHECK(means("prefab.create", scene) == Reach::restart);
+
+    CHECK(means("object.set", other) == Reach::elsewhere);
+    CHECK(means("object.create", other, placing) == Reach::elsewhere);
+    CHECK(means("prefab.create", other) == Reach::elsewhere);
+    // An edit to a prefab's file is logged with no scene.
+    CHECK(means("prefab.create", nowhere) == Reach::elsewhere);
+    CHECK(means("scene.create", scene) == Reach::elsewhere);
+    for (const char* method : {"asset.add", "asset.remove", "asset.changed"}) {
+        CHECK(means(method, scene) == Reach::elsewhere);
+    }
 }
 
 TEST_CASE_FIXTURE(Followable, "undoing a delete arrives as a change for each object it brings back") {

@@ -34,3 +34,5 @@ A paced run starts ticking before its link is listening. Windows can be slow to 
 A test that opens a window shares the screen with the real mouse. On GitHub the mouse sat where our window opened, and Windows reported a pointer that no test had sent. Three tests took it for their own. A window test looks for the input it posted, and never takes the first one that comes.
 
 A slow PowerShell looks like a hang. The window tests are driven by small scripts, and one run took 153 seconds while another worktree was building, against about 40 after it. Look at what else the laptop is doing before you hunt for a lock.
+
+A recording of a linked run plays back only over the files as they stood at its `seq`. The hub writes each edit to disk before the runner hears of it, so after one edit the level has moved on and the replay is refused as `stale`. A test uses the scripted hub, which writes no files, or puts the files back first.

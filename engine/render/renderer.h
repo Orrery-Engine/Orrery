@@ -6,6 +6,8 @@
 #include "core/error.h"
 #include "core/id.h"
 #include "core/picture.h"
+#include "render/device.h"
+#include "window/window.h"
 #include "world/view.h"
 #include "world/world.h"
 
@@ -43,6 +45,7 @@ public:
 
 private:
     friend class Renderer;
+    friend nvrhi::ITexture* picture(Eye& eye);
 
     explicit Eye(std::unique_ptr<Buffers> buffers);
 
@@ -50,6 +53,10 @@ private:
 };
 
 
+// A driver update, or a laptop changing cards, can take the card away while a program runs. From
+// then on draw, read, ids, capture, show and reload give notFound with path gpu, saying so, eye
+// gives null, and refresh and changed do nothing. The program has to be started again. begin and
+// present in device.h say the same.
 class Renderer {
 public:
     // Opens the card with the most memory that traces rays. With software set, or
@@ -96,6 +103,14 @@ public:
     // gpu when the card can't make it.
     Result<Picture> capture(const View& view, int width, int height, Layer layer = Layer::lit);
 
+    // Puts the eye's picture in the window, and holds a loop to about the rate of the screen the
+    // window is on, whether or not anybody can see it. Where the graphics driver has vertical sync
+    // off, a timer does the holding, and a frame can now and then be shown twice or not at all. The
+    // picture isn't stretched: what fits is shown from the top left, and the rest of the window is
+    // the background. A window of no size is shown nothing and gives Ok at once, so a loop should
+    // wait on its window while it's minimised, or it'll spin.
+    Result<Ok> show(window::Window& window, Eye& eye);
+
     // The models that wouldn't import or came in with something left out, as Models::faults has
     // them.
     std::vector<Error> faults() const;
@@ -107,6 +122,10 @@ public:
     Result<bool> reload();
 
 private:
+    friend nvrhi::IDevice& device(Renderer& renderer);
+    friend Result<Frame> begin(Renderer& renderer, window::Window& window);
+    friend Result<Ok> present(Renderer& renderer, window::Window& window);
+
     // NVRHI's types stay out of this header.
     struct Inside;
 

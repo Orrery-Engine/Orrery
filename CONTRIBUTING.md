@@ -41,7 +41,7 @@ git push -u origin HEAD
 gh pr create --draft --base main --title "Pick up edits made outside the hub" --body-file <file>
 ```
 
-A draft gets `rules` and `lint`. When the job is done and its own tests pass on your machine, run by name as in `tools/dev.ps1 test world`, mark it ready, which starts the build. The build is where every test runs.
+A draft gets `rules` and `lint`. When the job is done and its own tests pass on your machine, run by name as in `tools/dev.ps1 test world`, mark it ready, which starts the build.
 
 ```powershell
 gh pr ready
@@ -57,15 +57,15 @@ Your branch has to be up to date with `main` before it merges, because merging r
 
 A merge needs the check called `gate`. It passes when `rules` and `lint` have passed, and `build` has either passed or had nothing to do. On a draft that needs a build, `gate` fails and says the build hasn't run.
 
-`rules` runs on Linux, and part of it reads the code. Each folder in `engine` may include only the folders on its line in `.github/scripts/rules.ps1`. Nothing in `engine` includes from `editor`, and the files straight in `editor` include nothing from `render`, `window` or `editor/ui`. Windows' headers appear only in `engine/core/windows.cpp`, `engine/render/direct3d.cpp` and `editor/ui/directwrite.cpp`, and NVRHI's only under `engine/render` and `editor/ui`. Every library in a CMake file is pinned: to a commit with its tag beside it, or for a download to its SHA256 with the release beside it. NVRHI has no tags, so its commit is enough.
+`rules` runs on Linux, and part of it reads the code. Each folder in `engine` may include only the folders on its line in `.github/scripts/rules.ps1`. Nothing in `engine` includes from `editor`, and the files straight in `editor` include nothing from `render`, `window` or `editor/ui`. Windows' headers appear only in `engine/core/windows.cpp`, `engine/render/direct3d.cpp` and `editor/ui/directwrite.cpp`, NVRHI's only under `engine/render` and `editor/ui`, and SDL's only in `engine/window/window.cpp`. Outside `engine`, a header of ours is included as `hub/hub.h` and never by its path, and two test files can't each define a type of the same name unless it's in an unnamed namespace. Every library in a CMake file is pinned: to a commit with its tag beside it, or for a download to its SHA256 with the release beside it. NVRHI has no tags, so its commit is enough.
 
 It also checks that the commit messages follow the rule above and that the pull request has its issue line. If the issue line is all that's missing, fix the description and re-run the failed job. If CI refuses a commit on an open pull request, make the branch again with that message fixed and open a new one.
 
 `lint` runs Super-Linter on the files the pull request changes.
 
-`build` runs `tools/dev.ps1 test` on Windows from a clean build. It starts after `rules` passes, and it's skipped on a draft and when a pull request only changes documents, pages or prototypes.
+`build` runs on Windows from a clean build. It runs the tests that the changed files can reach, and every test when it can't tell what a file reaches. `gate` and the job summary say what was covered and what was skipped. It starts after `rules` passes, and it's skipped on a draft and when a pull request only changes documents, pages or prototypes.
 
-`tools/dev.ps1 test rules` tests the checks themselves, for when you change `.github/scripts/rules.ps1`. [docs/ci.md](docs/ci.md) says how the workflows are laid out and how to add to them.
+`tools/dev.ps1 test rules` tests the checks themselves, for when you change anything in `.github/scripts`. [docs/ci.md](docs/ci.md) says how the workflows are laid out and how to add to them.
 
 ## Merge
 

@@ -1,8 +1,15 @@
 name: ci-build
 
-# The engine, built from nothing and tested on Windows.
+# The engine, built from nothing and tested on Windows. A pull request builds and tests what its changes reach.
 on:
     workflow_call:
+        outputs:
+            # One line saying what the run covers and what it skips.
+            covered:
+                value: ${{ jobs.build.outputs.covered }}
+            # true when it skips a test, and false when it runs them all.
+            skipped:
+                value: ${{ jobs.build.outputs.skipped }}
 
 permissions:
     contents: read
@@ -12,10 +19,15 @@ jobs:
         # Named by version, so that the compiler changes when somebody changes this line.
         runs-on: windows-2025-vs2026
         timeout-minutes: 30
+        outputs:
+            covered: ${{ steps.test.outputs.covered }}
+            skipped: ${{ steps.test.outputs.skipped }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
+                  # HEAD^1 is what the pull request's changed files are listed against.
+                  fetch-depth: 2
 
             # The libraries' sources, and nothing compiled: a build folder kept between runs could pass on old code. The
             # subbuild folders are how FetchContent knows a source is already there, and without them it clones again.
@@ -30,11 +42,12 @@ jobs:
 
             # The runner has no graphics card. The first setting lets the tests that draw use Windows'
             # software renderer, without which they're skipped, and the second turns on the debug layer.
-            - shell: pwsh
+            - id: test
+              shell: pwsh
               env:
                   ORRERY_SOFTWARE: 1
                   ORRERY_GRAPHICS_DEBUG: 1
-              run: ./tools/dev.ps1 test
+              run: ./.github/scripts/run.ps1
 
             - name: summary
               if: ${{ !cancelled() }}

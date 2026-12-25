@@ -1,0 +1,103 @@
+name: main
+
+# Everything, built from nothing and tested, after a merge whose own run skipped some tests. Whatever that run skipped
+# wrongly shows here, with the merge that caused it. To stop this or make it nightly, change this file alone.
+on:
+    push:
+        branches: [main]
+
+# No concurrency group: cancelling a run for the next merge would hide which merge broke main.
+
+permissions:
+    contents: read
+
+jobs:
+    # On Linux, so that a merge that owes nothing costs no Windows minutes.
+    owed:
+        runs-on: ubuntu-24.04
+        timeout-minutes: 5
+        permissions:
+            contents: read
+            # To read what gate said on the pull request.
+            checks: read
+        outputs:
+            run: ${{ steps.owed.outputs.run }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+                  # HEAD^1 is main before the merge, and HEAD^2 the branch's last commit.
+                  fetch-depth: 2
+
+            - id: owed
+              shell: pwsh
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  BEFORE: ${{ github.event.before }}
+              run: |
+                  $branch = git rev-parse --verify --quiet 'HEAD^2'
+                  $same = $branch -and $env:BEFORE -ceq (git rev-parse 'HEAD^1') -and
+                      (git rev-parse 'HEAD^{tree}') -ceq (git rev-parse 'HEAD^2^{tree}')
+
+                  $paths = @()
+                  $titles = @()
+                  if ($same) {
+                      $paths = git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD
+                      if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+                      # A commit can have several gates, one from when it was a draft for example. Only a green one
+                      # says what was covered.
+                      $gates = gh api "repos/$env:GITHUB_REPOSITORY/commits/$branch/check-runs?check_name=gate&filter=all&per_page=100" `
+                          --jq '.check_runs[] | select(.conclusion == "success") | .id'
+                      if ($LASTEXITCODE) { exit $LASTEXITCODE }
+                      $titles = foreach ($gate in $gates) {
+                          gh api "repos/$env:GITHUB_REPOSITORY/check-runs/$gate/annotations" --jq '.[].title'
+                          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+                      }
+                  }
+
+                  $owed = ./.github/scripts/owed.ps1 $same $paths $titles
+                  "::notice::$(if ($owed.run) { 'Running everything' } else { 'Running nothing' }), as $($owed.why)."
+                  "run=$($owed.run)".ToLower() >> $env:GITHUB_OUTPUT
+                  exit 0
+
+    # Only a plain no stops it. If owed failed or gave no answer, everything runs.
+    build:
+        needs: owed
+        if: ${{ !cancelled() && needs.owed.outputs.run != 'false' }}
+        uses: ./.github/workflows/ci-build.yml
+
+    # Opens an issue when the full run doesn't pass, or adds to the one that's open. A run that hits its time limit can
+    # end as cancelled, so anything but a pass counts. To turn this off, delete this job.
+    tell:
+        needs: build
+        if: ${{ always() && needs.build.result != 'success' && needs.build.result != 'skipped' }}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 5
+        permissions:
+            contents: read
+            # The only job in the repo's CI that can write an issue.
+            issues: write
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - shell: pwsh
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  GH_REPO: ${{ github.repository }}
+                  # Anybody's branch name can be in it, so it comes in here and never into the script's text.
+                  SUBJECT: ${{ github.event.head_commit.message }}
+                  ENDED: ${{ needs.build.result }}
+                  RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+              run: |
+                  $red = ./.github/scripts/red.ps1 $env:SUBJECT $env:GITHUB_SHA $env:RUN $env:ENDED
+                  $open = gh issue list --state open --limit 1000 --json number,title | ConvertFrom-Json |
+                      Where-Object title -CEQ $red.title | Select-Object -First 1
+                  if ($open) {
+                      gh issue comment $open.number --body $red.body
+                  } else {
+                      gh issue create --title $red.title --body $red.body
+                  }
+                  exit $LASTEXITCODE

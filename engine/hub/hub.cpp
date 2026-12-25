@@ -44,7 +44,11 @@ static const std::map<std::string, Own, std::less<>> own = {
       "there now. When nothing is, because the object or component went, gone is true and there's no theirs.",
       {},
       false}},
-    {"redo", {"Puts back what your last undo took away.", {}, true}},
+    {"redo",
+     {"Puts back what your last undo took away. A change that an edit made outside the hub stands in the way of is skipped, and "
+      "skipped says so.",
+      {},
+      true}},
     {"scene.create", {"Makes a scene.", {{"name", "Text."}}, true}},
     {"scene.list", {"Lists the scenes, each with its ID, name and number of objects.", {}, false}},
     {"scene.read",
@@ -52,7 +56,10 @@ static const std::map<std::string, Own, std::less<>> own = {
       {{"scene", "A scene's ID or name."}},
       false}},
     {"status", {"Gives the seq, the makers, the problems in the files and the memory in use.", {}, false}},
-    {"undo", {"Takes back your last change.", {}, true}},
+    {"undo",
+     {"Takes back your last change. A change that an edit made outside the hub stands in the way of is skipped, and skipped says so.",
+      {},
+      true}},
 };
 
 // What the world holds at a Touch's path, with a component or a whole object laid out as its file has it. Nothing if there's
@@ -356,8 +363,18 @@ Result<Json> Hub::revert(const Command& command) {
     const bool redo = command.method == "redo";
     const auto* entry = stacks.next(command.maker, redo);
     if (!entry) return Error{"notFound", "", redo ? "There's nothing to redo." : "There's nothing to undo.", "", ""};
-    auto allowed = stacks.allows(command.maker, *entry, *scenes.at(entry->scene).world);
+    const World& world = *scenes.at(entry->scene).world;
+    auto allowed = stacks.allows(command.maker, *entry, world);
     if (!allowed.ok()) return allowed.error();
+
+    // A result and not an Error, which would tell a maker that nothing moved, and the stack did.
+    if (const Id object = allowed.value()) {
+        const auto name = world.has(object) ? world.name(object) : object.text();
+        const auto next = redo ? "Redo again for the one after it." : "Undo again for the one before it.";
+        const auto sentence = "Your change to " + name + " was skipped, as an edit made outside the hub since stands in its way. " + next;
+        stacks.skip(command.maker, redo);
+        return Json(Json::Map{{"seq", latest}, {"skipped", sentence}});
+    }
 
     // A refusal from here leaves the entry where it is, to be tried again.
     auto done = commit(entry->scene, entry->commands, {});
