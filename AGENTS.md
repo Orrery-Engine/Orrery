@@ -14,7 +14,9 @@ tools/dev.ps1 bench [name]
 
 `test` with no name runs every test. `test <name>` runs `tests/<name>.ps1` when there is one, and otherwise the tests in `<name>.cpp`.
 
-A task is finished only when `tools/dev.ps1 test` passes.
+On your own machine, run the tests for what you changed, by name. Several makers share one laptop, and every full run takes the processor from the others. CI runs every test from a clean build once the pull request is marked ready.
+
+A task is finished only when CI's `gate` is green. A job that changes what a graphics card draws is also run in full on the laptop before it merges, since CI's machines have no graphics card.
 
 ## Global Constraints
 

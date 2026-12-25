@@ -31,11 +31,9 @@ While you're working, run the test for the part you're changing:
 tools/dev.ps1 test world
 ```
 
-Run everything once before you commit:
+Run it once more before you commit, along with the tests of anything else your change reaches. If you changed how the world stores a parent, the commands that move objects are worth a run too.
 
-```powershell
-tools/dev.ps1 test
-```
+The whole suite is CI's to run. It starts from a clean build when your head marks the pull request ready. Several makers share this laptop, and a full run here takes the processor from all of them to prove what CI is about to prove anyway. Say in your report which tests you ran by name.
 
 A build uses the whole machine, so gather your changes and build once where you can.
 
