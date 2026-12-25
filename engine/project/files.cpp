@@ -230,17 +230,28 @@ Result<Ok> fill(World& world, const Json& objects, const Migrations& migrations)
 Result<Record> plain(const World& world, Id id, const Migrations& migrations) {
     if (!world.has(id)) return Error{"notFound", "id", "No object has that ID. It may have been deleted.", "", id.text()};
 
+    return plain(world.copy(id), world.schema, migrations);
+}
+
+
+// The same record from a copy of the object. The schema is the one its world was made with.
+Result<Record> plain(const Copy& object, const Schema& schema, const Migrations& migrations) {
     // The object is laid out as its file would be and read the same way, so that nothing readObject refuses gets through.
     Json file;
-    file["id"] = id.text();
-    file["name"] = world.name(id);
-    if (auto parent = world.parent(id)) file["parent"] = parent.text();
-    for (const auto& name : world.components(id)) {
-        auto& values = file[name] = Json::Map();
-        for (const auto& field : world.schema.find(name)->fields) values[field.name] = world.get(id, name, field.name).value();
+    file["id"] = object.id.text();
+    file["name"] = object.name;
+    if (object.parent) {
+        file["parent"] = object.parent.text();
     }
 
-    auto reading = assemble(file, world.schema);
+    for (const auto& [component, held] : object.components) {
+        auto& values = file[component->name] = Json::Map();
+        for (const auto& field : component->fields) {
+            values[field.name] = field.read(held.get());
+        }
+    }
+
+    auto reading = assemble(file, schema);
     if (reading.faults.empty()) {
         reading.record.version = migrations.latest("object");
         return std::move(reading.record);

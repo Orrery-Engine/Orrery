@@ -618,3 +618,45 @@ TEST_CASE_FIXTURE(Files, "a read that holds something wrong is refused and says 
     SUBCASE("an object that isn't a map") { refused(filled(R"({"e_7f3k2m9q4d1x": 3})"), "mismatch", "objects.e_7f3k2m9q4d1x"); }
     SUBCASE("objects that aren't a map") { refused(filled("[]"), "mismatch", "objects"); }
 }
+
+
+// What writeObject gave for the object below before plain was laid out from a copy.
+static const char* awkwardFile = "{\n"
+                                 "  \"camera\": {},\n"
+                                 "  \"id\": \"e_7f3k2m9q4d1x\",\n"
+                                 "  \"light\": {\n"
+                                 "    \"lumens\": 450.5\n"
+                                 "  },\n"
+                                 "  \"mesh\": {\n"
+                                 "    \"model\": \"a_7f3k2m9q4d1x\"\n"
+                                 "  },\n"
+                                 "  \"name\": \"The \\\"last\\\" lamp, Caf\xC3\xA9 \xE7\x81\xAF\",\n"
+                                 "  \"parent\": \"e_2b8d1x0c9k3m\",\n"
+                                 "  \"sign\": {\n"
+                                 "    \"label\": \"Mind the \\\"step\\\"\\n\xC3\xBC\"\n"
+                                 "  },\n"
+                                 "  \"transform\": {},\n"
+                                 "  \"v\": 1\n"
+                                 "}\n";
+
+TEST_CASE_FIXTURE(Files, "an object's awkward values are written in the bytes they always were") {
+    orrery::World world(schema);
+    auto room = parsed("e_2b8d1x0c9k3m"), id = parsed("e_7f3k2m9q4d1x");
+    world.create(room, "Room");
+    world.create(id, "The \"last\" lamp, Caf\xC3\xA9 \xE7\x81\xAF", room);
+
+    world.add(id, "camera");
+    world.add(id, "light");
+    world.add(id, "mesh");
+    world.add(id, "sign");
+    world.add(id, "transform");
+    world.set(id, "light", "lumens", Json(450.5));
+    world.set(id, "mesh", "model", Json("a_7f3k2m9q4d1x"));
+    world.set(id, "sign", "label", Json("Mind the \"step\"\n\xC3\xBC"));
+
+    CHECK(orrery::writeObject(orrery::plain(world, id, migrations).value()) == awkwardFile);
+
+    const auto copy = world.copy(id);
+    world.destroy(room);
+    CHECK(orrery::writeObject(orrery::plain(copy, schema, migrations).value()) == awkwardFile);
+}

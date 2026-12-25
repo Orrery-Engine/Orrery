@@ -36,3 +36,7 @@ A test that opens a window shares the screen with the real mouse. On GitHub the 
 A slow PowerShell looks like a hang. The window tests are driven by small scripts, and one run took 153 seconds while another worktree was building, against about 40 after it. Look at what else the laptop is doing before you hunt for a lock.
 
 A recording of a linked run plays back only over the files as they stood at its `seq`. The hub writes each edit to disk before the runner hears of it, so after one edit the level has moved on and the replay is refused as `stale`. A test uses the scripted hub, which writes no files, or puts the files back first.
+
+Two test runs on one laptop share its desktop, and only one title bar can be held on it. A hold that started in a second run ended the first one 9 times in 10. A case that holds one calls `turn` first and waits for the others. A folder whose branch is from before 26 December 2026 has no turns, and can still end somebody's hold.
+
+A posted shift isn't a held one. Windows goes on saying the key is up, and SDL believes Windows at the end of each round of messages. `post` in the window tests tells Windows shift is down for as long as it takes.
