@@ -23,6 +23,7 @@ add_library(engine STATIC ${engineFiles})
 target_include_directories(engine PUBLIC engine)
 # bcrypt is Windows's own, for the random bytes in windows.cpp.
 target_link_libraries(engine PUBLIC flecs::flecs_static yyjson httplib::httplib enkiTS Tracy::TracyClient bcrypt)
+target_link_libraries(engine PRIVATE fastgltf::fastgltf simdjson::simdjson)
 target_precompile_headers(engine PRIVATE engine/pch.h)
 
 file(GLOB_RECURSE renderFiles CONFIGURE_DEPENDS

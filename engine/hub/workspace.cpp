@@ -1,6 +1,7 @@
 #include "hub/workspace.h"
 
 #include "core/json.h"
+#include "project/links.h"
 
 #include <chrono>
 #include <fstream>
@@ -23,6 +24,9 @@ constexpr double patience = 1.0;
 constexpr size_t addressLimit = 1024;
 
 Result<platform::Lock> claim(const disk::path& workspace) {
+    // Asked before the folder is made, as create_directory says yes to a junction and lock follows a file link.
+    auto clear = unlinked(workspace, folder / "lock");
+    if (!clear.ok()) return clear.error();
     std::error_code failed;
     disk::create_directory(workspace / folder, failed);
     if (failed) return Error{"invalid", ".orrery", "The folder couldn't be made. Check that you can write to the project.", "", ""};
@@ -30,6 +34,8 @@ Result<platform::Lock> claim(const disk::path& workspace) {
 }
 
 Result<Address> Address::read(const disk::path& workspace) {
+    auto clear = unlinked(workspace, file);
+    if (!clear.ok()) return clear.error();
     std::ifstream in(workspace / file, std::ios::binary);
     if (!in) {
         std::error_code failed;
@@ -54,12 +60,17 @@ Result<Address> Address::read(const disk::path& workspace) {
 }
 
 Result<Ok> Address::write(const disk::path& workspace) const {
+    auto clear = unlinked(workspace, file);
+    if (!clear.ok()) return clear.error();
     auto target = workspace / file, temporary = target;
     temporary += ".tmp";
-    std::ofstream out(temporary, std::ios::binary);
-    out << orrery::write(Json::Map{{"pid", pid}, {"port", port}, {"token", token}});
-    out.close();
-    if (!out) return Error{"invalid", spelled, "The file couldn't be written. Check that the disk has room.", "", ""};
+    auto written = platform::overwrite(temporary, orrery::write(Json::Map{{"pid", pid}, {"port", port}, {"token", token}}));
+    if (!written.ok()) {
+        // overwrite spells the path from the drive down, and it's the temporary file that wants deleting.
+        auto refusal = written.error();
+        refusal.path = std::string(spelled) + ".tmp";
+        return refusal;
+    }
 
     auto deadline = platform::now() + patience;
     auto swapped = platform::replace(temporary, target);
@@ -71,6 +82,8 @@ Result<Ok> Address::write(const disk::path& workspace) const {
 }
 
 Result<Ok> Address::remove(const disk::path& workspace) {
+    auto clear = unlinked(workspace, file);
+    if (!clear.ok()) return clear.error();
     auto deadline = platform::now() + patience;
     std::error_code failed;
     disk::remove(workspace / file, failed);
