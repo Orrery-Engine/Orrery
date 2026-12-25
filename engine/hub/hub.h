@@ -1,6 +1,7 @@
 #pragma once
 
 #include "command/command.h"
+#include "core/hash.h"
 #include "hub/notices.h"
 #include "hub/undo.h"
 #include "project/validate.h"
@@ -135,6 +136,9 @@ private:
     const Migrations& migrations;
     Prefabs prefabs; // each as it was first read or made, and none changes until the hub is started again
     Commands commands;
+    // This hub's name, given beside seq, as every hub counts from 0. It's no secret. The letters in
+    // front keep orrery from reading it as a number.
+    const std::string self = "hub_" + hex(Random::fresh().next());
 
     std::mutex reconciling;   // one outside or rescan at a time, so that an older read never lands on a newer one
     mutable std::mutex guard; // over everything below

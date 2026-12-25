@@ -584,6 +584,30 @@ try {
         $listener.Stop()
     }
 
+    $check = '21, a seq from a hub that has since stopped is refused'
+    $workspace = New-Workspace 'restarted'
+    $lumens = { param($value) @('object.set', "id=$lamp", 'path=light.lumens', "value=$value", '--maker', 'remy') }
+    $hub = Start-Hub $workspace
+    $null = Wait-Address $hub $workspace
+    foreach ($each in 101..105) { $null = Confirm-Ran (Invoke-Orrery $workspace (& $lumens $each)) }
+    $read = Confirm-Ran (Invoke-Orrery $workspace @('changes', 'since=0') 'kit')
+    Confirm-That ($read.seq -eq 5) "kit read up to $($read.seq) and not 5"
+    Stop-Outright $hub
+    $hub = Start-Hub $workspace
+    $null = Wait-Address $hub $workspace
+    foreach ($each in 201..208) { $null = Confirm-Ran (Invoke-Orrery $workspace (& $lumens $each)) }
+    $running = (Confirm-Ran (Invoke-Orrery $workspace @('status') 'remy')).hub
+    $ran = Invoke-Orrery $workspace @('changes', 'since=5', "hub=$($read.hub)") 'kit'
+    $null = Confirm-Error $ran 'stale' 'hub'
+    Confirm-That (-not $ran.err.Contains($running)) "the refusal gives the running hub's name: $($ran.err)"
+    $ran = Invoke-Orrery $workspace @('changes', 'since=5') 'kit'
+    $null = Confirm-Error $ran 'invalid' 'hub'
+    Confirm-That (-not $ran.err.Contains($running)) "the refusal gives the running hub's name: $($ran.err)"
+    $null = Confirm-Ran (Invoke-Orrery $workspace @('changes', 'since=0') 'kit')
+    # With no hub to ask it's still the missing name that's refused, so nothing was sent.
+    Stop-Outright $hub
+    $null = Confirm-Error (Invoke-Orrery $workspace @('changes', 'since=5') 'kit') 'invalid' 'hub'
+
     Write-Host 'cli: every check passed'
     exit 0
 } catch {

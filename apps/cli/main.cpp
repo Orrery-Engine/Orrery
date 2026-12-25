@@ -214,6 +214,17 @@ int main(int argc, char** argv) {
     } else if (typed.maker.empty()) {
         return refuse({"invalid", "maker", "Every command says who sent it. Add --maker <name>, or set ORRERY_MAKER.", "", ""});
     }
+
+    // A hub counts from 0 again each time it starts, and only its name says which one counted a seq.
+    // We read the token afresh on every call, so nothing else would show that the hub has changed.
+    const auto& since = typed.params["since"];
+    if (typed.method == "changes" && since.isInt() && since.asInt() > 0 && !typed.params.has("hub")) {
+        return refuse({"invalid", "hub",
+                       "A since above 0 needs hub, from the same answer as the seq. If you don't have it from there, read the "
+                       "project again and go on from the seq and hub it gives.",
+                       "", ""});
+    }
+
     auto workspace = locate();
     if (!workspace.ok()) return refuse(workspace.error());
 
