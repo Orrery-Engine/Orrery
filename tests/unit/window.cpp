@@ -375,10 +375,10 @@ Send 0x20B 0x10020 (At 100 50)
 Send 0x20C 0x10000 (At 100 50)
 )~");
 
+    // Any of them, as the real mouse gives one of its own when the window opens under it.
     auto pointers = only(heard, Input::Kind::pointer);
-    REQUIRE_FALSE(pointers.empty());
-    CHECK(pointers.front().x == 100);
-    CHECK(pointers.front().y == 50);
+    auto posted = [](const Input& pointer) { return pointer.x == 100 && pointer.y == 50; };
+    CHECK(std::any_of(pointers.begin(), pointers.end(), posted));
 
     auto buttons = only(heard, Input::Kind::button);
     REQUIRE(buttons.size() == 8);
@@ -599,9 +599,15 @@ TEST_CASE("a copied line is pasted back as it was" * needsGitHub) {
 
 TEST_CASE("waiting on a quiet window returns nothing" * needsWindow) {
     auto window = open();
-    window->poll();
 
-    CHECK(window->wait(0.05).empty());
+    // A window that opens under the real mouse hears of it, so it isn't quiet straight away.
+    bool still = false;
+    double deadline = platform::now() + hang;
+    while (!still && platform::now() < deadline) {
+        still = window->wait(0.05).empty();
+    }
+
+    CHECK(still);
     CHECK(window->wait(-1).empty());
 }
 
@@ -611,9 +617,13 @@ TEST_CASE("an input wakes a wait that has no end" * needsWindow) {
     window->poll();
     auto program = script(*window, "$null = $user::PostMessage($window, 0x10, 0, 0)");
 
-    auto heard = window->wait(std::numeric_limits<double>::infinity());
+    // The real mouse can wake it first, when the window opens under it.
+    int closes = 0;
+    while (!closes) {
+        closes = count(window->wait(std::numeric_limits<double>::infinity()), Input::Kind::close);
+    }
 
-    CHECK(count(heard, Input::Kind::close) == 1);
+    CHECK(closes == 1);
     CHECK(program.wait(hang) == 0);
 }
 
