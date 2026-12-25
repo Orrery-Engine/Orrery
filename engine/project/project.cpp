@@ -94,10 +94,26 @@ struct Walk {
 };
 
 
-// Goes through models and the folders in it. A link or a junction isn't gone into, as one that points
-// back at a folder above it would have us going round.
+// Whether there's a link or a junction there. A junction is Microsoft's own kind of file type.
+static bool isLink(const disk::path& path) {
+    std::error_code failed;
+    auto type = disk::symlink_status(path, failed).type();
+
+    return type == disk::file_type::symlink || type == disk::file_type::junction;
+}
+
+
+// Goes through models and the folders in it. A link or a junction isn't gone into, as it can lead out
+// of the project, or back to a folder above and have us going round. models being one is a fault.
 static Walk walk(const disk::path& root) {
     Walk found;
+    if (isLink(root / "models")) {
+        found.faults.push_back(refusal("invalid", "models",
+                                       "models is a link to somewhere else, so what's in it isn't part of the project. "
+                                       "Put a real folder there."));
+        return found;
+    }
+
     std::vector<disk::path> folders{"models"};
 
     while (!folders.empty()) {
@@ -173,6 +189,24 @@ static Result<Ok> checkModel(const disk::path& file) {
 
     if (!text.starts_with(L"models/")) {
         return refusal("invalid", file, "Models live in the models folder. Move it there and start the path with models/.");
+    }
+
+    return Ok{};
+}
+
+
+// Refuses a path with a link or a junction on the way to it, as what's written or deleted there would
+// be outside the project. A folder that isn't there is left for the caller.
+static Result<Ok> checkFolders(const disk::path& root, const disk::path& file) {
+    disk::path folder;
+    for (const auto& part : file.parent_path()) {
+        folder = folder.empty() ? part : disk::path(folder.native() + L'/' + part.native());
+        if (!isLink(root / folder)) {
+            continue;
+        }
+
+        auto detail = spelled(folder) + " is a link to somewhere else. Move the model into a real folder in the project.";
+        return Error{"invalid", spelled(file), detail, "", ""};
     }
 
     return Ok{};
@@ -452,6 +486,11 @@ Result<Ok> Project::addAsset(const Asset& asset) {
         return allowed.error();
     }
 
+    auto inside = checkFolders(base, asset.file);
+    if (!inside.ok()) {
+        return inside.error();
+    }
+
     if (!listed(base, asset.file)) {
         return refusal("notFound", asset.file, "There's no file by that name. Spell it as it is on disk, capitals and all.");
     }
@@ -473,6 +512,11 @@ Result<Ok> Project::eraseAsset(const disk::path& file) {
     auto allowed = checkModel(file);
     if (!allowed.ok()) {
         return allowed.error();
+    }
+
+    auto inside = checkFolders(base, file);
+    if (!inside.ok()) {
+        return inside.error();
     }
 
     return discard(base, assetFile(file));

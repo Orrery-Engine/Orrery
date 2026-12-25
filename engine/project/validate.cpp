@@ -205,11 +205,17 @@ static std::vector<Problem> checkModels(const Project& project, const std::vecto
                           ". Its small file may be gone or broken. Bring it back or fix it, or pick another model.";
             found.push_back({use.file, 0, "notFound", use.path, detail});
         } else if (carrying.size() > 1) {
+            // "a and b", or "a, b and c".
             std::string names;
-            for (const auto& model : carrying) {
-                names += (names.empty() ? "" : " and ") + spelled(model);
+            for (size_t index = 0; index < carrying.size(); index++) {
+                if (index > 0) {
+                    names += index + 1 == carrying.size() ? " and " : ", ";
+                }
+                names += spelled(carrying[index]);
             }
-            auto detail = names + " all have the ID " + use.model.text() + ". Choose which keeps it, and give the others new ones.";
+
+            auto together = carrying.size() == 2 ? " both" : " all";
+            auto detail = names + together + " have the ID " + use.model.text() + ". Choose which keeps it, and give the others new ones.";
             found.push_back({use.file, 0, "taken", use.path, detail});
         } else if (!std::filesystem::is_regular_file(project.root() / carrying.front().file, failed)) {
             auto detail = "The model " + spelled(carrying.front()) + " has gone. Bring it back or pick another model.";

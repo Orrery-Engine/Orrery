@@ -648,8 +648,12 @@ TEST_CASE_FIXTURE(House, "an object pointing at an ID two models carry is told b
 
     auto found = problems();
     REQUIRE(brief(found) == Lines{"models/box.glb.json taken id", "models/crate.glb.json taken id", at(door) + " taken mesh.model"});
-    CHECK(found[2].detail.find("models/box.glb") != std::string::npos);
-    CHECK(found[2].detail.find("models/crate.glb") != std::string::npos);
+    CHECK(found[2].detail.starts_with("models/box.glb and models/crate.glb both have the ID "));
+
+    model("models/drum.glb", "a_2b8d1x0c9k3m");
+    found = problems();
+    REQUIRE(found.size() == 4);
+    CHECK(found[3].detail.starts_with("models/box.glb, models/crate.glb and models/drum.glb all have the ID "));
 }
 
 TEST_CASE_FIXTURE(House, "a small file that isn't JSON is reported and the other models still list") {
