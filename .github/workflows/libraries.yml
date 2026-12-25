@@ -3,7 +3,6 @@ name: libraries
 # Saves the libraries' sources and what was compiled from them on main, the one place every pull request can read a
 # cache from. It runs when a merge changes what the caches' keys are made from, or how they're made.
 on:
-    pull_request:
     push:
         branches: [main]
         paths:
