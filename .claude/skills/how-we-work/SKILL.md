@@ -111,18 +111,21 @@ A finished job comes up as two things. The report file holds the detail: what wa
 
 The director gets five short lines at most. The answer comes first, and bad news comes before good. Questions go up one at a time, each with the option the chief engineer would choose. The director hears from us when there's something to see, something to decide, or bad news.
 
-The director reads a question cold, often on a phone, between other things. One that's wrapped in its own background, or worded in job numbers and our names for things, reads to them as a blob, and they've said they often can't tell what they're being asked. So the question stands on a line by itself in everyday words. Each answer gets a line saying what it would set going. The pick comes last, with one reason.
+The director reads a question cold, between other things. One that's wrapped in its own background, or worded in job numbers and our names for things, reads to them as a blob, and they've said they often can't tell what they're being asked. Plain words alone weren't enough. The first try at this was a question on a line by itself with its answers under it, and the director's answer was "Not quite". They want the layout to show them what's going on. So a question goes in a block quote, where it stands apart from the update round it. The question is in bold, each answer starts with its word in bold and says what it would set going, and the pick comes last with one reason.
 
 ```markdown
-Should the hub have a GitHub login of its own?
-
-Yes: only the hub can put work on the main line. It's one more login on your account to look after.
-No: nothing changes, and anybody's push by mistake still goes through.
-
-I'd say yes. Tonight a pull request merged and nobody could tell which session had done it.
+> **Should the hub have a GitHub login of its own?**
+>
+> **Yes.** Only the hub can put work on the main line. One more login on your account to look after.
+>
+> **No.** Nothing changes, and a push by mistake still goes through.
+>
+> **My pick: yes.** Tonight a pull request merged and nobody could tell which session did it.
 ```
 
 The same question had first gone up as a row in a table of eight, headed "Stage 2", with its reason in a second column and "Open. The report gives no pick." in a third.
+
+The rest of an update stays as short plain sentences, with bold on the one thing the director most needs to see. Bullets with a bold label on each are still turned down, as `what-gets-sent-back` says. A block like this is for something to answer or to choose between.
 
 ## Saying what you have
 
