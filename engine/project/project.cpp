@@ -351,6 +351,10 @@ static Result<Ok> discard(const disk::path& root, const disk::path& path) {
 
 static Result<Ok> createFolders(const disk::path& root, const disk::path& path) {
     std::error_code failed;
+    // Asked first, as create_directories takes about 3 ms to find there's nothing to make, and a save
+    // is timed. The disk is asked each time, since the folder can be deleted under us.
+    if (disk::is_directory(root / path, failed)) return Ok{};
+
     disk::create_directories(root / path, failed);
     if (failed) return refusal("invalid", path, "The folder couldn't be made. Check that no file has its name and you can write there.");
     return Ok{};
