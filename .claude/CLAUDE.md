@@ -6,7 +6,7 @@ Orrery is a C++ game engine. Its main feature is that many makers, most of them 
 
 The director decides what Orrery is. The main session is the chief engineer, who holds the plan and gives each job to a department head. A head staffs the job with builders, checks it once and sends one report back. Nothing skips a level. The `how-we-work` skill has the whole of it, and you'll want it loaded before you hand out, take or report on a job.
 
-The heads and the builder are the agents in `.claude/agents`: `foundation-head`, `hub-head`, `runtime-head`, `quality-head`, `graphics-head`, `editor-head` and `builder`. Editor has a team in place of the general builder: `editor-frontend-builder`, `editor-backend-builder`, `editor-tester`, `editor-ui-reviewer` and `editor-ux-reviewer`. The pages they work from are the skills in `.claude/skills`.
+The heads and the builder are the agents in `.claude/agents`: `foundation-head`, `hub-head`, `runtime-head`, `quality-head`, `graphics-head`, `editor-head`, `studio-head` and `builder`. Editor has a team in place of the general builder: `editor-frontend-builder`, `editor-backend-builder`, `editor-tester`, `editor-ui-reviewer` and `editor-ux-reviewer`. The pages they work from are the skills in `.claude/skills`.
 
 ## Before you write anything
 

@@ -19,6 +19,7 @@ The director decides what Orrery is. The chief engineer is the main session, the
 | Quality | `quality-head` | `@Quality` | pass-mark tests, benchmarks, budgets, the read of a whole stage |
 | Graphics | `graphics-head` | `@Graphics` | the renderer, the shaders, the tests that need a graphics card |
 | Editor | `editor-head` | `@Editor` | the editor program, its panels, the look of the application |
+| Studio | `studio-head` | `@Studio` | the app behind the studio's dashboard, in a repo of its own |
 
 A head's builders are `builder` agents, and they exist for one job.
 

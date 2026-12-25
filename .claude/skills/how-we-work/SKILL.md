@@ -88,10 +88,11 @@ A department owns folders, and a job goes to whichever department owns most of t
 | Quality | `tests/together`, the test scripts, `bench`, `docs/budgets.md`, and the read of a whole stage | Stage 0 |
 | Graphics | `engine/render`, `shaders`, and the renderer's tests in `tests/gpu` | Stage 1 |
 | Editor | The editor program, its panels, `prototypes/editor` and the look of the application | Stage 0, for design |
+| Studio | No folder in this repo. The app behind the studio's dashboard, in `VasquezAlex/Orrery-Studio`, apart from `page`, which is Editor's | 25 December 2026, outside the stages |
 | Interface | The HUD system and the HUD designer | Opens in stage 3 |
 | Audio | Sound events and mixing | Opens in stage 3 |
 
-The six that are open each have a page named after the department: `foundation`, `hub`, `runtime`, `quality`, `graphics` and `editor`. A head reads `heading-a-department` and a builder reads `building-a-job`. Editor's five have a page each, which the `editor` page lists. Anybody writing code reads `how-we-write-code`, and anybody writing words reads `how-we-write`. `team-messages` covers how we brief, ask and answer each other.
+The seven that are open each have a page named after the department: `foundation`, `hub`, `runtime`, `quality`, `graphics`, `editor` and `studio`. A head reads `heading-a-department` and a builder reads `building-a-job`. Editor's five have a page each, which the `editor` page lists. Anybody writing code reads `how-we-write-code`, and anybody writing words reads `how-we-write`. `team-messages` covers how we brief, ask and answer each other.
 
 All of these pages are skills in `.claude/skills`. The agents in `.claude/agents` are the department heads, the builder, Editor's team and the three who are brought in for one piece of work, and each one starts with the pages it needs already loaded.
 
