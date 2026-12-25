@@ -1,5 +1,5 @@
-// Letters as Windows draws them. directwrite.cpp is the one file in the editor that may include
-// Windows' headers, so there's no Windows type here.
+// Letters and icons as Windows draws them. directwrite.cpp is the one file in the editor that may
+// include Windows' headers, so there's no Windows type here. It has the name CI's rules know it by.
 #pragma once
 
 #include "core/error.h"
@@ -63,5 +63,10 @@ std::optional<Letter> draw(const Face& face, uint32_t letter, float shift);
 // How far each letter of some UTF-8 moves the next one along, kerned and with figures of one width.
 // There's one for each code point, and one that joins the letter before it moves nothing along.
 std::vector<float> advances(const Face& face, std::string_view words);
+
+
+// Draws the inside of an SVG that is 256 across and 256 down into a square of this many pixels.
+// Gives back how much of each pixel it covers, from 0 to 255, row by row from the top.
+std::vector<uint8_t> icon(std::string_view markup, int pixels);
 
 } // namespace orrery::ui::directwrite

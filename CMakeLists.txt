@@ -142,9 +142,19 @@ addLibrary(editor ${CMAKE_SOURCE_DIR} ui)
 target_include_directories(editor PRIVATE editor)
 target_link_libraries(editor PUBLIC core describe world asset)
 
-# What the editor draws with. dwrite is Windows' own, for the letters.
+# What the editor draws with. The last three are Windows' own: dwrite for the letters, d2d1 for the
+# icons, and shlwapi to hand it an icon that's in memory.
 addLibrary(ui ${CMAKE_SOURCE_DIR}/editor)
-target_link_libraries(ui PUBLIC core window render imgui PRIVATE nvrhi dwrite)
+target_link_libraries(ui PUBLIC core window render imgui PRIVATE nvrhi dwrite d2d1 shlwapi)
+
+# The picture behind the sample's glass, copied beside the programs as the shaders are.
+set(roomCopy ${CMAKE_BINARY_DIR}/front-room.png)
+add_custom_command(OUTPUT ${roomCopy}
+    COMMAND ${CMAKE_COMMAND} -E copy
+        ${CMAKE_SOURCE_DIR}/prototypes/editor/front-room.png ${roomCopy}
+    DEPENDS ${CMAKE_SOURCE_DIR}/prototypes/editor/front-room.png)
+add_custom_target(samplePicture DEPENDS ${roomCopy})
+add_dependencies(ui samplePicture)
 
 add_executable(orrery-hub apps/hub/main.cpp)
 target_link_libraries(orrery-hub PRIVATE core describe hub project)

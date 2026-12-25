@@ -1,15 +1,19 @@
-// What the editor asks of Windows' own drawing, which so far is its letters.
+// What the editor asks of Windows' own drawing: letters from DirectWrite and icons from Direct2D.
 #include "ui/directwrite.h"
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
 
+#include <d2d1_3.h>
 #include <dwrite_3.h>
+#include <shlwapi.h>
+#include <wincodec.h>
 #include <wrl/client.h>
 
 #include <cmath>
 #include <stdexcept>
+#include <string>
 
 namespace orrery::ui {
 
@@ -20,6 +24,10 @@ constexpr const wchar_t* language = L"en";
 
 // The most glyphs one figure is shaped into. DirectWrite asks for room for more than one.
 constexpr UINT32 room = 4;
+
+// Bytes in a pixel of what Direct2D draws in, and which of them says how much is covered.
+constexpr UINT channels = 4;
+constexpr size_t alpha = 3;
 
 
 struct directwrite::Face {
@@ -35,7 +43,7 @@ struct directwrite::Face {
 // For the calls that only fail when there's no memory left, once a font has been opened.
 static void must(HRESULT code) {
     if (FAILED(code)) {
-        throw std::runtime_error("DirectWrite couldn't draw text.");
+        throw std::runtime_error("Windows couldn't draw text or an icon.");
     }
 }
 
@@ -236,6 +244,66 @@ std::vector<float> directwrite::advances(const Face& face, std::string_view word
     }
 
     return advances;
+}
+
+
+// COM started on this thread for as long as this lives. It's declared before any COM pointer, so
+// that they're all let go before it's undone.
+struct Com {
+    // A thread already set up the other way says RPC_E_CHANGED_MODE, which is fine to work under.
+    HRESULT started = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+
+    ~Com() {
+        if (SUCCEEDED(started)) {
+            CoUninitialize();
+        }
+    }
+};
+
+
+std::vector<uint8_t> directwrite::icon(std::string_view markup, int pixels) {
+    Com com;
+    auto side = UINT(pixels);
+
+    // Direct2D draws into a bitmap of Windows' imaging, which it can do with no card.
+    ComPtr<IWICImagingFactory> imaging;
+    ComPtr<IWICBitmap> bitmap;
+    must(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                          IID_PPV_ARGS(&imaging)));
+    must(imaging->CreateBitmap(side, side, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad,
+                               &bitmap));
+
+    ComPtr<ID2D1Factory> factory;
+    ComPtr<ID2D1RenderTarget> target;
+    ComPtr<ID2D1DeviceContext5> context;
+    must(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, factory.GetAddressOf()));
+    must(factory->CreateWicBitmapRenderTarget(bitmap.Get(), D2D1::RenderTargetProperties(),
+                                              &target));
+    must(target.As(&context));
+
+    auto whole = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\" fill=\"#fff\">" +
+                 std::string(markup) + "</svg>";
+    ComPtr<IStream> stream;
+    stream.Attach(SHCreateMemStream(reinterpret_cast<const BYTE*>(whole.data()),
+                                    UINT(whole.size())));
+    ComPtr<ID2D1SvgDocument> drawing;
+    auto size = D2D1::SizeF(float(pixels), float(pixels));
+    must(context->CreateSvgDocument(stream.Get(), size, &drawing));
+
+    context->BeginDraw();
+    context->Clear(D2D1::ColorF(0, 0));
+    context->DrawSvgDocument(drawing.Get());
+    must(context->EndDraw());
+
+    std::vector<uint8_t> drawn(size_t(side) * side * channels);
+    must(bitmap->CopyPixels(nullptr, side * channels, UINT(drawn.size()), drawn.data()));
+
+    std::vector<uint8_t> cover(size_t(side) * side);
+    for (size_t index = 0; index < cover.size(); index++) {
+        cover[index] = drawn[index * channels + alpha];
+    }
+
+    return cover;
 }
 
 } // namespace orrery::ui
