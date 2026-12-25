@@ -2,6 +2,7 @@
 #include "editor/tree.h"
 
 #include "describe/builtin.h"
+#include "editor/letters.h"
 
 #include <algorithm>
 #include <map>
@@ -9,21 +10,6 @@
 #include <utility>
 
 namespace orrery::editor {
-
-// The text with A to Z made small. The letters are written out because std::tolower goes by the
-// machine's locale and can't take a negative char. Every other byte stays as it is.
-static std::string lowered(std::string_view text) {
-    std::string small(text);
-
-    for (char& letter : small) {
-        if (letter >= 'A' && letter <= 'Z') {
-            letter = static_cast<char>(letter - 'A' + 'a');
-        }
-    }
-
-    return small;
-}
-
 
 // The Phosphor icon for what an object is. A light comes first, as a lamp with a shade is still a
 // lamp.
