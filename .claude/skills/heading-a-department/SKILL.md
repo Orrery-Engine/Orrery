@@ -59,7 +59,7 @@ Give each piece a time to be back by, about half an hour for most. It isn't a de
 
 Read the whole diff from your starting commit, as the person who'll have to change this code in six months. If you can't follow what a function does without the builder's report beside you, that's a finding, whatever the tests say.
 
-Run the job's tests yourself, by name, as in `tools/dev.ps1 test world`. The builder is probably right, and you still want to have seen it. The rest is CI's to run, from a clean build, when you mark the pull request ready: the tests for the parts the change touches, or every test when it can't tell. A red `build` there is yours to read and send back, as a failing run on the laptop would have been.
+Run the job's tests yourself, by name, as in `tools/dev.ps1 test world`. The builder is probably right, and you still want to have seen it. The whole suite is CI's to run, from a clean build, when you mark the pull request ready. A red `build` there is yours to read and send back, as a failing run on the laptop would have been.
 
 Then go through the change against the brief and against `how-we-write-code`. Every name, value and error code the brief gives has to be the one in the code. Each test has to fail without the change it's testing, and none of them may assert nothing. Look for what its "Reading it back" part describes as well. The code is meant to be organised and no bigger than the job, so a class that only passes calls along, or a three-word name, goes back even when everything works.
 
