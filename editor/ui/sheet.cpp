@@ -198,7 +198,12 @@ static void inspector(const Pen& pen, const Box& box) {
 }
 
 
-void sheet::draw(const Pen& pen, float width, float height) {
+Result<Sheet> sheet::open(Drawing&) {
+    return Sheet{};
+}
+
+
+bool sheet::draw(const Pen& pen, float width, float height, Sheet& sheet) {
     pen.fill({0, 0, width, height}, 0, pen.look.backdrop);
     text::draw(pen, strong, look::side, 0, bar, pen.look.ink, "Orrery");
 
@@ -208,6 +213,8 @@ void sheet::draw(const Pen& pen, float width, float height) {
     float under = bar + header + littleLine + inside;
     float tall = under + std::size(samples) * (row + letters) + 2 * inside + 2 * look::side - bar;
     styles(pen, {look::gap, bar, beside - 2 * look::gap, tall});
+
+    return sheet.moving;
 }
 
 } // namespace orrery::ui

@@ -159,7 +159,9 @@ struct Folder {
 struct Sheet {
     ui::Drawing& drawing;
     const ui::Look& look;
-    float scale = 0; // that the fonts are open at
+    ui::Sheet sample;
+    float scale = 0;     // that the fonts are open at
+    bool moving = false; // whether the last frame wants another after it
 
     Result<Ok> frame(int width, int height, double wanted, double seconds) {
         if (scale != float(wanted)) {
@@ -171,7 +173,7 @@ struct Sheet {
         }
 
         ui::Pen pen{&drawing.begin(width, height, seconds), scale, look};
-        ui::sheet::draw(pen, float(width) / scale, float(height) / scale);
+        moving = ui::sheet::draw(pen, float(width) / scale, float(height) / scale, sample);
         return drawing.finish();
     }
 };
@@ -210,7 +212,7 @@ static Result<Ok> show(ui::Drawing& drawing, Sheet& sheet, window::Window& windo
 
     for (;;) {
         bool hidden = window.width() < 1 || window.height() < 1;
-        bool resting = hidden || (due == 0 && !ui::input::waiting());
+        bool resting = hidden || (due == 0 && !sheet.moving && !ui::input::waiting());
 
         for (const auto& input : resting ? window.wait(asleep) : window.poll()) {
             if (input.kind == window::Input::Kind::close) {
@@ -223,7 +225,7 @@ static Result<Ok> show(ui::Drawing& drawing, Sheet& sheet, window::Window& windo
         // Read once, as a drag can change them while a frame is drawn.
         int width = window.width();
         int height = window.height();
-        bool wanted = due > 0 || ui::input::waiting();
+        bool wanted = due > 0 || sheet.moving || ui::input::waiting();
         if (width < 1 || height < 1 || !wanted) {
             continue;
         }
@@ -294,7 +296,11 @@ static int run(const Typed& typed) {
         return say(drawing.error());
     }
 
-    Sheet sheet{*drawing.value(), typed.light ? ui::look::day : ui::look::dark};
+    auto sample = ui::sheet::open(*drawing.value());
+    if (!sample.ok()) {
+        return say(sample.error());
+    }
+    Sheet sheet{*drawing.value(), typed.light ? ui::look::day : ui::look::dark, sample.value()};
 
     if (!typed.shot.empty()) {
         auto saved = photograph(*drawing.value(), sheet, typed);
