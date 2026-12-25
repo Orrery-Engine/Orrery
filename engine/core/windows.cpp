@@ -49,6 +49,9 @@ constexpr DWORD glance = 20;
 // Milliseconds stop waits for a program to be gone, as Windows can hold on to a dying one.
 constexpr DWORD stopLimit = 5000;
 
+// Bytes handed to one WriteFile, whose count is 32 bits.
+constexpr size_t writeLimit = 1024 * 1024 * 1024;
+
 
 std::string spell(const std::filesystem::path& path) {
     const auto& wide = path.native();
@@ -79,6 +82,55 @@ Result<Ok> replace(const std::filesystem::path& from, const std::filesystem::pat
 
     return refuse("invalid", "The file couldn't be saved. Check that the disk has room and the folder is still there, then save again.");
 }
+
+Result<Ok> overwrite(const std::filesystem::path& file, std::string_view text) {
+    auto refuse = [&](const char* detail) {
+        auto failure = GetLastError();
+        return Error{"invalid", spell(file), detail, "", "Windows error " + std::to_string(failure)};
+    };
+    const char* unwritten = "The file couldn't be written. Check that the disk has room and the folder takes new files.";
+
+    // The reparse flag opens a link itself and not what it points at. Nothing is emptied on opening,
+    // as CREATE_ALWAYS would, since we haven't looked yet.
+    HANDLE opened = CreateFileW(file.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
+                                FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (opened == INVALID_HANDLE_VALUE) {
+        return refuse(unwritten);
+    }
+    std::unique_ptr<void, Unlock> held(opened);
+
+    // Asked of the file held open, so nobody can swap another in before the write.
+    BY_HANDLE_FILE_INFORMATION about{};
+    if (!GetFileInformationByHandle(opened, &about)) {
+        return refuse(unwritten);
+    }
+    if ((about.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 || about.nNumberOfLinks > 1) {
+        return Error{"invalid", spell(file),
+                     "It's a link or has a second name, so writing it would change a file somewhere else. Delete it.", "", ""};
+    }
+
+    // What a killed write left is cut off here.
+    if (!SetEndOfFile(opened)) {
+        return refuse(unwritten);
+    }
+
+    while (!text.empty()) {
+        auto size = static_cast<DWORD>(std::min(text.size(), writeLimit));
+        DWORD written = 0;
+        if (!WriteFile(opened, text.data(), size, &written, nullptr) || written == 0) {
+            return refuse(unwritten);
+        }
+        text.remove_prefix(written);
+    }
+
+    // A full disk may only show as the file is closed.
+    if (!CloseHandle(held.release())) {
+        return refuse(unwritten);
+    }
+
+    return Ok{};
+}
+
 
 uint32_t pid() { return GetCurrentProcessId(); }
 
