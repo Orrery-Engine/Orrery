@@ -70,7 +70,7 @@ void spit(const files::path& file, const std::string& text) { std::ofstream(file
 
 struct Ran {
     int exit = -1;
-    Json out, err; // what it printed at the end, null when it printed nothing
+    Json out, err;           // what it printed at the end, null when it printed nothing
     std::vector<Json> lines; // what it printed on the way, one to a line
 };
 
@@ -328,9 +328,7 @@ bool unbroken(const std::vector<uint64_t>& seqs, uint64_t since) {
     return true;
 }
 
-std::ptrdiff_t gone(const Ran& ran) {
-    return std::ranges::count(ran.lines, Json(Json::Map{{"hub", "gone"}}));
-}
+std::ptrdiff_t gone(const Ran& ran) { return std::ranges::count(ran.lines, Json(Json::Map{{"hub", "gone"}})); }
 
 Json change(const std::string& id, const std::string& path, Json value, const std::string& in = scene.text()) {
     // What is expected is never what's there, as the runner has to leave it off.
@@ -551,9 +549,7 @@ TEST_CASE_FIXTURE(Workspace, "a recording made while linked plays its edit back 
 
 TEST_CASE_FIXTURE(Workspace, "a recording runner that meets a prefab ends with code 3 and a whole replay") {
     // In one batch, so that the sets are in hand before the prefab is.
-    const Json::List changes{change(lamp, "name", "One"),
-                             change(lamp, "name", "Two"),
-                             change(lamp, "name", "Three"),
+    const Json::List changes{change(lamp, "name", "One"), change(lamp, "name", "Two"), change(lamp, "name", "Three"),
                              Json::Map{{"seq", 0},
                                        {"maker", "kit"},
                                        {"method", "prefab.create"},
@@ -656,9 +652,8 @@ TEST_CASE_FIXTURE(Workspace, "a runner whose hub stops keeps ticking and starts 
 
 TEST_CASE_FIXTURE(Workspace, "a recording runner whose hub stops ends with code 3 and a whole replay") {
     auto serving = std::make_unique<Serving>(*this);
-    auto running = std::async(std::launch::async, [this] {
-        return run("scene=Room ticks=1200 hub pace=real --maker remy record=" + quoted("run.replay"));
-    });
+    auto running = std::async(std::launch::async,
+                              [this] { return run("scene=Room ticks=1200 hub pace=real --maker remy record=" + quoted("run.replay")); });
     serving->await();
     serving.reset();
 

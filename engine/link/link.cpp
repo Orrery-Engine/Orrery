@@ -15,12 +15,7 @@ constexpr int waitTime = 250;
 constexpr std::chrono::milliseconds retryPause{250};
 
 // Asks for the scene whole. Gives back where a client begins, or the hub's refusal.
-Result<Start> start(
-    int port,
-    std::string_view token,
-    const std::string& maker,
-    std::string_view scene
-) {
+Result<Start> start(int port, std::string_view token, const std::string& maker, std::string_view scene) {
     auto answer = ask(port, token, {"scene.read", Json::Map{{"scene", std::string(scene)}}, maker});
     if (!answer.ok()) {
         return answer.error();
@@ -88,8 +83,7 @@ void Link::follow(std::stop_token stop, uint64_t since) {
         for (const auto& each : said["changes"].asList()) {
             const auto scene = Id::parse(each["scene"].asText());
             heard.push_back({static_cast<uint64_t>(each["seq"].asInt()), each["maker"].asText(), each["method"].asText(), each["params"],
-                             scene.ok() ? scene.value() : Id{}, each["at"].asNumber(),
-                             each["replaced"]});
+                             scene.ok() ? scene.value() : Id{}, each["at"].asNumber(), each["replaced"]});
         }
         since = static_cast<uint64_t>(said["seq"].asInt());
 

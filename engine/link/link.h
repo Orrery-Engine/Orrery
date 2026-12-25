@@ -35,12 +35,7 @@ struct Start {
 
 // Reads a scene from the hub, by ID or name. A link from the seq it gives misses nothing after it.
 // A refusal comes back as the hub gave it.
-Result<Start> start(
-    int port,
-    std::string_view token,
-    const std::string& maker,
-    std::string_view scene
-);
+Result<Start> start(int port, std::string_view token, const std::string& maker, std::string_view scene);
 
 // What a change means to somebody holding one scene: apply it to the world, leave it, or call
 // start again.

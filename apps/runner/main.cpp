@@ -39,16 +39,15 @@ constexpr double lookPause = 0.1;
 // The exit code of a recording that had to stop before its last tick.
 constexpr int cutShort = 3;
 
-static const char* const usage =
-    "orrery-run <workspace> scene=<name or ID> ticks=<n> [seed=<n>] [record=<file>] [pace=real]\n"
-    "           [hub [frozen] [echo]] [sample]\n"
-    "orrery-run <workspace> replay=<file> [scene=<name or ID>] [sample]\n"
-    "\n"
-    "hub follows the project's running hub, and needs a maker from --maker <name> or else ORRERY_MAKER.\n"
-    "frozen takes the level as the hub has it at the start and follows nothing after that.\n"
-    "echo prints a line for each edit, once a tick has applied it.\n"
-    "A recording that loses its hub, or meets a prefab being made or placed, stops there with exit code 3.\n"
-    "sample adds the velocity and wander components. A replay needs it when the recorded run had it.\n";
+static const char* const usage = "orrery-run <workspace> scene=<name or ID> ticks=<n> [seed=<n>] [record=<file>] [pace=real]\n"
+                                 "           [hub [frozen] [echo]] [sample]\n"
+                                 "orrery-run <workspace> replay=<file> [scene=<name or ID>] [sample]\n"
+                                 "\n"
+                                 "hub follows the project's running hub, and needs a maker from --maker <name> or else ORRERY_MAKER.\n"
+                                 "frozen takes the level as the hub has it at the start and follows nothing after that.\n"
+                                 "echo prints a line for each edit, once a tick has applied it.\n"
+                                 "A recording that loses its hub, or meets a prefab being made or placed, stops there with exit code 3.\n"
+                                 "sample adds the velocity and wander components. A replay needs it when the recorded run had it.\n";
 
 // What somebody typed.
 struct Typed {
@@ -169,12 +168,7 @@ static Result<Id> named(const Project& project, const std::string& scene, const 
 }
 
 // A game with nothing in its world yet, its components registered and its settings checked.
-static std::unique_ptr<Game> blank(
-    const Project& project,
-    Replay replay,
-    bool sampled,
-    const Migrations& migrations
-) {
+static std::unique_ptr<Game> blank(const Project& project, Replay replay, bool sampled, const Migrations& migrations) {
     const Json settings = project.settings("simulation", migrations);
     const auto rate = static_cast<int>(settings["tickRate"].asInt());
 
@@ -210,12 +204,7 @@ static Result<std::unique_ptr<Game>> load(const Project& project, Replay replay,
 
 
 // The run that was asked for, over this scene, before anything has happened in it.
-static Replay fresh(
-    const Typed& typed,
-    const Project& project,
-    Id scene,
-    const Migrations& migrations
-) {
+static Replay fresh(const Typed& typed, const Project& project, Id scene, const Migrations& migrations) {
     const Json settings = project.settings("simulation", migrations);
     const auto seed = typed.seed.value_or(static_cast<uint64_t>(settings["seed"].asInt()));
 
@@ -224,11 +213,7 @@ static Replay fresh(
 
 
 // Finds the workspace's hub and reads the scene from it.
-static Result<Joined> find(
-    const std::filesystem::path& workspace,
-    const std::string& maker,
-    const std::string& scene
-) {
+static Result<Joined> find(const std::filesystem::path& workspace, const std::string& maker, const std::string& scene) {
     auto address = Address::read(workspace);
     if (!address.ok()) {
         return address.error();
@@ -248,12 +233,7 @@ static Result<Joined> find(
 
 
 // A game over the scene as the hub holds it. No scene, object or prefab file is read.
-static Result<std::unique_ptr<Game>> join(
-    const Typed& typed,
-    const Project& project,
-    const Start& from,
-    const Migrations& migrations
-) {
+static Result<std::unique_ptr<Game>> join(const Typed& typed, const Project& project, const Start& from, const Migrations& migrations) {
     auto replay = fresh(typed, project, from.scene, migrations);
     auto game = blank(project, std::move(replay), typed.sample, migrations);
 
@@ -279,11 +259,7 @@ static std::optional<Error> ended(const Result<std::vector<Change>>& taken, Id s
     // otherwise hold edits at a tick it never reached, and couldn't be read back.
     auto restarts = [&](const Change& change) { return reach(change, scene) == Reach::restart; };
     if (std::ranges::any_of(taken.value(), restarts)) {
-        return Error{"conflict",
-                     "record",
-                     "A prefab was made or placed, and a recording can't take that in. It stops here.",
-                     "",
-                     ""};
+        return Error{"conflict", "record", "A prefab was made or placed, and a recording can't take that in. It stops here.", "", ""};
     }
 
     return {};
@@ -331,12 +307,9 @@ static void print(const Game& game) {
         events.push_back(Json::Map{
             {"tick", event.tick}, {"name", event.name}, {"about", event.about ? Json(event.about.text()) : Json()}, {"data", event.data}});
     }
-    Json said = Json::Map{{"ticks", game.sim.tick()},
-                          {"hash", hex(game.sim.hash())},
-                          {"world", hex(hash(game.world))},
-                          {"events", std::move(events)},
-                          {"edits", edits},
-                          {"problems", listed(game.problems)}};
+    Json said = Json::Map{
+        {"ticks", game.sim.tick()}, {"hash", hex(game.sim.hash())},     {"world", hex(hash(game.world))}, {"events", std::move(events)},
+        {"edits", edits},           {"problems", listed(game.problems)}};
     if (game.seq) said["seq"] = *game.seq;
     std::fputs(write(said).c_str(), stdout);
 }
@@ -445,8 +418,7 @@ static int run(const Typed& typed, const Project& project, const Migrations& mig
             return refuse(scene.error());
         }
 
-        auto loaded = load(project, fresh(typed, project, scene.value(), migrations), typed.sample,
-                           migrations);
+        auto loaded = load(project, fresh(typed, project, scene.value(), migrations), typed.sample, migrations);
         if (!loaded.ok()) {
             return refuse(loaded.error());
         }
@@ -524,8 +496,7 @@ static int run(const Typed& typed, const Project& project, const Migrations& mig
     }
 
     // The link may not have noticed yet that its hub has gone, so that hub is asked once more.
-    if (following && !cut &&
-        (!link || !ask(address.port, address.token, {"status", Json::Map(), maker}).ok())) {
+    if (following && !cut && (!link || !ask(address.port, address.token, {"status", Json::Map(), maker}).ok())) {
         auto words = "The hub went away. Changes made after that aren't in this run.";
         game->problems.push_back({".orrery/hub.json", 0, "notFound", "", words});
     }

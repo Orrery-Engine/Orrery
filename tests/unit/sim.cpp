@@ -246,7 +246,8 @@ TEST_CASE("a recording is refused only when it's too long to be read back") {
 }
 
 TEST_CASE("a replay file with something wrong in it is refused where the fault is") {
-    const std::string good = R"("scene": "s_000000000001", "seed": 1, "ticks": 10, "hash": "0123456789abcdef", "start": "fedcba9876543210")";
+    const std::string good =
+        R"("scene": "s_000000000001", "seed": 1, "ticks": 10, "hash": "0123456789abcdef", "start": "fedcba9876543210")";
     auto file = [&](const std::string& frames) { return "{" + good + ", \"frames\": " + frames + "}"; };
     // The good file with one of its values swapped.
     auto with = [&](const std::string& from, const std::string& to) {

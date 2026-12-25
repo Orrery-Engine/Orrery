@@ -164,11 +164,7 @@ Result<uint64_t> play(Sim& sim, const Replay& replay) {
     // Before the first tick. Over another level the run ends in another hash with no reason given.
     auto over = hex(hash(sim.world()));
     if (over != replay.start) {
-        return Error{"stale",
-                     "start",
-                     "The level has changed since the recording was made. Record the run again.",
-                     replay.start,
-                     over};
+        return Error{"stale", "start", "The level has changed since the recording was made. Record the run again.", replay.start, over};
     }
 
     while (sim.tick() < replay.ticks) {
