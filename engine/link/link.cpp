@@ -44,9 +44,11 @@ void Link::follow(std::stop_token stop, uint64_t since) {
         // Read out before the lock is taken, so that take never waits for a long answer to be copied.
         const Json& said = answer.value();
         std::vector<Change> heard;
-        for (const auto& each : said["changes"].asList())
+        for (const auto& each : said["changes"].asList()) {
+            const auto scene = Id::parse(each["scene"].asText());
             heard.push_back({static_cast<uint64_t>(each["seq"].asInt()), each["maker"].asText(), each["method"].asText(), each["params"],
-                             Id::parse(each["scene"].asText()).value()});
+                             scene.ok() ? scene.value() : Id{}});
+        }
         since = static_cast<uint64_t>(said["seq"].asInt());
 
         std::lock_guard lock(guard);
