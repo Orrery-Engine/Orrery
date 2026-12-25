@@ -37,7 +37,7 @@ addTests(hubTests "/(unit/(command|hub|workspace|prefab|outside)|together/(serve
 addTests(runtimeTests "/unit/(sim|window)\\.cpp$" sim window)
 addTests(graphicsTests "/unit/shader\\.cpp$" render)
 # tree.cpp opens projects.
-addTests(editorTests "/unit/(fields|letters|tree|pick|gizmo)\\.cpp$" editor project asset)
+addTests(editorTests "/unit/(fields|letters|tree|pick|gizmo|drag)\\.cpp$" editor project asset)
 addTests(runnerTests "/together/runner\\.cpp$" hub link sim project httplib::httplib)
 # Foundation's takes every file left, so it comes last. platform.cpp includes httplib.h.
 addTests(foundationTests "." core describe world project asset httplib::httplib)
