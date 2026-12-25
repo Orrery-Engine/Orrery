@@ -5,6 +5,7 @@
 #include <variant>
 
 namespace orrery {
+inline constexpr int trial = 1;
 
 struct Error {
     std::string code, path, detail, want, got;
