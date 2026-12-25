@@ -24,6 +24,14 @@ struct Shadow {
 };
 
 
+// One colour of a gradient that runs from the top of a box to its foot. It lies this share of the
+// way down, and then this many of the page's pixels further.
+struct Stop {
+    ImU32 colour;
+    float share = 0, further = 0;
+};
+
+
 // What a sheet of glass does to what's behind it. The blur is the standard deviation in the page's
 // pixels, as CSS gives it. rich and glow are how many times as strong and as bright the colours get
 // before the tint goes over them.
@@ -76,8 +84,13 @@ struct Look {
 
     // A panel rests on the backdrop, so its shadow is short and close. What floats throws a longer
     // one, and what opens over the rest throws the longest. The thumb is the raised one of a few
-    // choices, and the well is what the view is let into.
-    std::span<const Shadow> resting, floating, lifted, thumbShadow, pillShadow, well;
+    // choices.
+    std::span<const Shadow> resting, floating, lifted, thumbShadow, pillShadow;
+
+    // The view is let into the backdrop. In light it's cut through a wall whose thickness shows, in
+    // these colours, and in dark there's no wall. The well is the lines round whichever there is.
+    std::span<const Stop> wall;
+    std::span<const Shadow> well;
 
     Pane pane;
 };
@@ -110,7 +123,6 @@ inline constexpr Shadow thumb[] = {
 inline constexpr Shadow pill[] = {{0, 0, 1, paint(0xffffff, 0.08f), true}};
 
 inline constexpr Shadow well[] = {
-    {0, 0, 1, paint(0xffffff, 0.07f), true},
     {0, 0, 1, paint(0x060607)},
     {1, 0, 1, paint(0x343437)},
 };
@@ -158,12 +170,17 @@ inline constexpr Shadow pill[] = {
     {3, 8, 0, paint(0x141428, 0.05f)},
 };
 
-// The page has the thickness of a wall here, in a gradient from its shaded top to its lit sill.
-// This is the middle of that, and the sill.
+// In shade under the top, and catching the daylight along the sill.
+inline constexpr Stop wall[] = {
+    {paint(0x8e8e97)},
+    {paint(0xb4b4bb), 0, 24},
+    {paint(0xcfcfd5), 0.6f},
+    {paint(0xf4f4f6), 1},
+};
+
 inline constexpr Shadow well[] = {
-    {0, 0, 1, paint(0xffffff, 0.07f), true},
-    {0, 0, 3, paint(0xb4b4bb)},
-    {1, 0, 3, paint(0xffffff)},
+    {1, 0, 0, paint(0xffffff)},
+    {0, 0, 0.5f, paint(0x141428, 0.16f)},
 };
 
 inline constexpr Shadow pane[] = {
@@ -178,6 +195,13 @@ inline constexpr Shadow rim[] = {
 };
 
 } // namespace noon
+
+// The line that keeps the view's edge where the room is as dark as the backdrop. The view has the
+// dark's colours in light too.
+inline constexpr Shadow viewEdge[] = {{0, 0, 1, paint(0xffffff, 0.07f), true}};
+
+// How much of the wall shows round the view.
+inline constexpr float thick = 3;
 
 // What floats is what's lifted, but for the longest shadow, which comes last.
 constexpr std::span<const Shadow> shorter(std::span<const Shadow> lifted) {
@@ -206,6 +230,7 @@ inline constexpr Look dark{
     .lifted = night::lifted,
     .thumbShadow = night::thumb,
     .pillShadow = night::pill,
+    .wall = {},
     .well = night::well,
     .pane = {
         .glass = {.blur = 44, .rich = 2, .glow = 1.4f, .tint = paint(0x1e1e20, 0.6f)},
@@ -242,6 +267,7 @@ inline constexpr Look day{
     .lifted = noon::lifted,
     .thumbShadow = noon::thumb,
     .pillShadow = noon::pill,
+    .wall = noon::wall,
     .well = noon::well,
     .pane = {
         .glass = {.blur = 44, .rich = 1.5f, .glow = 1.5f, .tint = paint(0xfbfbfd, 0.84f)},

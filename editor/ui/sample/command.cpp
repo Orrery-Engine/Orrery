@@ -30,11 +30,9 @@ constexpr float overFirst = 4;
 constexpr float overNext = 12;
 constexpr float named = 16;
 
-// The space round the list, and at the sides of a row inside it. The page's scrollbar takes some
-// more on the right, and the rows end where they would beside one.
+// The space round the list, and at the sides of a row inside it.
 constexpr float inset = 8;
 constexpr float side = 12;
-constexpr float scrollbar = 10;
 
 // From a row's side to its name, and from a name to what's said about it.
 constexpr float name = 36;
@@ -153,7 +151,7 @@ void sample::command(const Pen& pen, const Box& room, float width, float height)
     float tall = asked + 2 * inset + list(most, nothing, nothing);
     Box box{std::max(left, room.x + margin), top, wide, tall};
 
-    pen.fill(room, look::wide, pane.dimming);
+    pen.fill({0, 0, width, height}, 0, pane.dimming);
     shadow::draw(pen, box, corner, pane.shadow);
     glass::draw(pen, box, corner, pane.glass);
 
@@ -164,7 +162,7 @@ void sample::command(const Pen& pen, const Box& room, float width, float height)
     pen.fill({box.x, box.y + asked, box.w, pen.hair()}, 0, pane.line);
 
     float start = box.x + inset;
-    float end = box.right() - inset - scrollbar;
+    float end = box.right() - inset;
     float first = box.y + asked + inset;
     bool lit = true;
 

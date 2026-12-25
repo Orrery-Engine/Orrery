@@ -14,7 +14,7 @@ void room(const Pen& pen, const Box& box, ImTextureID picture, double along);
 
 
 // The command box, a sheet of glass over the room. It's where the page has it in a window of this
-// width and height, kept inside the room.
+// width and height, kept inside the room. Everything drawn before it is dimmed.
 void command(const Pen& pen, const Box& room, float width, float height);
 
 

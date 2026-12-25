@@ -3,9 +3,13 @@
 #include "ui/sample/parts.h"
 #include "ui/shadow.h"
 
+#include <imgui_internal.h>
+
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <numbers>
+#include <span>
 
 namespace orrery::ui {
 
@@ -23,6 +27,35 @@ constexpr double drift = 0.25;
 constexpr double period = 16;
 
 
+// A box with round corners, coloured from its top to its foot. It's filled a band at a time, as
+// Dear ImGui shades between two colours. The first band and the last are taller than the corners
+// are round.
+static void shade(const Pen& pen, const Box& box, float radius, std::span<const Stop> stops) {
+    auto place = [&](const Stop& stop) { return box.h * stop.share + stop.further; };
+    ImDrawList& list = *pen.list;
+
+    for (size_t index = 1; index < stops.size(); index++) {
+        const Stop& over = stops[index - 1];
+        const Stop& under = stops[index];
+        Box band{box.x, box.y + place(over), box.w, place(under) - place(over)};
+        ImVec2 low = pen.low(band);
+        ImVec2 high = pen.high(band);
+
+        ImDrawFlags corners = ImDrawFlags_RoundCornersNone;
+        if (index == 1) {
+            corners = ImDrawFlags_RoundCornersTop;
+        } else if (index == stops.size() - 1) {
+            corners = ImDrawFlags_RoundCornersBottom;
+        }
+
+        int first = list.VtxBuffer.Size;
+        list.AddRectFilled(low, high, IM_COL32_WHITE, radius * pen.scale, corners);
+        ImGui::ShadeVertsLinearColorGradientKeepAlpha(&list, first, list.VtxBuffer.Size, low,
+                                                      {low.x, high.y}, over.colour, under.colour);
+    }
+}
+
+
 void sample::room(const Pen& pen, const Box& box, ImTextureID picture, double along) {
     float width = std::max(box.w * spare, box.h * shape + past);
     float height = width / shape;
@@ -36,9 +69,14 @@ void sample::room(const Pen& pen, const Box& box, ImTextureID picture, double al
     ImVec2 to{from.x + box.w / width, from.y + box.h / height};
     float round = look::wide * pen.scale;
 
-    shadow::draw(pen, box, look::wide, pen.look.well);
+    float thick = pen.look.wall.empty() ? 0 : look::thick;
+    Box hole = box.inset(-thick);
+    shadow::draw(pen, hole, look::wide + thick, pen.look.well);
+    shade(pen, hole, look::wide + thick, pen.look.wall);
+
     pen.list->AddImageRounded(picture, pen.low(box), pen.high(box), from, to, IM_COL32_WHITE,
                               round);
+    shadow::draw(pen, box, look::wide, look::viewEdge);
 }
 
 } // namespace orrery::ui

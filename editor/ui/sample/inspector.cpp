@@ -1,5 +1,5 @@
 // The inspector's words stand where prototypes/editor has them in a window 1920 wide, which is how
-// tests/editor/compare.ps1 can weigh ours against the page's.
+// tests/editor/compare.ps1 can weigh ours against the page's. Only the lamp's name is lower.
 #include "ui/icon.h"
 #include "ui/look.h"
 #include "ui/sample/parts.h"
@@ -11,10 +11,9 @@
 
 namespace orrery::ui {
 
-// The line height of each size, as the page has them.
+// The line height of the two smaller sizes, as the page has them.
 constexpr float littleLine = 16;
 constexpr float normalLine = 18;
-constexpr float largeLine = 22;
 
 // The height of a field, and the step from one to the next.
 constexpr float field = 28;
@@ -89,7 +88,8 @@ void sample::inspector(const Pen& pen, const Box& box, ImTextureID picture) {
     pen.list->AddImageRounded(picture, pen.low(small), pen.high(small), from, to, IM_COL32_WHITE,
                               look::round * pen.scale);
     ring(pen, small);
-    text::draw(pen, title, left + 68, box.y + 23, largeLine, pen.look.ink, "Lamp");
+    // In the middle of the picture. The page has it higher, with the lamp's ID under it.
+    text::draw(pen, title, left + 68, small.y, portrait, pen.look.ink, "Lamp");
     icon::draw(pen, "copy", end - tool - 6, box.y + 36, tool, pen.look.dim);
 
     float top = section("Transform", box.y + 88);

@@ -38,6 +38,9 @@ constexpr float line = 18;
 constexpr float beside = 10;
 constexpr float after = 8;
 
+// The space between two sentences in the bar.
+constexpr float space = 4;
+
 // The scrollbar's width, its least height, and the space round it.
 constexpr float thin = 4;
 constexpr float least = 32;
@@ -71,9 +74,13 @@ Result<Sheet> sheet::open(Drawing& drawing) {
 }
 
 
-// The sample's name, and what Space does.
+// What this is, and what Space does.
 static void top(const Pen& pen, float y, float width, bool moving) {
-    text::draw(pen, strong, look::side, y, bar, pen.look.ink, "Orrery");
+    std::string name = "Sample.";
+    std::string works = "Only Space and the wheel work.";
+    float then = look::side + text::width(strong, name) + space;
+    text::draw(pen, strong, look::side, y, bar, pen.look.ink, name);
+    text::draw(pen, body, then, y, bar, pen.look.dim, works);
 
     std::string key = "Space";
     std::string starts = "moves the picture";
@@ -84,6 +91,11 @@ static void top(const Pen& pen, float y, float width, bool moving) {
     float wide = beside + keyed + after + words + beside;
 
     Box box{width - look::gap - wide, y + (bar - pill) / 2, wide, pill};
+    // A narrow window has no room for both, and the words have said that Space does something.
+    if (box.x < then + text::width(body, works) + look::side) {
+        return;
+    }
+
     pen.fill(box, pill / 2, pen.look.pill);
     shadow::draw(pen, box, pill / 2, pen.look.pillShadow);
 
@@ -94,16 +106,17 @@ static void top(const Pen& pen, float y, float width, bool moving) {
 }
 
 
-// Shows how far down the window is, when there's more than it has room for.
+// Shows how far down the window is, when there's more than it has room for. It starts under the
+// bar, where it's clear of the pill.
 static void scrollbar(const Pen& pen, float width, float height, float scroll, float whole) {
-    if (whole <= height) {
+    float run = height - bar - 2 * round;
+    if (whole <= height || run < least) {
         return;
     }
 
-    float run = height - 2 * round;
     float tall = std::max(least, run * height / whole);
     float down = (run - tall) * scroll / (whole - height);
-    pen.fill({width - round - thin, round + down, thin, tall}, thin / 2, pen.look.track);
+    pen.fill({width - round - thin, bar + round + down, thin, tall}, thin / 2, pen.look.track);
 }
 
 
@@ -129,11 +142,12 @@ bool sheet::draw(const Pen& pen, float width, float height, Sheet& sheet) {
     pen.fill({0, 0, width, height}, 0, pen.look.backdrop);
     top(pen, -sheet.scroll, width, sheet.moving);
     sample::room(pen, places.room, sheet.room, sheet.along);
-    sample::command(pen, places.room, width, height);
     sample::inspector(pen, places.inspector, sheet.room);
     sample::letters(pen, places.letters);
     sample::icons(pen, places.icons);
     scrollbar(pen, width, height, sheet.scroll, places.height);
+    // Last, as it dims all of the others.
+    sample::command(pen, places.room, width, height);
 
     return sheet.moving;
 }
