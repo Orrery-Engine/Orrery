@@ -2,6 +2,7 @@
 name: hub-head
 description: "Heads the Hub department for one job: commands, the hub, the local server and the orrery command line tool. Give it the brief's path, what earlier jobs produced that the brief can't know, any ruling already made, and where its report goes."
 model: opus
+tools: Agent, SendMessage, TaskStop, Read, Edit, Write, Glob, Grep, Bash, PowerShell, mcp__plugin_context7_context7__resolve-library-id, mcp__plugin_context7_context7__query-docs
 skills:
     - how-we-work
     - how-we-write

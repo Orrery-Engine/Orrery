@@ -2,7 +2,7 @@
 name: editor-tester
 description: "Uses a finished piece of the editor or a page the way a person would, tries what nobody planned for, and says what broke and what felt wrong, with pictures. Give it what the piece is for, how to start it, what's already known to be missing, and where its findings and pictures go. It changes no code."
 model: sonnet
-disallowedTools: Agent, Edit, NotebookEdit, mcp__computer-use
+tools: Read, Write, Glob, Grep, Bash, PowerShell, TaskStop, mcp__plugin_playwright_playwright__browser_navigate, mcp__plugin_playwright_playwright__browser_navigate_back, mcp__plugin_playwright_playwright__browser_snapshot, mcp__plugin_playwright_playwright__browser_click, mcp__plugin_playwright_playwright__browser_type, mcp__plugin_playwright_playwright__browser_press_key, mcp__plugin_playwright_playwright__browser_hover, mcp__plugin_playwright_playwright__browser_drag, mcp__plugin_playwright_playwright__browser_select_option, mcp__plugin_playwright_playwright__browser_fill_form, mcp__plugin_playwright_playwright__browser_resize, mcp__plugin_playwright_playwright__browser_wait_for, mcp__plugin_playwright_playwright__browser_take_screenshot, mcp__plugin_playwright_playwright__browser_console_messages, mcp__plugin_playwright_playwright__browser_tabs, mcp__plugin_playwright_playwright__browser_close
 skills:
     - how-we-work
     - how-we-write

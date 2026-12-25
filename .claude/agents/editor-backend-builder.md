@@ -2,7 +2,7 @@
 name: editor-backend-builder
 description: "Builds one piece of the editor's rules for the Editor's head, test first and with exact numbers: what a click or a drag means, what a panel lists, the camera's arithmetic, undo, or keeping the editor's copy of a level in step with the hub. Give it the brief and the notes with the names and signatures it owes the panels, and where its report goes."
 model: sonnet
-disallowedTools: Agent
+tools: Read, Edit, Write, Glob, Grep, Bash, PowerShell, TaskStop, mcp__plugin_context7_context7__resolve-library-id, mcp__plugin_context7_context7__query-docs
 skills:
     - how-we-work
     - how-we-write
