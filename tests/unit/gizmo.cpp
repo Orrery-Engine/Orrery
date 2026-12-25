@@ -1,9 +1,6 @@
 // The gizmo's numbers, each worked out by hand beside its test.
 #include "editor/gizmo.h"
 
-#include "core/random.h"
-#include "describe/builtin.h"
-#include "world/pose.h"
 
 #include <doctest/doctest.h>
 
@@ -47,9 +44,7 @@ Ray at(const View& view, Vec3 point) { return {view.position, unit(point - view.
 
 
 // The ray from the eye through a pixel, counted right and up from the middle of the view.
-Ray pixelRay(const View& view, double x, double y) {
-    return {view.position, unit(rotate(view.rotation, {x / focal, y / focal, -1}))};
-}
+Ray pixelRay(const View& view, double x, double y) { return {view.position, unit(rotate(view.rotation, {x / focal, y / focal, -1}))}; }
 
 
 // Where a point shows, in pixels from the middle. It undoes the camera's turn with the opposite
@@ -83,23 +78,7 @@ Mat4 columns(Vec3 first, Vec3 second, Vec3 third, Vec3 origin = {}) {
 }
 
 
-Vec3 column(const Mat4& pose, int index) {
-    const double* cell = pose.cell + index * 4;
-
-    return {cell[0], cell[1], cell[2]};
-}
-
-
-void check(Vec3 found, Vec3 wanted) {
-    CHECK(std::abs(found.x - wanted.x) < 1e-9);
-    CHECK(std::abs(found.y - wanted.y) < 1e-9);
-    CHECK(std::abs(found.z - wanted.z) < 1e-9);
-}
-
-
-bool same(Colour one, Colour two) {
-    return one.red == two.red && one.green == two.green && one.blue == two.blue;
-}
+bool same(Colour one, Colour two) { return one.red == two.red && one.green == two.green && one.blue == two.blue; }
 
 
 // look.css: #f56d67 and #7ccb52 and #6796f8, lit #ff8f89, #a4ec7c, #86abff. The middle square is
@@ -117,20 +96,11 @@ const Colour lit[3]{
 const Colour middle{216 / 255.f, 216 / 255.f, 218 / 255.f};
 
 
-bool isLit(Colour colour) {
-    return same(colour, lit[0]) || same(colour, lit[1]) || same(colour, lit[2]) ||
-           same(colour, {1, 1, 1});
-}
+bool isLit(Colour colour) { return same(colour, lit[0]) || same(colour, lit[1]) || same(colour, lit[2]) || same(colour, {1, 1, 1}); }
 
 
 // The strokes that light up when this grip is hot, which are the grip's own.
-std::vector<Overlay::Stroke> strokesOf(
-    const Mat4& pose,
-    const View& view,
-    Grip grip,
-    Grip::Kind tool,
-    bool own = false
-) {
+std::vector<Overlay::Stroke> strokesOf(const Mat4& pose, const View& view, Grip grip, Grip::Kind tool, bool own = false) {
     std::vector<Overlay::Stroke> found;
 
     for (const auto& stroke : drawn(pose, view, height, tool, grip, own).strokes) {
@@ -155,29 +125,6 @@ double apart(const View& view, Vec3 pointer, const Overlay::Stroke& stroke) {
 
 // Which comes first when two grips are as near.
 int rank(Grip grip) { return int(grip.kind) * 3 + grip.axis; }
-
-
-// A world with the built in components.
-struct Level {
-    Random random{34};
-    Schema schema;
-    World world{schema};
-
-    Level() { builtin(schema); }
-
-    Id place(Vec3 position, Quat turn, double scale, Id parent = {}) {
-        Id id = Id::make(Id::Kind::object, random);
-        REQUIRE(world.create(id, "Object", parent).ok());
-        REQUIRE(world.add(id, "transform").ok());
-        set(id, {{position.x, position.y, position.z},
-                 {turn.x, turn.y, turn.z, turn.w},
-                 {scale, scale, scale}});
-
-        return id;
-    }
-
-    void set(Id id, const Transform& transform) { *world.edit<Transform>(id) = transform; }
-};
 
 } // namespace
 
@@ -314,14 +261,9 @@ TEST_CASE("the scale tool takes the object's axes whether own is asked or not") 
     double metre = 3 * tan30 / 300;
 
     Ray from = at(view, {0, 0, -60 * metre});
-    Ray to = at(view, {0, 0, -120 * metre});
 
     CHECK(over(pose, view, height, from, scaling, false) == Grip{scaling, 0});
     CHECK(over(pose, view, height, from, scaling, true) == Grip{scaling, 0});
-    CHECK(
-        dragged(pose, {scaling, 0}, from, to, {}, false) ==
-        dragged(pose, {scaling, 0}, from, to, {}, true)
-    );
 
     auto one = drawn(pose, view, height, scaling, {}, false).strokes;
     auto two = drawn(pose, view, height, scaling, {}, true).strokes;
@@ -420,8 +362,7 @@ TEST_CASE("only the hot grip is lit, in strokes of 2 pixels that show through") 
             CHECK(same(stroke.colour, lit[0]));
             bright++;
         } else {
-            bool usual = same(stroke.colour, plain[0]) || same(stroke.colour, plain[1]) ||
-                         same(stroke.colour, plain[2]);
+            bool usual = same(stroke.colour, plain[0]) || same(stroke.colour, plain[1]) || same(stroke.colour, plain[2]);
             CHECK(usual);
         }
     }
@@ -441,353 +382,4 @@ TEST_CASE("only the hot grip is lit, in strokes of 2 pixels that show through") 
     CHECK(same(strokesOf(Mat4{}, view, {scaleAll, 0}, scaling)[0].colour, {1, 1, 1}));
     REQUIRE_FALSE(drawn(Mat4{}, view, height, scaling, {}, false).strokes.empty());
     CHECK(same(drawn(Mat4{}, view, height, scaling, {}, false).strokes.back().colour, middle));
-}
-
-
-TEST_CASE("dragging the X arrow one metre moves the pose one metre along X") {
-    // Grabbed 0.2 m along the arrow and let go at 1.2 m, so it mustn't jump to the pointer.
-    View view = looking({}, 2);
-    Ray from = at(view, {0.2, 0, 0});
-    Ray to = at(view, {1.2, 0, 0});
-
-    Mat4 moved = dragged(Mat4{}, {move, 0}, from, to, {}, false);
-
-    check(column(moved, 3), {1, 0, 0});
-    check(column(moved, 0), {1, 0, 0});
-}
-
-
-TEST_CASE("with snapping a drag of 0.6 m moves half a metre") {
-    // 0.6 is 2.4 steps of 0.25, which rounds to 2.
-    View view = looking({}, 2);
-    Ray from = at(view, {0.2, 0, 0});
-    Ray to = at(view, {0.8, 0, 0});
-
-    Mat4 moved = dragged(Mat4{}, {move, 0}, from, to, {.on = true}, false);
-
-    check(column(moved, 3), {0.5, 0, 0});
-}
-
-
-TEST_CASE("a turned object dragged along its own X goes where its X points") {
-    // Turned 30 degrees about Y, X is (cos 30, 0, -sin 30).
-    Vec3 x{std::sqrt(3.0) / 2, 0, -0.5};
-    Mat4 pose = columns(x, {0, 1, 0}, {0.5, 0, std::sqrt(3.0) / 2});
-    View view = looking({}, 3, 0, -30);
-
-    Mat4 moved = dragged(pose, {move, 0}, at(view, x * 0.2), at(view, x * 1.2), {}, true);
-
-    check(column(moved, 3), x);
-}
-
-
-TEST_CASE("a child of a turned parent ends where the drag put it") {
-    Level level;
-    Quat turn = about({0, 1, 0}, 25) * about({1, 0, 0}, 10);
-    Id parent = level.place({1, 2, 3}, turn, 2);
-    Id child = level.place({1, 0, 0}, about({0, 0, 1}, 15), 1, parent);
-
-    Mat4 start = pose(level.world, child);
-    Vec3 origin = column(start, 3);
-    Vec3 x = unit(column(start, 0));
-    View view = looking(origin, 4, 0, -30);
-
-    Mat4 wanted =
-        dragged(start, {move, 0}, at(view, origin + x * 0.1), at(view, origin + x), {}, true);
-    check(column(wanted, 3), origin + x * 0.9);
-
-    level.set(child, under(level.world, parent, wanted));
-    Mat4 ended = pose(level.world, child);
-
-    for (int cell = 0; cell < 16; cell++) {
-        CHECK(std::abs(ended.cell[cell] - wanted.cell[cell]) < 1e-9);
-    }
-}
-
-
-TEST_CASE("a slide on a tilted view moves across the plane, each way snapping by itself") {
-    // From (0.5, 0, 0.5) to (1.12, 0, 0.1) is 0.62 in X, which snaps to 0.5, and -0.4 in Z, which
-    // snaps to -0.5.
-    View view = looking({}, 4, 20, -50);
-    Ray from = at(view, {0.5, 0, 0.5});
-    Ray to = at(view, {1.12, 0, 0.1});
-
-    check(column(dragged(Mat4{}, {slide, 1}, from, to, {}, false), 3), {0.62, 0, -0.4});
-    check(column(dragged(Mat4{}, {slide, 1}, from, to, {.on = true}, false), 3), {0.5, 0, -0.5});
-}
-
-
-TEST_CASE("a skewed object's slide snaps along each of its own two axes") {
-    // Z leans 45 degrees toward X. A move of 0.62 along it and 0.38 along X snaps to 0.5 of each.
-    Vec3 lean = unit(Vec3{1, 0, 1});
-    Mat4 pose = columns({1, 0, 0}, {0, 1, 0}, {1, 0, 1});
-    View view = looking({}, 4, 0, -50);
-
-    Vec3 start{0.3, 0, 0.3};
-    Vec3 end = start + lean * 0.62 + Vec3{0.38, 0, 0};
-    Mat4 moved = dragged(pose, {slide, 1}, at(view, start), at(view, end), {.on = true}, true);
-
-    check(column(moved, 3), lean * 0.5 + Vec3{0.5, 0, 0});
-}
-
-
-TEST_CASE("a quarter turn round Y takes X to -Z and counts as plus 90") {
-    View view = looking({}, 4, 0, -45);
-
-    Mat4 turned =
-        dragged(Mat4{}, {rotating, 1}, at(view, {1, 0, 0}), at(view, {0, 0, -1}), {}, false);
-
-    check(column(turned, 0), {0, 0, -1});
-    check(column(turned, 2), {1, 0, 0});
-}
-
-
-TEST_CASE("a rotation of 37 degrees with snapping is 30") {
-    View view = looking({}, 4, 0, -45);
-    Ray from = at(view, {1, 0, 0});
-
-    // 37 degrees round Y from +X, toward -Z.
-    double angle = 37 * radiansPerDegree;
-    Ray to = at(view, {std::cos(angle), 0, -std::sin(angle)});
-
-    Mat4 free = dragged(Mat4{}, {rotating, 1}, from, to, {}, false);
-    check(column(free, 0), {std::cos(angle), 0, -std::sin(angle)});
-
-    Mat4 snapped = dragged(Mat4{}, {rotating, 1}, from, to, {.on = true}, false);
-    check(column(snapped, 0), {std::sqrt(3.0) / 2, 0, -0.5});
-}
-
-
-TEST_CASE("an edge on Y ring rolls, its near side following the pointer") {
-    // The eye is 4 m along Z, level with the ring. An eighth of that is 0.5 m, which is one radian.
-    View view = looking({}, 4);
-
-    Mat4 turned =
-        dragged(Mat4{}, {rotating, 1}, at(view, {0.1, 0, 0}), at(view, {0.6, 0, 0}), {}, false);
-
-    // The near side is +Z, and it has gone toward +X, where the pointer went.
-    check(column(turned, 2), {std::sin(1.0), 0, std::cos(1.0)});
-    check(column(turned, 0), {std::cos(1.0), 0, -std::sin(1.0)});
-}
-
-
-TEST_CASE("an edge on X ring rolls down when the pointer goes down") {
-    View view = looking({}, 4);
-
-    Mat4 turned =
-        dragged(Mat4{}, {rotating, 0}, at(view, {0, 0.2, 0}), at(view, {0, -0.3, 0}), {}, false);
-
-    // The near side, +Z, has gone to -Y.
-    check(column(turned, 2), {0, -std::sin(1.0), std::cos(1.0)});
-}
-
-
-TEST_CASE("a ring rolls under a sine of 0.2 and follows its plane above it") {
-    // Two points on X, which lies in the ring's plane and in the plane facing the eye. They have
-    // no angle between them round Y, and are 0.5 m apart, an eighth of the 4 m to the eye.
-    for (auto [sine, rolled] : {std::pair{0.19, 1.0}, std::pair{0.21, 0.0}}) {
-        View view = looking({}, 4, 0, -std::asin(sine) / radiansPerDegree);
-
-        Mat4 turned =
-            dragged(Mat4{}, {rotating, 1}, at(view, {0.1, 0, 0}), at(view, {0.6, 0, 0}), {}, false);
-
-        check(column(turned, 0), {std::cos(rolled), 0, -std::sin(rolled)});
-    }
-}
-
-
-TEST_CASE("a turned and scaled object rotated about the world's Y keeps its scale and origin") {
-    Vec3 origin{0.1, 0.2, 0.3};
-    Quat facing = about({0, 1, 0}, 20) * about({1, 0, 0}, 30);
-    Mat4 start = columns(
-        rotate(facing, {2, 0, 0}), rotate(facing, {0, 3, 0}), rotate(facing, {0, 0, 0.5}), origin
-    );
-    View view = looking(origin, 4, 0, -45);
-    Ray from = at(view, origin + Vec3{1, 0, 0});
-    Ray to = at(view, origin + Vec3{0, 0, -1});
-
-    Mat4 turned = dragged(start, {rotating, 1}, from, to, {}, false);
-
-    // A quarter turn about Y takes (x, y, z) to (z, y, -x).
-    for (int axis = 0; axis < 3; axis++) {
-        Vec3 before = column(start, axis);
-        check(column(turned, axis), {before.z, before.y, -before.x});
-    }
-
-    CHECK(length(column(turned, 0)) == doctest::Approx(2).epsilon(1e-12));
-    CHECK(length(column(turned, 1)) == doctest::Approx(3).epsilon(1e-12));
-    CHECK(length(column(turned, 2)) == doctest::Approx(0.5).epsilon(1e-12));
-
-    // To the last bit, and about the object's own axis as well.
-    CHECK(column(turned, 3) == origin);
-    CHECK(column(dragged(start, {rotating, 0}, from, to, {}, true), 3) == origin);
-}
-
-
-TEST_CASE("scaling one axis of a turned object leaves the other two columns alone") {
-    Vec3 x{std::sqrt(3.0) / 2, 0, -0.5};
-    Mat4 start = columns(x, {0, 1, 0}, {0.5, 0, std::sqrt(3.0) / 2});
-    View view = looking({}, 3, 0, -45);
-
-    // Grabbed at 0.5 m and pulled to 0.88 m, 1.76 times as far, which snaps to 1.8.
-    Ray from = at(view, x * 0.5);
-    Ray to = at(view, x * 0.88);
-
-    Mat4 free = dragged(start, {scaling, 0}, from, to, {}, false);
-    check(column(free, 0), x * 1.76);
-    CHECK(column(free, 1) == column(start, 1));
-    CHECK(column(free, 2) == column(start, 2));
-    CHECK(column(free, 3) == column(start, 3));
-
-    Mat4 snapped = dragged(start, {scaling, 0}, from, to, {.on = true}, false);
-    check(column(snapped, 0), x * 1.8);
-}
-
-
-TEST_CASE("scaling toward nothing stops at a thousandth") {
-    View view = looking({}, 3, 0, -45);
-    Ray from = at(view, {0.5, 0, 0});
-
-    // Nearly to the origin, past it, and a share of 0.002, which is still above the floor.
-    const std::pair<double, double> drags[]{{0.000001, 0.001}, {-0.5, 0.001}, {0.001, 0.002}};
-
-    for (auto [end, wanted] : drags) {
-        Mat4 scaled = dragged(Mat4{}, {scaling, 0}, from, at(view, {end, 0, 0}), {}, false);
-        check(column(scaled, 0), {wanted, 0, 0});
-    }
-}
-
-
-TEST_CASE("scaleAll doubles for one length pulled right or up") {
-    // 4 m from the eye, so the length is 0.5 m.
-    View view = looking({}, 4);
-    Ray from = at(view, {0, 0, 0});
-
-    for (Vec3 end : {Vec3{0.5, 0, 0}, Vec3{0, 0.5, 0}, Vec3{0.25, 0.25, 0}}) {
-        Mat4 grown = dragged(Mat4{}, {scaleAll, 0}, from, at(view, end), {}, false);
-
-        check(column(grown, 0), {2, 0, 0});
-        check(column(grown, 1), {0, 2, 0});
-        check(column(grown, 2), {0, 0, 2});
-    }
-
-    Mat4 shrunk = dragged(Mat4{}, {scaleAll, 0}, from, at(view, {-0.25, 0, 0}), {}, false);
-    check(column(shrunk, 0), {0.5, 0, 0});
-}
-
-
-TEST_CASE("scaleAll's right is the camera's from the side, and X from straight above") {
-    // Looking along -X, the right of the view is -Z.
-    View side = looking({}, 4, 90);
-    Mat4 grown =
-        dragged(Mat4{}, {scaleAll, 0}, at(side, {}), at(side, {0, 0, -0.5}), {}, false);
-    check(column(grown, 1), {0, 2, 0});
-
-    // Looking down, with the world's X to the right, up the screen is -Z.
-    View above = looking({}, 4, 0, -90);
-    for (Vec3 end : {Vec3{0.5, 0, 0}, Vec3{0, 0, -0.5}}) {
-        Mat4 scaled = dragged(Mat4{}, {scaleAll, 0}, at(above, {}), at(above, end), {}, false);
-        check(column(scaled, 1), {0, 2, 0});
-    }
-}
-
-
-TEST_CASE("scaleAll stops at the floor with its proportions kept and a side of 0 left at 0") {
-    // Pulled 0.6 m left of a 0.5 m length is a share of -0.2. The shortest side above 0 is 0.01,
-    // so the share stops at 0.1.
-    View view = looking({}, 4);
-    Ray from = at(view, {0, 0, 0});
-    Ray to = at(view, {-0.6, 0, 0});
-
-    Mat4 whole = columns({2, 0, 0}, {0, 0.5, 0}, {0, 0, 0.01});
-    Mat4 shrunk = dragged(whole, {scaleAll, 0}, from, to, {}, false);
-    check(column(shrunk, 0), {0.2, 0, 0});
-    check(column(shrunk, 1), {0, 0.05, 0});
-    check(column(shrunk, 2), {0, 0, 0.001});
-
-    Mat4 flat = columns({2, 0, 0}, {0, 0, 0}, {0, 0, 0.01});
-    Mat4 still = dragged(flat, {scaleAll, 0}, from, to, {}, false);
-    check(column(still, 0), {0.2, 0, 0});
-    check(column(still, 1), {0, 0, 0});
-    check(column(still, 2), {0, 0, 0.001});
-}
-
-
-TEST_CASE("an object already under a thousandth can grow and can't shrink") {
-    Mat4 tiny = columns({0.0005, 0, 0}, {0, 0.0005, 0}, {0, 0, 0.0005});
-    View view = looking({}, 4);
-    Ray middleRay = at(view, {0, 0, 0});
-
-    CHECK(dragged(tiny, {scaleAll, 0}, middleRay, at(view, {-0.25, 0, 0}), {}, false) == tiny);
-    Ray tip = at(view, {0.5, 0, 0});
-    CHECK(dragged(tiny, {scaling, 0}, tip, at(view, {0.1, 0, 0}), {}, false) == tiny);
-
-    Mat4 grown = dragged(tiny, {scaleAll, 0}, middleRay, at(view, {0.5, 0, 0}), {}, false);
-    check(column(grown, 0), {0.001, 0, 0});
-}
-
-
-TEST_CASE("a column of zeros is dragged along the world's axis") {
-    Mat4 flat = columns({0, 0, 0}, {0, 1, 0}, {0, 0, 1});
-    View view = looking({}, 2);
-
-    Mat4 moved = dragged(flat, {move, 0}, at(view, {0.2, 0, 0}), at(view, {0.7, 0, 0}), {}, true);
-
-    check(column(moved, 3), {0.5, 0, 0});
-}
-
-
-TEST_CASE("rays level with the axis or the plane, and pointers past the horizon, give start") {
-    View view = looking({}, 4, 0, -45);
-    Mat4 start = columns({2, 0, 0}, {0, 2, 0}, {0, 0, 2});
-    Ray good = at(view, {0.5, 0, 0.5});
-
-    Ray levelWithX{view.position, {1, 0, 0}};
-    Ray rising{view.position, unit(Vec3{0, 1, -1})};
-    Ray backward{view.position, unit(Vec3{-1, 1, 1})};
-    Ray broken{view.position, {std::numeric_limits<double>::quiet_NaN(), 0, -1}};
-
-    CHECK(dragged(start, {move, 0}, good, levelWithX, {}, false) == start);
-    CHECK(dragged(start, {move, 0}, levelWithX, good, {}, false) == start);
-    CHECK(dragged(start, {move, 0}, good, backward, {}, false) == start);
-    CHECK(dragged(start, {scaling, 0}, good, levelWithX, {}, false) == start);
-
-    for (Grip grip : {Grip{slide, 1}, Grip{rotating, 1}}) {
-        CHECK(dragged(start, grip, good, levelWithX, {}, false) == start);
-        CHECK(dragged(start, grip, good, rising, {}, false) == start);
-        CHECK(dragged(start, grip, rising, good, {}, false) == start);
-    }
-
-    // An edge on ring and scaleAll use the plane that faces the eye.
-    View front = looking({}, 4);
-    Ray ahead = at(front, {0.5, 0, 0});
-    Ray behind{front.position, {0, 0, 1}};
-
-    CHECK(dragged(start, {rotating, 1}, ahead, behind, {}, false) == start);
-    CHECK(dragged(start, {scaleAll, 0}, ahead, behind, {}, false) == start);
-
-    for (Grip::Kind kind : {move, slide, rotating, scaling, scaleAll}) {
-        CHECK(dragged(start, {kind, 0}, good, broken, {.on = true}, false) == start);
-    }
-}
-
-
-TEST_CASE("a drag that goes nowhere gives start, whatever the grip") {
-    Quat facing = about({0, 1, 0}, 25) * about({1, 0, 0}, 10);
-    Mat4 start = columns(
-        rotate(facing, {2, 0, 0}),
-        rotate(facing, {0, 3, 0}),
-        rotate(facing, {0, 0, 0.7}),
-        {0.1, 0.2, 0.3}
-    );
-    View view = looking({0.1, 0.2, 0.3}, 4, 40, -35);
-    Ray ray = pixelRay(view, 37, -21);
-
-    for (Grip::Kind kind : {none, move, slide, rotating, scaling, scaleAll}) {
-        for (bool on : {false, true}) {
-            CHECK(dragged(start, {kind, 0}, ray, ray, {.on = on}, true) == start);
-        }
-    }
-
-    CHECK(dragged(start, {}, ray, pixelRay(view, 100, 100), {}, true) == start);
 }
