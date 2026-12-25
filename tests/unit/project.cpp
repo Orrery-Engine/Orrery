@@ -130,7 +130,7 @@ TEST_CASE_FIXTURE(Folders, "a new project has the settings, the ignore rule and 
     auto project = Project::create(folder, "Low Water", migrations).value();
     CHECK(slurp(folder / "project.json") == "{\n  \"name\": \"Low Water\",\n  \"v\": 1\n}\n");
     CHECK(slurp(folder / "settings/simulation.json") == "{\n  \"seed\": 1,\n  \"tickRate\": 60,\n  \"v\": 1\n}\n");
-    CHECK(slurp(folder / ".gitattributes") == "*.json text eol=lf\n*.glb binary\n*.png binary\n*.jpg binary\n");
+    CHECK(slurp(folder / ".gitattributes") == "*.json text eol=lf\n*.glb binary\n*.png binary\n*.jpg binary\n*.gltf text eol=lf\n");
     CHECK(slurp(folder / ".gitignore") == ".orrery/\n");
     CHECK(project.root() == folder);
 }

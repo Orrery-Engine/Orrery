@@ -315,7 +315,7 @@ Result<Project> Project::create(const disk::path& root, std::string name, const 
 
     // project.json comes last, so a folder left by a killed program isn't taken for a project.
     const std::pair<disk::path, std::string> starting[] = {
-        {attributesFile, "*.json text eol=lf\n*.glb binary\n*.png binary\n*.jpg binary\n"},
+        {attributesFile, "*.json text eol=lf\n*.glb binary\n*.png binary\n*.jpg binary\n*.gltf text eol=lf\n"},
         {ignoreFile, ".orrery/\n"},
         {settingsFile("simulation"), write(defaults("simulation", migrations))},
         {projectFile, write(Json::Map{{"name", std::move(name)}, {"v", migrations.latest("project")}})},
