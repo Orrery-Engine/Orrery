@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 
 namespace nvrhi {
@@ -41,7 +42,11 @@ std::filesystem::path shaders();
 Result<Device> open(bool software);
 
 
-// One window's swap chain: the two buffers that take turns on screen.
+// The buffers a window's swap chain has: one on screen and one being drawn.
+constexpr int swapBuffers = 2;
+
+
+// One window's swap chain: its buffers, which take turns on screen.
 struct Chain;
 
 
@@ -70,6 +75,15 @@ bool resize(Chain& chain, int width, int height);
 // Puts the current buffer on screen at its next refresh, and waits until the chain can take
 // another frame.
 bool present(Chain& chain);
+
+
+// Nothing while the card is there. Once it's been reset or taken away, the error every call gives.
+// NVRHI crashes opening a command list on a card that has gone, so ask before each piece of work.
+std::optional<Error> removed(nvrhi::IDevice& device);
+
+
+// Takes a renderer's card away, for a test, with Direct3D's own call for trying this.
+void lose(Renderer& renderer);
 
 
 // Whether Windows still has a window by this handle.

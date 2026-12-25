@@ -5,10 +5,6 @@
 
 namespace orrery::render {
 
-// The chain's buffers, as direct3d.cpp makes it.
-constexpr int bufferCount = 2;
-
-
 // What's said when the card can't put a frame in the window.
 static Error failed() {
     const char* advice = "The graphics card couldn't draw into the window. Restart the program, "
@@ -52,10 +48,14 @@ void Screen::release() {
 
 
 Result<Frame> Screen::begin(int wide, int high) {
+    if (drawing) {
+        return Error{"invalid", "window", "The last frame hasn't been presented.", "", ""};
+    }
+
     if (wide != width || high != height) {
         release();
         if (!direct3d::resize(*chain, wide, high)) {
-            return failed();
+            return direct3d::removed(device).value_or(failed());
         }
 
         // A buffer is given to NVRHI as ready to present, and it puts it back that way when each
@@ -68,12 +68,22 @@ Result<Frame> Screen::begin(int wide, int high) {
                                .enableAutomaticStateTracking(nvrhi::ResourceStates::Present)
                                .setDebugName("window");
 
-        for (int index = 0; index < bufferCount; index++) {
+        for (int index = 0; index < direct3d::swapBuffers; index++) {
             nvrhi::Object resource = direct3d::buffer(*chain, index);
             auto type = nvrhi::ObjectTypes::D3D12_Resource;
             auto texture = device.createHandleForNativeTexture(type, resource, description);
-            auto attached = nvrhi::FramebufferDesc().addColorAttachment(texture);
-            frames.push_back(device.createFramebuffer(attached));
+            nvrhi::FramebufferHandle frame;
+            if (texture) {
+                auto attached = nvrhi::FramebufferDesc().addColorAttachment(texture);
+                frame = device.createFramebuffer(attached);
+            }
+
+            // Half made frames are no use, and the next begin makes them all again.
+            if (!frame) {
+                release();
+                return direct3d::removed(device).value_or(failed());
+            }
+            frames.push_back(frame);
         }
 
         width = wide;
@@ -102,6 +112,9 @@ Result<Ok> Screen::present() {
 
     bool shown = direct3d::present(*chain);
     device.runGarbageCollection();
+    if (auto gone = direct3d::removed(device)) {
+        return *gone;
+    }
     if (!shown) {
         return failed();
     }

@@ -71,7 +71,7 @@ struct Renderer::Inside {
 
 
 // What's said when the card can't make a picture or give it back.
-static Error lost() {
+static Error unmade() {
     const char* advice = "The graphics card couldn't make the picture. Restart the program, or "
                          "update its driver.";
     return {"notFound", "gpu", advice, "", ""};
@@ -94,6 +94,9 @@ Result<std::unique_ptr<Renderer>> Renderer::open(Models& models, Cache& cache, b
     nvrhi::IDevice& card = *device.value().nvrhi;
     Pipelines pipelines(card, Shaders(direct3d::shaders(), cache), listed());
     auto made = pipelines.make();
+    if (auto gone = direct3d::removed(card)) {
+        return *gone;
+    }
     if (!made.ok()) {
         return made.error();
     }
@@ -117,7 +120,20 @@ Renderer::~Renderer() { inside->device.nvrhi->waitForIdle(); }
 const Gpu& Renderer::gpu() const { return inside->device.gpu; }
 
 
-Result<bool> Renderer::reload() { return inside->pipelines.reload(); }
+// The card is asked before the disk, or with nothing changed this would say all is well.
+Result<bool> Renderer::reload() {
+    nvrhi::IDevice& device = *inside->device.nvrhi;
+    if (auto gone = direct3d::removed(device)) {
+        return *gone;
+    }
+
+    auto reloaded = inside->pipelines.reload();
+    if (auto gone = direct3d::removed(device)) {
+        return *gone;
+    }
+
+    return reloaded;
+}
 
 
 // Sends what's on the command list to the card, and lets go of what finished lists were holding.
@@ -130,6 +146,9 @@ static void run(nvrhi::IDevice& device, nvrhi::ICommandList& commands) {
 
 void Renderer::refresh(const World& world) {
     nvrhi::IDevice& device = *inside->device.nvrhi;
+    if (direct3d::removed(device)) {
+        return;
+    }
 
     inside->commands->open();
     inside->scene.refresh(device, *inside->commands, world);
@@ -139,6 +158,9 @@ void Renderer::refresh(const World& world) {
 
 void Renderer::changed(const World& world, std::span<const Id> objects) {
     nvrhi::IDevice& device = *inside->device.nvrhi;
+    if (direct3d::removed(device)) {
+        return;
+    }
 
     inside->commands->open();
     inside->scene.changed(device, *inside->commands, world, objects);
@@ -167,6 +189,10 @@ std::unique_ptr<Eye> Renderer::eye(int width, int height) {
     }
 
     nvrhi::IDevice& device = *inside->device.nvrhi;
+    if (direct3d::removed(device)) {
+        return nullptr;
+    }
+
     nvrhi::ICommandList& commands = *inside->commands;
     auto layer = inside->pipelines.find("layer").layout;
 
@@ -188,13 +214,16 @@ Result<Ok> Renderer::draw(Eye& eye, const View& view, Layer layer) {
     nvrhi::IDevice& device = *inside->device.nvrhi;
     nvrhi::ICommandList& commands = *inside->commands;
     Buffers& buffers = *eye.buffers;
+    if (auto gone = direct3d::removed(device)) {
+        return *gone;
+    }
 
     commands.open();
     const auto& pipeline = inside->pipelines.find("surface");
     auto filled = surfaces(device, commands, inside->scene, pipeline, buffers, view);
     if (!filled.ok()) {
         run(device, commands);
-        return filled.error();
+        return direct3d::removed(device).value_or(filled.error());
     }
 
     // The viewport and the scissor are no part of a pipeline, so every draw sets them.
@@ -211,6 +240,9 @@ Result<Ok> Renderer::draw(Eye& eye, const View& view, Layer layer) {
     commands.setPushConstants(&push, sizeof(push));
     commands.draw(nvrhi::DrawArguments().setVertexCount(3));
     run(device, commands);
+    if (auto gone = direct3d::removed(device)) {
+        return *gone;
+    }
 
     return Ok{};
 }
@@ -220,6 +252,10 @@ Result<Ok> Renderer::draw(Eye& eye, const View& view, Layer layer) {
 static Result<std::vector<uint8_t>> pull(nvrhi::IDevice& device,
                                          nvrhi::ICommandList& commands, // closed, and left so
                                          nvrhi::ITexture* from, nvrhi::IStagingTexture* to) {
+    if (auto gone = direct3d::removed(device)) {
+        return *gone;
+    }
+
     commands.open();
     commands.copyTexture(to, nvrhi::TextureSlice(), from, nvrhi::TextureSlice());
     run(device, commands);
@@ -229,7 +265,7 @@ static Result<std::vector<uint8_t>> pull(nvrhi::IDevice& device,
     auto readable = nvrhi::CpuAccessMode::Read;
     void* mapped = device.mapStagingTexture(to, nvrhi::TextureSlice(), readable, &pitch);
     if (!mapped) {
-        return lost();
+        return direct3d::removed(device).value_or(unmade());
     }
 
     size_t row = size_t(from->getDesc().width) * 4;
@@ -243,6 +279,12 @@ static Result<std::vector<uint8_t>> pull(nvrhi::IDevice& device,
     }
 
     device.unmapStagingTexture(to);
+
+    // A card that went during the copy can have left anything in it.
+    if (auto gone = direct3d::removed(device)) {
+        return *gone;
+    }
+
     return bytes;
 }
 
@@ -289,7 +331,7 @@ Result<Picture> Renderer::capture(const View& view, int width, int height, Layer
 
     auto fresh = eye(width, height);
     if (!fresh) {
-        return lost();
+        return direct3d::removed(*inside->device.nvrhi).value_or(unmade());
     }
 
     auto drawn = draw(*fresh, view, layer);
@@ -311,6 +353,11 @@ nvrhi::ITexture* picture(Eye& eye) { return eye.buffers->picture; }
 // The window's next frame. A window that has gone has its swap chain let go here, as ~Window says
 // nothing to the renderer.
 Result<Frame> begin(Renderer& renderer, window::Window& window) {
+    // Ahead of the size, so that a minimised window hears of it too.
+    if (auto gone = direct3d::removed(device(renderer))) {
+        return *gone;
+    }
+
     auto& screens = renderer.inside->screens;
     std::erase_if(screens, [](const auto& each) { return !direct3d::alive(each.first); });
 
@@ -325,7 +372,7 @@ Result<Frame> begin(Renderer& renderer, window::Window& window) {
     if (found == screens.end()) {
         auto made = Screen::open(device(renderer), window.handle(), width, height);
         if (!made.ok()) {
-            return made.error();
+            return direct3d::removed(device(renderer)).value_or(made.error());
         }
         found = screens.emplace(window.handle(), std::move(made.value())).first;
     }
@@ -336,6 +383,10 @@ Result<Frame> begin(Renderer& renderer, window::Window& window) {
 
 // Puts the window's frame on screen.
 Result<Ok> present(Renderer& renderer, window::Window& window) {
+    if (auto gone = direct3d::removed(device(renderer))) {
+        return *gone;
+    }
+
     auto found = renderer.inside->screens.find(window.handle());
     if (found == renderer.inside->screens.end()) {
         return Error{"invalid", "window", "begin hasn't given this window a frame.", "", ""};

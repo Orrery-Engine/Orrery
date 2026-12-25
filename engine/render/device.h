@@ -37,7 +37,9 @@ struct Frame {
 };
 
 
-// The window's next frame. busy for a window of no size.
+// The window's next frame. busy for a window of no size, and invalid with path window when the
+// last one hasn't been presented. Here and in present, a card that has been reset or taken away is
+// notFound with path gpu.
 Result<Frame> begin(Renderer& renderer, window::Window& window);
 
 

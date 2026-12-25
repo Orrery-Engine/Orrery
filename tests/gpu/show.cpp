@@ -8,6 +8,7 @@
 #include "render/renderer.h"
 #include "window/window.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <string>
@@ -376,6 +377,21 @@ TEST_CASE("a frame that was never begun can't be presented" * needsBoth) {
 }
 
 
+TEST_CASE("a second begin before present is refused" * needsBoth) {
+    Stage stage;
+    auto window = open(330, 200);
+    REQUIRE(begin(*stage.renderer, *window).ok());
+
+    auto again = begin(*stage.renderer, *window);
+    REQUIRE_FALSE(again.ok());
+    CHECK(again.error().code == "invalid");
+    CHECK(again.error().path == "window");
+
+    // The first frame is still there to be presented.
+    CHECK(present(*stage.renderer, *window).ok());
+}
+
+
 TEST_CASE("two windows on one renderer each show their own eye" * needsBoth) {
     Stage stage;
     auto one = open(330, 200);
@@ -417,5 +433,54 @@ TEST_CASE("twenty windows shown and closed leave no message from the debug layer
     for (int index = 0; index < 20; index++) {
         auto window = open(330, 200);
         CHECK(stage.renderer->show(*window, *eye).ok());
+    }
+}
+
+
+// Scaffolding, for a person to look at the sample room in a window until job 28's runner does it.
+// It's skipped, so that no run opens it by itself. gpuTests.exe opens it when it's given --no-skip
+// and this case's name as --test-case.
+TEST_CASE("the sample room stays in a window until it's closed" * doctest::skip()) {
+    // Seconds between frames when nothing happens to the window. show can't be relied on to wait
+    // for the screen, and without a wait of its own the loop would run flat out.
+    constexpr double frame = 1.0 / 60;
+    // The fewest pixels an eye's side can have. A window smaller than this shows part of one.
+    constexpr int smallest = 16;
+
+    Quiet quiet;
+    Level level(repository() / "samples/room");
+    Id camera = level.load();
+    auto looking = view(level.world, camera);
+    REQUIRE(looking.ok());
+
+    // The window is opened first, so that the renderer and what it holds of it go before it does.
+    auto window = open(1280, 720);
+    auto renderer = opened(level);
+    REQUIRE(renderer.ok());
+    renderer.value()->refresh(level.world);
+
+    std::unique_ptr<Eye> eye;
+    int width = 0, height = 0; // of the window the eye was made for
+    bool closed = false;
+    while (!closed) {
+        for (const Input& input : window->wait(frame)) {
+            closed = closed || input.kind == Input::Kind::close;
+        }
+
+        // A minimised window has no size, and is only waited on.
+        if (closed || window->width() < 1 || window->height() < 1) {
+            continue;
+        }
+
+        // A new eye for a new size, so that the view has the window's aspect.
+        if (!eye || width != window->width() || height != window->height()) {
+            width = window->width();
+            height = window->height();
+            eye = renderer.value()->eye(std::max(width, smallest), std::max(height, smallest));
+            REQUIRE(eye != nullptr);
+            REQUIRE(renderer.value()->draw(*eye, looking.value(), Layer::normal).ok());
+        }
+
+        REQUIRE(renderer.value()->show(*window, *eye).ok());
     }
 }

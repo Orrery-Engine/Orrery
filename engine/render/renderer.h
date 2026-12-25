@@ -53,6 +53,10 @@ private:
 };
 
 
+// A driver update, or a laptop changing cards, can take the card away while a program runs. From
+// then on draw, read, ids, capture, show and reload give notFound with path gpu, saying so, eye
+// gives null, and refresh and changed do nothing. The program has to be started again. begin and
+// present in device.h say the same.
 class Renderer {
 public:
     // Opens the card with the most memory that traces rays. With software set, or

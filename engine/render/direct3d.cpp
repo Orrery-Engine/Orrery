@@ -2,6 +2,7 @@
 #include "render/direct3d.h"
 
 #include "core/platform.h"
+#include "render/device.h"
 
 #include <nvrhi/d3d12.h>
 #include <nvrhi/validation.h>
@@ -28,9 +29,6 @@ using nvrhi::RefCountPtr;
 constexpr UINT microsoft = 0x1414;
 constexpr UINT basicRender = 0x8c;
 
-
-// A window's swap chain has one buffer on screen and one being drawn.
-constexpr UINT swapBuffers = 2;
 
 // The waitable object is how a Direct3D 12 program says how many frames may queue, and hears when
 // there's room for another. Every ResizeBuffers has to be given the same flags.
@@ -231,6 +229,12 @@ void reportLiveObjects() {
     reports->ClearStoredMessages(DXGI_DEBUG_ALL);
 }
 
+// The one place that says what a card that has gone is told as.
+Error gone() {
+    const char* advice = "The graphics card was reset or taken away. Start this again.";
+    return {"notFound", "gpu", advice, "", ""};
+}
+
 } // namespace
 
 
@@ -282,7 +286,7 @@ Result<std::shared_ptr<direct3d::Chain>> direct3d::chain(nvrhi::IDevice& device,
     description.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
     description.SampleDesc.Count = 1;
     description.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-    description.BufferCount = swapBuffers;
+    description.BufferCount = UINT(swapBuffers);
     description.Scaling = DXGI_SCALING_NONE;
     description.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
     description.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
@@ -340,7 +344,9 @@ int direct3d::current(const Chain& chain) { return int(chain.swap->GetCurrentBac
 
 
 bool direct3d::resize(Chain& chain, int width, int height) {
-    return SUCCEEDED(chain.swap->ResizeBuffers(swapBuffers, UINT(width), UINT(height), // pixels
+    UINT buffers = UINT(swapBuffers);
+
+    return SUCCEEDED(chain.swap->ResizeBuffers(buffers, UINT(width), UINT(height), // pixels
                                                DXGI_FORMAT_UNKNOWN, swapFlags));
 }
 
@@ -352,6 +358,27 @@ bool direct3d::present(Chain& chain) {
 
     WaitForSingleObject(chain.room, longestWait);
     return true;
+}
+
+
+std::optional<Error> direct3d::removed(nvrhi::IDevice& device) {
+    ID3D12Device* card = device.getNativeObject(nvrhi::ObjectTypes::D3D12_Device);
+    if (SUCCEEDED(card->GetDeviceRemovedReason())) {
+        return std::nullopt;
+    }
+
+    return gone();
+}
+
+
+void direct3d::lose(Renderer& renderer) {
+    ID3D12Device* card = device(renderer).getNativeObject(nvrhi::ObjectTypes::D3D12_Device);
+
+    // Every card that traces rays has this interface.
+    RefCountPtr<ID3D12Device5> testable;
+    if (SUCCEEDED(card->QueryInterface(IID_PPV_ARGS(&testable)))) {
+        testable->RemoveDevice();
+    }
 }
 
 
@@ -450,6 +477,11 @@ Result<direct3d::Device> direct3d::open(bool software) {
         return chosen.error();
     }
     const Card& card = found[chosen.value()];
+
+    // It can go between being asked about rays and being opened.
+    if (FAILED(card.device->GetDeviceRemovedReason())) {
+        return gone();
+    }
 
     D3D12_COMMAND_QUEUE_DESC direct{};
     RefCountPtr<ID3D12CommandQueue> queue;
