@@ -1,5 +1,5 @@
-// The benchmarks there are, their budgets, and what's printed for each. A new one is a file with one
-// function in it, declared and entered in the table here. orrery links no graphics, which
+// The benchmarks there are, their budgets, and what's printed for each. A new one is a file with
+// one function in it, declared and entered in the table here. orrery links no graphics, which
 // tests/links.ps1 checks, so a benchmark that draws starts orrery-run or the editor and reads what
 // it prints.
 
@@ -63,15 +63,16 @@ int run(std::string_view wanted, int (*refuse)(const Error&)) {
         known = known || wanted == each.name;
     }
     if (!known) {
-        return refuse({"unknown", "name", "There's no benchmark by that name. Ask for " + names() + ".",
-                       names(), std::string(wanted)});
+        std::string detail = "There's no benchmark by that name. Ask for " + names() + ".";
+        return refuse({"unknown", "name", detail, names(), std::string(wanted)});
     }
 
     std::error_code failed;
     if (!std::filesystem::is_regular_file("CMakePresets.json", failed) ||
         !std::filesystem::is_directory(built, failed)) {
         return refuse({"notFound", "build/dev",
-                       "Run this from the repository's root, as tools/dev.ps1 bench does.", "", ""});
+                       "Run this from the repository's root, as tools/dev.ps1 bench does.",
+                       "", ""});
     }
 
     int code = 0;

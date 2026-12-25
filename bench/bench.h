@@ -20,7 +20,8 @@ inline const std::filesystem::path built = "build/dev";
 // The middle of the times, or of the middle two when their count is even. Takes at least one.
 double median(std::vector<double> times);
 
-// The nearest rank: the smallest time that at least percent in 100 are at or under. Takes at least one.
+// The nearest rank: the smallest time that at least percent in 100 are at or under. Takes at least
+// one.
 double percentile(std::vector<double> times, int percent);
 
 // Whether every figure with a budget is at or under it.
