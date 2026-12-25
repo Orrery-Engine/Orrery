@@ -1,7 +1,8 @@
-// Draws a world. So far it finds a graphics card and opens it.
+// Draws a world. So far it takes a picture with nothing in it.
 #pragma once
 
 #include "core/error.h"
+#include "core/picture.h"
 
 #include <cstdint>
 #include <memory>
@@ -31,6 +32,10 @@ public:
     ~Renderer();
 
     const Gpu& gpu() const;
+
+    // A picture with nothing drawn in it. range for a side under 16 or over 8,192, and notFound
+    // with path gpu when the card can't make it.
+    Result<Picture> capture(int width, int height);
 
 private:
     // NVRHI's types stay out of this header.

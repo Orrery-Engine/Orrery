@@ -93,5 +93,80 @@ TEST_CASE("opening and closing a renderer twenty times leaves no message "
 
         REQUIRE(renderer.ok());
         CHECK(renderer.value()->gpu().traces);
+
+        // A capture each round, so that whatever one leaves behind is heard at the close.
+        CHECK(renderer.value()->capture(16, 16).ok());
     }
+}
+
+
+// Every byte of a blank capture of this size.
+static std::vector<uint8_t> blank(int width, int height) {
+    std::vector<uint8_t> bytes;
+    for (int pixel = 0; pixel < width * height; pixel++) {
+        bytes.insert(bytes.end(), {13, 13, 15, 255});
+    }
+
+    return bytes;
+}
+
+
+// Takes a capture on a new renderer and checks its size and every byte.
+static void checkBlank(int width, int height) {
+    Quiet quiet;
+    auto renderer = Renderer::open();
+    REQUIRE(renderer.ok());
+
+    auto picture = renderer.value()->capture(width, height);
+
+    REQUIRE(picture.ok());
+    CHECK(picture.value().width == width);
+    CHECK(picture.value().height == height);
+    CHECK(picture.value().pixels == blank(width, height));
+}
+
+
+// Asks for a size outside the range and checks what comes back.
+static void checkRefused(int width, int height) {
+    Quiet quiet;
+    auto renderer = Renderer::open();
+    REQUIRE(renderer.ok());
+
+    auto picture = renderer.value()->capture(width, height);
+
+    REQUIRE_FALSE(picture.ok());
+    CHECK(picture.error().code == "range");
+}
+
+
+TEST_CASE("a blank capture is the size asked for "
+          "and one colour" *
+          doctest::skip(!gpu())) {
+    checkBlank(64, 36);
+}
+
+
+// A row 64 pixels wide is exactly what Direct3D pads to, so it takes another width to see padding.
+TEST_CASE("a capture whose rows are padded on the card "
+          "is one colour too" *
+          doctest::skip(!gpu())) {
+    checkBlank(50, 20);
+}
+
+
+TEST_CASE("a capture 8 pixels wide is refused" * doctest::skip(!gpu())) { checkRefused(8, 36); }
+
+
+TEST_CASE("a capture a pixel outside the range on any side is refused" * doctest::skip(!gpu())) {
+    checkRefused(15, 16);
+    checkRefused(16, 15);
+    checkRefused(8193, 16);
+    checkRefused(16, 8193);
+}
+
+
+TEST_CASE("a capture at the smallest and largest sides is taken" * doctest::skip(!gpu())) {
+    checkBlank(16, 16);
+    checkBlank(8192, 16);
+    checkBlank(16, 8192);
 }
