@@ -212,7 +212,7 @@ Result<Json> Hub::answer(const Command& command, std::unique_lock<std::mutex>& l
     if (command.method == "notices") return Json(Json::Map());
     if (command.method == "scene.create") return createScene(command);
     if (command.method == "scene.list") return listScenes();
-    if (command.method == "scene.read") return readScene(command);
+    if (command.method == "scene.read") return readScene(command, lock);
     if (command.method == "status") return status();
     if (command.method == "undo" || command.method == "redo") return revert(command);
     return object(command);
@@ -636,23 +636,16 @@ Result<Json> Hub::listScenes() const {
     return Json(Json::Map{{"scenes", std::move(listed)}});
 }
 
-// A scene as the hub holds it, with the seq and the hash that's true at. It looks at no file.
-Result<Json> Hub::readScene(const Command& command) {
-    auto scene = named(command.params["scene"]);
-    if (!scene.ok()) {
-        return scene.error();
-    }
-
-    const Opened& opened = scenes.at(scene.value());
-    const World& world = *opened.world;
-    const auto every = world.all();
-
+// The answer to scene.read, or its refusal, laid out from a copy of the scene. It needs no lock. The
+// copy and whatever is built on the way are freed before the caller has to take one.
+static Result<Json> laidOut(Id scene, const std::string& name, uint64_t seq, std::vector<Copy> copies, const Schema& schema,
+                            const Migrations& migrations) {
     // Each object is laid out as its file would be, with its values and no prefab, as a reader has no
     // prefabs to look in.
     Json::Map objects;
 
-    for (auto id : every) {
-        auto record = plain(world, id, migrations);
+    for (const auto& copy : copies) {
+        auto record = plain(copy, schema, migrations);
         if (!record.ok()) {
             return record.error();
         }
@@ -663,17 +656,15 @@ Result<Json> Hub::readScene(const Command& command) {
         }
 
         file.value().erase("id");
-        objects.emplace(id.text(), std::move(file.value()));
+        objects.emplace(copy.id.text(), std::move(file.value()));
     }
 
     // Measured inside a map under result, as it's sent, since indenting makes every line longer
     // there.
     Json reply;
-    reply["result"] = Json::Map{{"id", scene.value().text()},
-                                {"name", opened.name},
-                                {"seq", latest},
-                                {"hash", hex(orrery::hash(world))},
-                                {"objects", std::move(objects)}};
+    reply["result"] = Json::Map{{"id", scene.text()}, {"name", name}, {"seq", seq}, {"hash", hex(hash(copies))}};
+    // Moved in afterwards, as a list of members like the one above would copy every object.
+    reply["result"]["objects"] = std::move(objects);
 
     const size_t size = write(reply).size();
     if (size > textLimit - replyRoom) {
@@ -681,12 +672,46 @@ Result<Json> Hub::readScene(const Command& command) {
                      "at most " + std::to_string(textLimit - replyRoom) + " bytes", std::to_string(size) + " bytes"};
     }
 
-    // Every value has been shown. After the size check, as a refused read shows nothing.
-    for (auto id : every) {
-        notices.saw(command.maker, id, latest);
+    return std::move(reply["result"]);
+}
+
+
+// A scene as the hub holds it, with the seq and the hash that's true at. It looks at no file. Writes
+// go on while the answer is laid out, so all it says is from the moment the scene was copied.
+Result<Json> Hub::readScene(const Command& command, std::unique_lock<std::mutex>& lock) {
+    auto scene = named(command.params["scene"]);
+    if (!scene.ok()) {
+        return scene.error();
     }
 
-    return std::move(reply["result"]);
+    const Opened& opened = scenes.at(scene.value());
+    const std::string name = opened.name; // an edit to scene.json can change it
+    const uint64_t seq = latest;
+    auto copies = opened.world->copy();
+
+    lock.unlock();
+
+    std::vector<Id> shown;
+    shown.reserve(copies.size());
+    for (const auto& copy : copies) {
+        shown.push_back(copy.id);
+    }
+
+    auto answer = laidOut(scene.value(), name, seq, std::move(copies), schema, migrations);
+
+    lock.lock();
+
+    if (!answer.ok()) {
+        return answer;
+    }
+
+    // Every value has been shown, as of the copy. A write made since isn't in the answer, and a
+    // refused read shows nothing.
+    for (auto id : shown) {
+        notices.saw(command.maker, id, seq);
+    }
+
+    return answer;
 }
 
 Result<Json> Hub::status() const {
