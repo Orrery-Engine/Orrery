@@ -1,4 +1,5 @@
 #include "desk.h"
+#include "linked.h"
 
 #include "core/platform.h"
 #include "project/validate.h"
@@ -52,6 +53,23 @@ template <class Change> void edit(const files::path& file, const Change& change)
 }
 
 struct Edited : Desk {
+    // Beside the project, for what a test moves out of it to link back to.
+    const files::path aside = folder.string() + " aside";
+
+    Edited() { files::remove_all(aside); }
+    ~Edited() {
+        std::error_code ignored;
+        files::remove_all(aside, ignored);
+    }
+
+    // Moves a file or a folder of the project out of it, and gives where it went.
+    files::path away(const files::path& from) const {
+        files::create_directories(aside);
+        const auto to = aside / from.filename();
+        files::rename(from, to);
+        return to;
+    }
+
     void take(const std::vector<files::path>& changed) { hub->outside(changed); }
 
     Json got(const std::string& id) { return call("kit", "object.get", idOnly(id)).value(); }
@@ -991,4 +1009,148 @@ TEST_CASE_FIXTURE(Edited, "makers, edits by hand and rescans at once leave the w
     CHECK(listed().empty());
     CHECK(reloaded(scene) == hub->hash(scene));
     CHECK(replayed() == hub->hash(scene));
+}
+
+TEST_CASE_FIXTURE(Edited, "an objects folder swapped for a junction leaves the world as it was") {
+    open();
+    const auto objects = file(lamp).parent_path();
+    const auto held = away(objects);
+    const auto outsideFile = held / file(lamp).filename();
+    edit(outsideFile, [](Json& object) { object["light"]["lumens"] = 450.0; });
+    const auto bytes = slurp(outsideFile);
+    const auto before = value(lamp, "light", "lumens");
+    {
+        Linked junction(L"/J", objects, held);
+        take({file(lamp)});
+
+        CHECK(value(lamp, "light", "lumens") == before);
+        CHECK(listed() == std::vector<std::string>{spelled(file(lamp))});
+        REQUIRE(!hub->problems().empty());
+        CHECK(hub->problems()[0].detail.find("is a link") != std::string::npos);
+
+        const auto refused = call("kit", "object.set", setting(lamp, "light.lumens", "500"));
+        REQUIRE_FALSE(refused.ok());
+        CHECK(refused.error().code == "invalid");
+        CHECK(slurp(outsideFile) == bytes);
+    }
+
+    files::rename(held, objects);
+    hub->rescan();
+    CHECK(value(lamp, "light", "lumens") == Json(450.0));
+    CHECK(listed().empty());
+}
+
+
+TEST_CASE_FIXTURE(Edited, "a junction there when the hub opened is off the list once the folder is back") {
+    const auto objects = file(lamp).parent_path();
+    const auto held = away(objects);
+    {
+        Linked junction(L"/J", objects, held);
+        open();
+        CHECK_FALSE(has(lamp));
+        CHECK(listed() == std::vector<std::string>{spelled(objects)});
+    }
+
+    files::rename(held, objects);
+    hub->rescan();
+    CHECK(has(lamp));
+    CHECK(listed().empty());
+}
+
+
+TEST_CASE_FIXTURE(Edited, "a pulled scene folder that's a junction makes no scene and is listed once") {
+    open();
+    const Id yard = pulled();
+    const auto in = sceneFile(yard).parent_path();
+    const auto held = away(in);
+    {
+        Linked junction(L"/J", in, held);
+        take({sceneFile(yard)});
+        take({sceneFile(yard)});
+        CHECK(listed() == std::vector<std::string>{spelled(in)});
+        hub->rescan();
+        CHECK(listed() == std::vector<std::string>{spelled(in)});
+        CHECK(call("kit", "scene.list").value()["scenes"].asList().size() == 1);
+    }
+
+    files::rename(held, in);
+    hub->rescan();
+    CHECK(call("kit", "scene.list").value()["scenes"].asList().size() == 2);
+    CHECK(listed().empty());
+}
+
+
+TEST_CASE_FIXTURE(Edited, "a scene's folder swapped for a junction keeps its objects") {
+    open();
+    const auto in = sceneFile(scene).parent_path();
+    const auto held = away(in);
+    {
+        Linked junction(L"/J", in, held);
+        hub->rescan();
+        CHECK(has(lamp));
+        CHECK(std::ranges::count(listed(), spelled(in)) == 1);
+        CHECK(std::ranges::count(listed(), spelled(file(lamp))) == 1);
+        CHECK_FALSE(call("kit", "object.set", setting(lamp, "light.lumens", "500")).ok());
+    }
+
+    files::rename(held, in);
+    hub->rescan();
+    CHECK(has(lamp));
+    CHECK(listed().empty());
+}
+
+
+TEST_CASE_FIXTURE(Edited, "a new file that's a link never makes an object") {
+    if (!fileLinks(aside)) {
+        return;
+    }
+    open();
+    const std::string added = "e_999999999999";
+    spill(aside / "added.json", object(added, "Box"));
+    Linked link(L"", file(added), aside / "added.json");
+
+    hub->rescan();
+    CHECK_FALSE(has(added));
+    CHECK(listed() == std::vector<std::string>{spelled(file(added))});
+
+    take({file(added)});
+    CHECK_FALSE(has(added));
+}
+
+
+TEST_CASE_FIXTURE(Edited, "nothing is deleted while the scene's scene.json is a link") {
+    if (!fileLinks(aside)) {
+        return;
+    }
+    open();
+    const auto held = away(sceneFile(scene));
+    {
+        Linked link(L"", sceneFile(scene), held);
+        files::remove(file(lamp));
+        take({file(lamp)});
+        CHECK(has(lamp));
+        CHECK(listed() == std::vector<std::string>{spelled(sceneFile(scene))});
+    }
+
+    files::rename(held, sceneFile(scene));
+    take({sceneFile(scene)});
+    CHECK_FALSE(has(lamp));
+    CHECK(listed().empty());
+}
+
+
+TEST_CASE_FIXTURE(Edited, "a model's small file that's mended by hand comes off the list") {
+    const auto small = folder / "models" / "box.glb.json";
+    spill(folder / "models" / "box.glb", "model");
+    spill(small, orrery::write(Json::Map{{"v", 1}}));
+    open();
+    CHECK(listed() == std::vector<std::string>{spelled(small)});
+
+    spill(small, orrery::write(Json::Map{{"id", "a_2b8d1x0c9k3m"}, {"v", 1}}));
+    take({small});
+    CHECK(listed().empty());
+
+    spill(small, "{ not json");
+    take({small});
+    CHECK(listed() == std::vector<std::string>{spelled(small)});
 }

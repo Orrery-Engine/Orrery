@@ -2,6 +2,7 @@
 #include "hub/watch.h"
 
 #include "core/jobs.h"
+#include "project/links.h"
 
 #include <cstdio>
 #include <fstream>
@@ -109,7 +110,10 @@ void Watch::follow() {
         std::vector<char> unreadable(quiet.size());
         each(quiet.size(), [&](size_t index) {
             const auto file = root / quiet[index];
-            unreadable[index] = waiting.at(quiet[index]).state.type == disk::file_type::regular && !std::ifstream(file).is_open();
+            // A link isn't opened, which would read through it. It goes on as ready, and the hub
+            // refuses it and says why.
+            unreadable[index] = waiting.at(quiet[index]).state.type == disk::file_type::regular && unlinked(root, quiet[index]).ok() &&
+                                !std::ifstream(file).is_open();
         });
 
         std::vector<disk::path> ready;

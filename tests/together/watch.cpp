@@ -1,5 +1,6 @@
 // A hub and a watch over a real folder, with the files changed the way somebody outside changes them.
 #include "../unit/desk.h"
+#include "../unit/linked.h"
 
 #include "hub/watch.h"
 
@@ -256,4 +257,53 @@ TEST_CASE_FIXTURE(Watched, "a watch closed while files are being written ends") 
     }
     done = true;
     writing.get();
+}
+
+TEST_CASE_FIXTURE(Watched, "a junction put where a scene's objects go is listed, and the real folder is taken in") {
+    start();
+    const auto objects = file(lamp).parent_path();
+    const files::path aside = folder.string() + " aside";
+    files::remove_all(aside);
+    files::create_directories(aside);
+    const auto held = aside / "objects", ready = aside / "junction";
+    const auto whole = withLumens(450);
+    {
+        // Made to one side and moved in, so that the folder isn't missing long enough to look deleted.
+        Linked junction(L"/J", ready, held);
+        files::rename(objects, held);
+        files::rename(ready, objects);
+        junction.link = objects;
+        spill(held / file(lamp).filename(), whole);
+
+        CHECK(until([&] { return !hub->problems().empty(); }));
+        settle();
+        CHECK(value(lamp, "light", "lumens") == Json());
+        CHECK(call("kit", "object.get", idOnly(door)).ok());
+
+        files::rename(objects, ready);
+        files::rename(held, objects);
+        junction.link = ready;
+    }
+
+    CHECK(until([&] { return hub->problems().empty() && value(lamp, "light", "lumens") == Json(450.0); }));
+    files::remove_all(aside);
+}
+
+
+TEST_CASE_FIXTURE(Watched, "a link to a file that nobody else can open is still listed") {
+    const files::path aside = folder.string() + " aside";
+    files::remove_all(aside);
+    if (!fileLinks(aside)) {
+        return;
+    }
+    start();
+    spill(aside / "held.json", "{}");
+    {
+        auto* kept = _wfsopen((aside / "held.json").c_str(), L"rb", _SH_DENYRW);
+        REQUIRE(kept);
+        Linked link(L"", file("e_999999999999"), aside / "held.json");
+        CHECK(until([&] { return !hub->problems().empty(); }));
+        fclose(kept);
+    }
+    files::remove_all(aside);
 }

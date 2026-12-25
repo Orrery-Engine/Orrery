@@ -35,6 +35,10 @@ struct Objects {
 };
 
 
+// Whether the name ends as a model's does, in capitals or not.
+bool isModel(const std::filesystem::path& file);
+
+
 // A project on disk, as a folder of small files. Every file is written beside its target and swapped in, so a program killed
 // partway leaves the old file or the new one. The path in an Error is relative to the root, with forward slashes. Opening
 // and reading never change the disk. Nothing is read, written or deleted through a link or a junction below the root: that's

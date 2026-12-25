@@ -4,6 +4,7 @@
 #include "core/hash.h"
 #include "core/jobs.h"
 #include "core/platform.h"
+#include "project/links.h"
 
 #include <chrono>
 #include <system_error>
@@ -27,6 +28,7 @@ static std::optional<Project::Document> classify(const disk::path& path) {
     if (parts.size() == 1 && parts[0] == "project.json") return Project::Document{path, "project", {}};
     if (parts.size() == 2 && parts[0] == "settings") return Project::Document{path, "settings", {}};
     if (parts.size() == 2 && parts[0] == "prefabs") return Project::Document{path, "prefab", {}};
+    if (parts.size() >= 2 && parts[0] == "models" && isModel(path.stem())) return Project::Document{path, "asset", {}};
     if (parts.size() < 3 || parts[0] != "scenes") return {};
     const auto scene = Id::parse(parts[1]);
     if (!scene.ok() || scene.value().kind() != Id::Kind::scene) return {};
@@ -112,13 +114,19 @@ void Hub::outside(const std::vector<disk::path>& changed) {
 }
 
 void Hub::rescan() {
-    auto documents = project.contents().documents;
+    const auto contents = project.contents();
+    auto documents = contents.documents;
     std::set<disk::path> objects;
     for (const auto& document : documents) {
         if (document.kind != "scene") continue;
         // A folder that can't be listed still has the files the hub knows of looked at.
-        if (auto listed = project.objects(document.scene); listed.ok())
+        if (auto listed = project.objects(document.scene); listed.ok()) {
             objects.insert(listed.value().files.begin(), listed.value().files.end());
+            // Looked at too, so that they're refused and listed.
+            for (const auto& link : listed.value().links) {
+                objects.insert(unspell(link.path));
+            }
+        }
     }
     {
         std::lock_guard lock(guard);
@@ -142,6 +150,20 @@ void Hub::rescan() {
     // Taken only now, so that outside isn't kept waiting through the pause.
     std::lock_guard one(reconciling);
     reconcile(documents, std::move(objects), &first);
+
+    // A linked folder, or a link where the hub reads nothing, has no file of its own to look at again.
+    // What's listed for those is made afresh from what's there now. Every one of them is invalid.
+    auto places = contents.links;
+    places.insert(places.end(), contents.faults.begin(), contents.faults.end());
+    auto placed = [](const Problem& each) { return each.code == "invalid" && !classify(unspell(each.file)); };
+
+    std::lock_guard lock(guard);
+    std::erase_if(faults, placed);
+    for (const auto& place : places) {
+        if (auto found = folderProblem(place); placed(found)) {
+            faults.push_back(std::move(found));
+        }
+    }
 }
 
 void Hub::reconcile(const std::vector<Project::Document>& documents, std::set<disk::path> pending, const Hashes* first) {
@@ -382,7 +404,9 @@ bool Hub::drop(const disk::path& path, const Entry& entry, std::set<disk::path>&
     if (here) {
         std::error_code failed;
         // A whole folder out of reach looks the same as every file in it deleted, so nothing goes without its scene.json.
-        if (!disk::is_regular_file(project.root() / Project::sceneFile(scene), failed)) {
+        // is_regular_file follows a link, and a linked scene.json is no scene.json.
+        const auto sceneFile = Project::sceneFile(scene);
+        if (!unlinked(project.root(), sceneFile).ok() || !disk::is_regular_file(project.root() / sceneFile, failed)) {
             review({Project::sceneFile(scene), "scene", scene});
             return false;
         }
@@ -458,7 +482,11 @@ void Hub::refuse(const std::string& file, std::vector<Problem> found) {
 }
 
 void Hub::list(const std::string& file, std::vector<Problem> found) {
-    std::erase_if(faults, [&](const Problem& each) { return each.file == file; });
+    // A linked folder is listed under its own path, by whichever file under it met the link, so that
+    // path is replaced too.
+    std::erase_if(faults, [&](const Problem& each) {
+        return each.file == file || std::ranges::find(found, each.file, &Problem::file) != found.end();
+    });
     faults.insert(faults.end(), found.begin(), found.end());
 }
 

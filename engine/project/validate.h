@@ -19,6 +19,9 @@ struct Problem {
     std::string code, path, detail;
 };
 
+// A fault Project found in a folder or at a link, whose path is that place and becomes the file.
+Problem folderProblem(Error fault);
+
 // What a scene's files hold.
 struct Loaded {
     std::vector<Record> records; // by ID, every object that can go into a world with its parents

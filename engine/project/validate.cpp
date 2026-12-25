@@ -26,8 +26,7 @@ static Problem problem(std::string file, const Error& fault) {
     return found;
 }
 
-// A fault Project found in a folder or at a link, whose path is that place.
-static Problem folderProblem(Error fault) {
+Problem folderProblem(Error fault) {
     auto folder = std::exchange(fault.path, "");
     return problem(std::move(folder), fault);
 }
