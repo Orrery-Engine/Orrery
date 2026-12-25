@@ -1,6 +1,6 @@
 # Writes what the build job should show without opening its log: the compiler, how many test cases ran, and which were
 # skipped. A skip nobody sees is how a test stops running for good. It exits 1 when it can't show that a case ran,
-# since tests.exe exits 0 when it runs none.
+# since tests.exe exits 0 when it runs none, and when gpuTests.exe doesn't say it could draw.
 param([string]$build = 'build/dev')
 
 $ErrorActionPreference = 'Stop'
@@ -25,7 +25,7 @@ $counts = @{}
 $skipped = @{ unit = [Collections.Generic.List[string]]::new(); gpu = [Collections.Generic.List[string]]::new() }
 $program = ''
 $name = ''
-$cardless = $false
+$drew = $false
 foreach ($line in Get-Content $log -Encoding utf8) {
     if ($line -match '^\d+/\d+ Testing: (\S+)$') { $program = $Matches[1]; $name = '' }
     elseif ($line -match '^TEST CASE:\s+(.+)$') { $name = $Matches[1] }
@@ -35,12 +35,12 @@ foreach ($line in Get-Content $log -Encoding utf8) {
         if ($program -eq 'gpu') { $list = $skipped.gpu }
         $entry = "$name ($($Matches[1]))"
         if (-not $list.Contains($entry)) { $list.Add($entry) }
-    } elseif ($line -match 'MESSAGE: gpu\(\) says no$') { $cardless = $true }
+    } elseif ($line -match 'MESSAGE: gpu\(\) says yes$') { $drew = $true }
     elseif ($line -match '^\[doctest\] test cases:\s*(\d+) \|.*?(\d+) skipped') { $counts[$program] = $Matches }
 }
 
-# tests.exe has to have run something. gpuTests.exe has only to have run at all, as a machine with no card skips the
-# tests that draw.
+# tests.exe has to have run something. gpuTests.exe has to have said that it could draw: a machine with no card skips
+# the tests that draw and still passes, so a run like that has checked no picture. A missing line counts as a no.
 $failed = $false
 foreach ($each in 'unit', 'gpu') {
     $file = if ($each -eq 'unit') { 'tests.exe' } else { 'gpuTests.exe' }
@@ -56,16 +56,18 @@ foreach ($each in 'unit', 'gpu') {
 
     # doctest doesn't name the cases marked skip(), so those are only counted.
     $marked = [int]$count[2]
-    $said = "${file}: test cases run: $ran. Skipped: $($skipped[$each].Count + $marked)."
-    if ($each -eq 'gpu' -and $cardless) {
-        $said += ' No graphics card here traces rays, so the drawing tests were skipped and no picture was checked.'
-    }
-    $said
+    "${file}: test cases run: $ran. Skipped: $($skipped[$each].Count + $marked)."
     foreach ($entry in $skipped[$each]) { "- $entry" }
     if ($marked) { "- $marked marked skip() in the code" }
     if ($each -eq 'unit' -and -not $ran) {
         ''
         'No test case ran in tests.exe, so nothing was tested.'
+        $failed = $true
+    }
+    if ($each -eq 'gpu' -and -not $drew) {
+        ''
+        'No picture was checked, as gpuTests.exe never said "gpu() says yes". See that ORRERY_SOFTWARE=1 is still on'
+        "the test step in ci-build.yml. If it is, the runner's image may have changed."
         $failed = $true
     }
 }

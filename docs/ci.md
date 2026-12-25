@@ -26,7 +26,9 @@ Every picture so far was blank. No shape, light or shadow has been drawn there, 
 
 It costs little so far. The graphics tests took about 0.1 seconds without the debug layer and 0.8 with it. The whole build job took 15:36 with the software renderer alone, against 14:38, 15:20 and 16:23 in three runs without it, so the difference is lost in how much a build varies. That run didn't have the debug layer on for the main test step, so the build's time with both settings hasn't been measured.
 
-One test is now run nowhere. "with no GPU that traces rays, opening says so" is skipped on the laptop and on CI alike.
+A run that checks no picture fails, and the job summary says so. That's any run where `gpuTests.exe` doesn't print `gpu() says yes`. Look first for `ORRERY_SOFTWARE=1` on the test step in `ci-build.yml`. If it's still there, the runner's image may have changed.
+
+One test is now run nowhere. "with no GPU that traces rays, opening says so" is skipped on the laptop and on CI alike. That's still open, and Graphics is being asked for a way to run it that needs no machine without a card.
 
 ## Things you'll meet
 
