@@ -691,11 +691,15 @@ static Result<std::span<const std::byte>> encoded(const fg::Asset& asset, const 
 }
 
 
+namespace {
+
 // A model's pictures, and which of them each material's maps use.
 struct Pictured {
     std::vector<Picture> pictures;
     std::vector<Maps> maps; // by material
 };
+
+} // namespace
 
 
 // Decodes the pictures the materials name, each once however many of them lead to it.

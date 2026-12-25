@@ -94,8 +94,8 @@ struct Sides {
 };
 
 // The sides of a PNG or a JPEG, from its own header. No pixels are read and the rest of the file
-// isn't looked at, so decode can still refuse it. invalid for bytes Windows can't open, range for
-// a side over sideLimit. path in a refusal is empty.
+// isn't looked at, so decode can still refuse it. invalid for bytes that don't start as either or
+// that Windows can't open, range for a side over sideLimit. path in a refusal is empty.
 Result<Sides> measure(std::span<const uint8_t> file);
 
 // Writes a PNG. invalid for a picture with no pixels or not filled, range for a side over

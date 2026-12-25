@@ -64,6 +64,17 @@ static Bytes edgePng() {
 }
 
 
+// A good BMP of one blue pixel, 24 bits.
+static Bytes bmp() {
+    return {
+        'B', 'M', 58, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0,                                // the file's header
+        40,  0,   0,  0, 1, 0, 0, 0, 1, 0, 0,  0, 1, 0, 24, 0,                         // the picture's
+        0,   0,   0,  0, 4, 0, 0, 0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 0, 0, 0, 0, 0, 0, //
+        255, 0,   0,  0,                                                               // the pixel
+    };
+}
+
+
 // Edge's PNG with one more chunk after its IHDR, which ends 33 bytes in.
 static Bytes edgeWith(const Bytes& chunk) {
     Bytes file = edgePng();
@@ -388,16 +399,14 @@ TEST_CASE("bytes that are no picture are refused") {
 }
 
 
-TEST_CASE("a BMP is refused") {
-    // One blue pixel, 24 bits.
-    Bytes file{
-        'B', 'M', 58, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0,                                // the file's header
-        40,  0,   0,  0, 1, 0, 0, 0, 1, 0, 0,  0, 1, 0, 24, 0,                         // the picture's
-        0,   0,   0,  0, 4, 0, 0, 0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 0, 0, 0, 0, 0, 0, //
-        255, 0,   0,  0,                                                               // the pixel
-    };
+TEST_CASE("a BMP is refused") { CHECK(refusal(bmp()) == "invalid"); }
 
-    CHECK(refusal(file) == "invalid");
+
+TEST_CASE("a BMP isn't measured, though Windows could read it") {
+    auto sides = platform::measure(bmp());
+    REQUIRE_FALSE(sides.ok());
+    CHECK(sides.error().code == "invalid");
+    CHECK(sides.error().detail.find("PNG or JPEG") != std::string::npos);
 }
 
 

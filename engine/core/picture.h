@@ -31,6 +31,11 @@ struct Difference {
 };
 
 
+enum class Format { png, jpeg };
+
+// Which of the two the bytes begin as, from their first few alone. invalid when it's neither.
+Result<Format> format(std::span<const uint8_t> file);
+
 // Whether the pixels are as many as the width and height say.
 bool filled(const Picture& picture);
 

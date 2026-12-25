@@ -340,7 +340,7 @@ static Error oversize(uint32_t width, uint32_t height) {
 // A picture opened as far as its size. Members are let go from the last up, so every COM pointer
 // is gone before com is.
 struct Reading {
-    Com com;
+    std::optional<Com> com; // not started until the bytes are a kind we read
     Calls calls;
     ComPtr<IWICImagingFactory> factory;
     ComPtr<IWICStream> stream;
@@ -358,13 +358,22 @@ static Error unreadable(const Calls& calls) {
 }
 
 
-// Opens a picture's bytes and reads its size, with no pixels. Gives back what's wrong with them,
-// a side over the limit included.
+// Opens a PNG's or a JPEG's bytes and reads its size, with no pixels. Gives back what's wrong with
+// them, a side over the limit included.
 static std::optional<Error> start(std::span<const uint8_t> file, Reading& reading) {
     // Windows takes the length as 32 bits, and a longer file would reach it cut short.
     if (file.size() > std::numeric_limits<DWORD>::max()) {
         return Error{"range", "", "The file is over 4 GB. Save the picture smaller.", "", ""};
     }
+
+    // Asked before Windows sees a byte, as it would hand them to any picture codec installed here,
+    // and these can come from anywhere.
+    auto kind = format(file);
+    if (!kind.ok()) {
+        return kind.error();
+    }
+
+    reading.com.emplace();
 
     // Windows only reads through the pointer, though it asks for one it could write to.
     auto bytes = const_cast<BYTE*>(file.data());
