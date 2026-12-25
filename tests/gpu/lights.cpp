@@ -585,7 +585,7 @@ TEST_CASE_FIXTURE(Lit, "the picture of a table and a crate under a low sun" * do
     Id box = level.grey();
 
     // A table 1.4 m by 0.8 m and 0.75 m high, with a top 4 cm thick on legs 6 cm square.
-    Vec3 table{-0.55, 0, -0.1};
+    Vec3 table{-0.9, 0, -0.1};
     level.box(box, {{table.x, 0.73, table.z}, {0, 0, 0, 1}, {1.4, 0.04, 0.8}});
     for (double across : {-0.64, 0.64}) {
         for (double along : {-0.34, 0.34}) {
@@ -598,17 +598,26 @@ TEST_CASE_FIXTURE(Lit, "the picture of a table and a crate under a low sun" * do
     auto picture = repository() / "samples/room/models/crate.png";
     std::filesystem::copy_file(picture, level.folder.path / "models/crate.png");
     Id crate = level.model("crate.gltf", slurp(repository() / "samples/room/models/crate.gltf"));
-    Quat turn = about({0, 1, 0}, -20);
-    level.box(crate, {{0.6, 0.3, 1.6}, {turn.x, turn.y, turn.z, turn.w}, {0.6, 0.6, 0.6}});
+    Quat turn = about({0, 1, 0}, 20);
+    level.box(crate, {{0.95, 0.3, 1.25}, {turn.x, turn.y, turn.z, turn.w}, {0.6, 0.6, 0.6}});
 
-    sun(-72, 27, 100000);
+    // Low on the left, so that the shadows fall clear of what throws them, and warm as a low sun is.
+    Id low = sun(-65, 22, 100000);
+    Light& light = *level.world.edit<Light>(low);
+    light.colour[1] = 0.93;
+    light.colour[2] = 0.82;
     open();
     auto wide = renderer->eye(1280, 720);
     REQUIRE(wide != nullptr);
 
-    // A standing person's eyes, on the side the sun is on, so that lit faces are seen.
-    View view{{-0.55, 1.65, 3.15}, about({0, 1, 0}, -15) * about({1, 0, 0}, -30)};
-    view.angle = 48;
+    // Well above and back, so that both shadows are seen whole against floor, and on the side the
+    // sun is on, so that lit faces are seen.
+    Vec3 stand{1.1, 3.0, 5.4};
+    Vec3 sight = Vec3{0.45, 0.15, 0.15} - stand;
+    double yaw = std::atan2(-sight.x, -sight.z) / radiansPerDegree;
+    double pitch = std::atan2(sight.y, std::hypot(sight.x, sight.z)) / radiansPerDegree;
+    View view{stand, about({0, 1, 0}, yaw) * about({1, 0, 0}, pitch)};
+    view.angle = 28;
     view.exposure = 14.6;
     renderer->refresh(level.world);
     REQUIRE(renderer->draw(*wide, view).ok());
