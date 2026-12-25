@@ -478,9 +478,9 @@ TEST_CASE_FIXTURE(Edited, "a file named by the ID of an object inside an instanc
     const auto lid = crate();
     const auto before = hub->seq();
 
-    auto lit300 = lit(300);
-    lit300["parent"] = "e_222222222222";
-    spill(file(lid), object(lid, "Lid", lit300));
+    auto lidded = lit(300);
+    lidded["parent"] = "e_222222222222";
+    spill(file(lid), object(lid, "Lid", lidded));
     take({file(lid)});
 
     CHECK(hub->seq() == before);
@@ -577,7 +577,10 @@ TEST_CASE_FIXTURE(Edited, "a lamp that becomes an instance can't be half undone"
     spill(file(lamp), object(lamp, "Lamp", Json::Map{{"parent", room}, {"prefab", crated}}));
     take({file(lamp)});
     const auto told = call("remy", "notices").value()["notices"].asList();
-    for (const auto& notice : told) MESSAGE(orrery::write(notice));
+    REQUIRE(told.size() == 1);
+    CHECK(told[0]["yours"] == Json(450.0));
+    CHECK(told[0]["gone"] == Json(true));
+    CHECK(told[0]["by"] == Json("outside"));
 
     CHECK(call("remy", "undo").error().code == "conflict");
     CHECK(got(lamp)["prefab"] == Json(crated));
@@ -600,8 +603,6 @@ TEST_CASE_FIXTURE(Edited, "objects under one that's made again come back under t
     take({file(lamp)});
     CHECK(got(second)["parent"] == Json(lamp));
     CHECK(value(second, "light", "lumens") == Json(450.0));
-    const auto told = call("remy", "notices").value()["notices"].asList();
-    for (const auto& notice : told) MESSAGE(orrery::write(notice));
     CHECK(listed().empty());
     CHECK(reloaded(scene) == hub->hash(scene));
 
@@ -717,6 +718,39 @@ TEST_CASE_FIXTURE(Edited, "an instance's file changed or deleted while its prefa
     take({prefabFile()});
     CHECK(listed().empty());
     CHECK(has(lid));
+    CHECK(reloaded(scene) == hub->hash(scene));
+}
+
+TEST_CASE_FIXTURE(Edited, "a stale instance leaves with its deleted parent and returns when both are back") {
+    spill(prefabFile(), cratePrefab());
+    open();
+    const auto box = first, lid = Desk::lid(box);
+    const auto placing = "{\"name\": \"Crate\", \"id\": \"" + box + "\", \"prefab\": \"" + crated + "\", \"parent\": \"" + lamp + "\"}";
+    REQUIRE(call("kit", "object.create", placing).ok());
+    call("remy", "object.set", setting(lid, "light.lumens", "450"));
+
+    const auto whole = slurp(prefabFile()), parent = slurp(file(lamp)), placed = slurp(file(box));
+    spill(prefabFile(), whole + "{");
+    take({prefabFile()});
+
+    files::remove(file(lamp));
+    take({file(lamp)});
+
+    CHECK_FALSE(has(lamp));
+    CHECK_FALSE(has(box));
+    CHECK_FALSE(has(lid));
+    CHECK(slurp(file(box)) == placed);
+    const auto problems = hub->problems();
+    auto waiting = [&](const auto& each) { return each.file == spelled(file(box)) && each.code == "stale"; };
+    CHECK(std::ranges::count_if(problems, waiting) == 1);
+
+    spill(prefabFile(), whole);
+    spill(file(lamp), parent);
+    take({prefabFile(), file(lamp)});
+
+    CHECK(has(box));
+    CHECK(value(lid, "light", "lumens") == Json(450.0));
+    CHECK(listed().empty());
     CHECK(reloaded(scene) == hub->hash(scene));
 }
 
