@@ -38,7 +38,7 @@ Result<Id> Id::parse(std::string_view text) {
 }
 
 std::string Id::text() const {
-    std::string written{letters[bits >> 60], '_'};
+    std::string written{letters[bits >> 60], '-'};
     // Highest bits first, so that IDs of one kind sort the same as text and as numbers.
     for (int shift = 55; shift >= 0; shift -= 5) written += digits[bits >> shift & 31];
     return written;
