@@ -780,8 +780,7 @@ TEST_CASE_FIXTURE(House, "an instance with a faulty file has nothing called a le
     broken.components["light"]["lumens"] = -1.0;
     put(broken);
 
-    CHECK(brief(problems()) ==
-          Lines{at(room) + " range light.lumens", at(lamp) + " invalid parent", at(door) + " invalid parent"});
+    CHECK(brief(problems()) == Lines{at(room) + " range light.lumens", at(lamp) + " invalid parent", at(door) + " invalid parent"});
 }
 
 TEST_CASE_FIXTURE(House, "migrating brings a model's small file up to date") {

@@ -240,8 +240,7 @@ static std::map<Id, std::string> leftovers(const std::vector<Entry>& objects, co
             continue;
         }
 
-        const auto detail = "The prefab " + instance.prefab.text() +
-                            " already makes this object, as part of " + instance.id.text() +
+        const auto detail = "The prefab " + instance.prefab.text() + " already makes this object, as part of " + instance.id.text() +
                             ", so this is a second copy. A prefab.create that was stopped partway "
                             "leaves these, and so can a merge. Delete this file. If somebody has "
                             "changed it since, make the same change to the instance first.";
