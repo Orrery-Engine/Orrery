@@ -87,7 +87,7 @@ TEST_CASE_FIXTURE(Room, "the room has nine objects, six meshes of the box and th
     REQUIRE(records.ok());
 
     int boxes = 0;
-    std::vector<std::string> crated;
+    std::vector<std::string> crates;
     for (const auto& record : records.value()) {
         if (!record.components.contains("mesh")) {
             continue;
@@ -99,13 +99,13 @@ TEST_CASE_FIXTURE(Room, "the room has nine objects, six meshes of the box and th
         }
 
         if (model == crate) {
-            crated.push_back(record.name);
+            crates.push_back(record.name);
         }
     }
 
     CHECK(records.value().size() == 9);
     CHECK(boxes == 6);
-    CHECK(crated == std::vector<std::string>{"Crate"});
+    CHECK(crates == std::vector<std::string>{"Crate"});
 }
 
 
