@@ -154,6 +154,27 @@ TEST_CASE_FIXTURE(Folder, "a process that ended with exit code 259 isn't alive")
     CHECK(status == 259);
 }
 
+TEST_CASE("the cache folder is the one ORRERY_CACHE names, or else under the local data folder") {
+    // Put back afterwards, as another case may start a program that reads it.
+#pragma warning(push)
+#pragma warning(disable : 4996) // nothing here changes the environment meanwhile
+    const wchar_t* set = _wgetenv(L"ORRERY_CACHE");
+    const std::wstring before = set ? set : L"";
+    const files::path named = L"C:\\a cache \u706F \u00E9";
+
+    REQUIRE(_wputenv_s(L"ORRERY_CACHE", named.c_str()) == 0);
+    auto chosen = platform::cache();
+    REQUIRE(_wputenv_s(L"ORRERY_CACHE", L"") == 0);
+    auto usual = platform::cache();
+    _wputenv_s(L"ORRERY_CACHE", before.c_str());
+
+    REQUIRE(chosen.ok());
+    CHECK(chosen.value() == named);
+    REQUIRE(usual.ok());
+    CHECK(usual.value() == files::path(_wgetenv(L"LOCALAPPDATA")) / "Orrery" / "cache");
+#pragma warning(pop)
+}
+
 TEST_CASE("the working set grows when memory is filled") {
     auto before = platform::memory();
     std::vector<char> block(64 * 1024 * 1024, 1);

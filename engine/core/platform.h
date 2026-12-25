@@ -33,6 +33,11 @@ Result<Ok> replace(const std::filesystem::path& from, const std::filesystem::pat
 // refusal is file.
 Result<Ok> overwrite(const std::filesystem::path& file, std::string_view text, std::string_view ending = {});
 
+// The folder every program on this machine keeps baked models and compiled shaders in: the one
+// ORRERY_CACHE names, or else Orrery\cache under the local application data folder. It makes
+// nothing there. notFound with path cache when Windows won't say where that folder is.
+Result<std::filesystem::path> cache();
+
 uint32_t pid();
 bool alive(uint32_t pid); // true too for a process this one isn't allowed to open
 uint64_t memory();        // this process's working set, in bytes
