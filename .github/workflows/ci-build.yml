@@ -12,6 +12,15 @@ jobs:
         # Named by version, so that the compiler changes when somebody changes this line.
         runs-on: windows-2025-vs2026
         timeout-minutes: 30
+        # sccache reads these. Its faster mode, which SCCACHE_DIRECT turns off, can hand back old code when a header appears.
+        # It would stop after ten quiet minutes and lose its counts. With the last one, a compile goes on without its server
+        # if that dies.
+        env:
+            SCCACHE_DIR: ${{ github.workspace }}/build/compiled
+            SCCACHE_CACHE_SIZE: 1G
+            SCCACHE_DIRECT: 'false'
+            SCCACHE_IDLE_TIMEOUT: '0'
+            SCCACHE_IGNORE_SERVER_IO_ERROR: '1'
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -44,7 +53,7 @@ jobs:
 
             # Stopping the server prints what it counted, and the folder is saved with nobody writing to it.
             - name: what the compiler cache did
-              if: ${{ !cancelled() && env.ORRERY_COMPILER_CACHE }}
+              if: ${{ !cancelled() }}
               continue-on-error: true
               shell: pwsh
-              run: '& $env:ORRERY_COMPILER_CACHE --stop-server'
+              run: if (Test-Path build/sccache/sccache.exe) { build/sccache/sccache.exe --stop-server }

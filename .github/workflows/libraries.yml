@@ -26,6 +26,13 @@ jobs:
         # The same machine as ci-build.yml, or the compiler and the keys could differ.
         runs-on: windows-2025-vs2026
         timeout-minutes: 30
+        # The same as in ci-build.yml, which says why.
+        env:
+            SCCACHE_DIR: ${{ github.workspace }}/build/compiled
+            SCCACHE_CACHE_SIZE: 1G
+            SCCACHE_DIRECT: 'false'
+            SCCACHE_IDLE_TIMEOUT: '0'
+            SCCACHE_IGNORE_SERVER_IO_ERROR: '1'
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -46,7 +53,7 @@ jobs:
 
             # Stopping the server prints what it counted, and the folder is saved with nobody writing to it.
             - name: what the compiler cache did
-              if: ${{ !cancelled() && env.ORRERY_COMPILER_CACHE }}
+              if: ${{ !cancelled() }}
               continue-on-error: true
               shell: pwsh
-              run: '& $env:ORRERY_COMPILER_CACHE --stop-server'
+              run: if (Test-Path build/sccache/sccache.exe) { build/sccache/sccache.exe --stop-server }

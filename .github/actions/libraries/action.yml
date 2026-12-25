@@ -16,8 +16,8 @@ runs:
                   build/dev/_deps/*-subbuild
               key: deps-windows-2025-vs2026-${{ hashFiles('**/CMakeLists.txt', '**/*.cmake', '!prototypes/**') }}
 
-        # cmake/deps.cmake compiles the libraries through sccache when ORRERY_COMPILER_CACHE names it. Anything that goes
-        # wrong here leaves that unset, and the libraries are compiled the ordinary way.
+        # cmake/deps.cmake compiles the libraries through sccache when it's in build/sccache. Anything that goes wrong here
+        # leaves it out of there, and the libraries are compiled the ordinary way.
         - name: fetch the compiler cache
           id: sccache
           shell: pwsh
@@ -32,28 +32,20 @@ runs:
                   if ((Get-FileHash $zip).Hash -ne $sum) { throw 'Its SHA-256 is not the one we expect.' }
 
                   Expand-Archive $zip $env:RUNNER_TEMP
-                  $program = "$env:RUNNER_TEMP/$release/sccache.exe" -replace '\\', '/'
+                  $program = "$env:RUNNER_TEMP/$release/sccache.exe"
                   & $program --version
                   if ($LASTEXITCODE) { throw "It exited with $LASTEXITCODE." }
 
                   $studio = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath
                   $compiler = (Get-Content "$studio/VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt").Trim()
+
+                  $null = New-Item -ItemType Directory -Force build/sccache
+                  Copy-Item $program build/sccache
               } catch {
                   "::warning::This run has no compiler cache, so it compiles every library. $_"
                   exit 0
               }
 
-              # The faster mode that SCCACHE_DIRECT turns off can hand back old code when a header appears. The server
-              # would stop after ten quiet minutes and lose its counts, and with the last setting a compile goes on
-              # without the server if it dies.
-              @(
-                  "ORRERY_COMPILER_CACHE=$program"
-                  "SCCACHE_DIR=$env:GITHUB_WORKSPACE/build/sccache"
-                  'SCCACHE_CACHE_SIZE=1G'
-                  'SCCACHE_DIRECT=false'
-                  'SCCACHE_IDLE_TIMEOUT=0'
-                  'SCCACHE_IGNORE_SERVER_IO_ERROR=1'
-              ) >> $env:GITHUB_ENV
               "compiler=$compiler" >> $env:GITHUB_OUTPUT
 
         # A fallback key is safe here. sccache looks an object up by the preprocessed source, the flags and the compiler,
@@ -62,6 +54,6 @@ runs:
         - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
           if: steps.sccache.outputs.compiler
           with:
-              path: build/sccache
+              path: build/compiled
               key: compiled-${{ steps.sccache.outputs.compiler }}-${{ hashFiles('**/CMakeLists.txt', '**/*.cmake', '!prototypes/**') }}
               restore-keys: compiled-${{ steps.sccache.outputs.compiler }}-
