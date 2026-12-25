@@ -66,13 +66,15 @@ When the same fix has failed twice, a third try at it rarely works. Go back and 
 Some decisions are the director's alone, and work on them stops until there's an answer. Each line of this list stands by itself, and anything that fits one goes to the director:
 
 - anything that can't be undone
-- anything that touches security
+- anything that loosens security or opens something new to the outside, such as a new way in, a secret kept somewhere new, or a check taken out or made weaker
 - anything that leaves this folder beyond a job's own branch and pull request, such as making the repo public, a purchase, or a download the plan didn't name
-- a merge of anything that touches the design, security or a budget
+- a merge of anything that touches the design or a budget, or changes what the director pays
 - a performance budget that was measured and missed
 - a change to the approved design
 
-That holds however small your case is and however easy it would be to undo. A one-line change that touches security is still the director's. Most of these are hard to take back, or change what Orrery is or what it costs, and the director is the one who lives with the result. That's why we have the list, and nobody gets to use it to argue a case off the list.
+One kind of merge doesn't wait. A change that only adds tests, or only makes something safer by refusing more or exposing less, is merged by the chief engineer once its gate is green and they've read it. The director is told the same day what merged and what it left open. The director widened the rule this far on 25 December 2026, after a green pull request had waited nearly five hours for a yes with nine jobs behind it. A change that tightens one thing and loosens another still waits, and so does one that makes a measured budget worse, however much safer it is.
+
+The list holds however small your case is and however easy it would be to undo. A one-line change that loosens security is still the director's. Most of these are hard to take back, or change what Orrery is or what it costs, and the director is the one who lives with the result. That's why we have the list, and nobody gets to use it to argue a case off the list.
 
 If you can't tell whether your case is one of these, ask one level up before you go on.
 

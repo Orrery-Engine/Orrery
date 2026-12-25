@@ -69,4 +69,4 @@ It also checks that the commit messages follow the rule above and that the pull 
 
 ## Merge
 
-The chief engineer merges it with a merge commit once `gate` is green and they've read and run the work. Anything that touches the design, security or a budget goes to the director before it merges. Nobody else merges.
+The chief engineer merges it with a merge commit once `gate` is green and they've read and run the work. A change that only adds tests, or only makes something safer, doesn't wait for anybody else, and the director is told the same day. Anything that touches the design or a budget, changes what the director pays, or loosens security goes to the director before it merges. Nobody else merges.
