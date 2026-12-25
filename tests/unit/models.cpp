@@ -6,6 +6,7 @@
 #include <doctest/doctest.h>
 
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -134,6 +135,24 @@ struct Scratch {
         }
 
         return files;
+    }
+};
+
+
+// A junction, taken away again when this goes, so that cleaning the folder up can't follow it.
+struct Junction {
+    disk::path link;
+
+    Junction(disk::path at, disk::path target) : link(at) {
+        std::wstring from = at.make_preferred().native();
+        std::wstring to = target.make_preferred().native();
+        auto command = L"mklink /J \"" + from + L"\" \"" + to + L"\" >nul";
+        REQUIRE(_wsystem(command.c_str()) == 0);
+    }
+
+    ~Junction() {
+        std::error_code ignored;
+        disk::remove(link, ignored);
     }
 };
 
@@ -481,4 +500,58 @@ TEST_CASE_FIXTURE(Scratch, "closing with an import half done ends without waitin
     }
 
     CHECK(bakes() < asked);
+}
+
+
+TEST_CASE_FIXTURE(Scratch, "a folder swapped for a junction after the list was read is refused") {
+    Id first = add("box.gltf", box());
+    Id second = add("sub/other.gltf", moved());
+    Models models(project, migrations, cache);
+    waited(models, first);
+
+    disk::rename(folder / "models/sub", root / "outside");
+    Junction junction(folder / "models/sub", root / "outside");
+
+    checkRefused(models, second, "invalid", "models/sub");
+    CHECK(bakes() == 1);
+}
+
+
+TEST_CASE_FIXTURE(Scratch, "a model whose source became a file link is refused") {
+    Id id = add("box.gltf", box());
+    std::ofstream(root / "outside.gltf", std::ios::binary) << moved();
+    disk::remove(folder / "models/box.gltf");
+
+    std::error_code refused;
+    disk::create_symlink(root / "outside.gltf", folder / "models/box.gltf", refused);
+    if (refused) {
+        MESSAGE("NOT CHECKED: Windows wouldn't make a file link: " << refused.message());
+        return;
+    }
+
+    Models models(project, migrations, cache);
+    auto model = models.wait(id);
+    REQUIRE_FALSE(model.ok());
+
+    CHECK(model.error().code == "invalid");
+    CHECK(model.error().path == "models/box.gltf");
+    // The importer refuses a link too, in other words, so these are the project's.
+    CHECK(model.error().detail.find("is a link to somewhere else") != std::string::npos);
+}
+
+
+TEST_CASE_FIXTURE(Scratch, "a drawn model stays when its folder is swapped for a junction") {
+    Id id = add("sub/box.gltf", box());
+    Models models(project, migrations, cache);
+    waited(models, id);
+
+    disk::rename(folder / "models/sub", root / "outside");
+    Junction junction(folder / "models/sub", root / "outside");
+    models.changed(id);
+
+    // The list is read again and leaves the folder out, so no model is found under the ID.
+    checkRefused(models, id, "notFound", id.text());
+    REQUIRE(models.find(id) != nullptr);
+    CHECK(models.find(id)->box.least.x == -0.5);
+    CHECK(models.faults().size() == 1);
 }

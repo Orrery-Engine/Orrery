@@ -4,6 +4,7 @@
 
 #include "asset/gltf.h"
 #include "core/platform.h"
+#include "project/links.h"
 
 #include <algorithm>
 #include <new>
@@ -243,6 +244,13 @@ Models::Imported Models::import(Id asset, bool relist, std::stop_token stop) {
     }
 
     std::string file = platform::spell(source.value().generic_wstring());
+
+    // A model that has its ID is listed even when its source is a link, which would be read from
+    // outside the project. The refusal names the link, as that's what somebody has to look at.
+    auto reached = unlinked(project.root(), source.value());
+    if (!reached.ok()) {
+        return {file, reached.error()};
+    }
 
     // A huge model can run out of memory, and an exception that left the thread would end the
     // program.
