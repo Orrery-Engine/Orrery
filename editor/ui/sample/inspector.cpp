@@ -29,9 +29,10 @@ constexpr float inside = 8;
 // From the top of a field to its line of text.
 constexpr float drop = 5;
 
-// The icons' sizes: one that's pressed, and one beside a word.
+// The icons' sizes: one that's pressed, one beside a word, and the arrow that folds a section.
 constexpr float tool = 16;
 constexpr float mark = 14;
+constexpr float fold = 12;
 
 // The picture of the lamp, and the square of the room's picture that has it, in that picture's
 // pixels. It's the tall candle on the table.
@@ -75,7 +76,7 @@ void sample::inspector(const Pen& pen, const Box& box, ImTextureID picture) {
         // Kept off the panel's own line, or it would show through it at both ends.
         pen.fill({box.x + hair, top, box.w - 2 * hair, hair}, 0, pen.look.line);
         text::draw(pen, strong, left, top + hair + 13, normalLine, pen.look.ink, words);
-        icon::draw(pen, "caret-down", end - mark - 1, top + hair + 15, mark, pen.look.faint);
+        icon::draw(pen, "caret-down", end - fold - 2, top + hair + 16, fold, pen.look.faint);
         return top + hair + 40;
     };
     auto name = [&](const char* words, float top) {
@@ -111,7 +112,8 @@ void sample::inspector(const Pen& pen, const Box& box, ImTextureID picture) {
 
     top += step;
     name("Scale", top);
-    icon::draw(pen, "link-simple-horizontal", start - mark - 11, top + 7, mark, pen.look.dim);
+    // In full ink, as the page has it while the three axes are held together.
+    icon::draw(pen, "link-simple-horizontal", start - mark - 11, top + 7, mark, pen.look.ink);
     value(pen, {start, top, wide, field}, "1");
 
     float letter = start + inside;

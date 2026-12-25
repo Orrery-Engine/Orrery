@@ -281,7 +281,8 @@ std::vector<uint8_t> directwrite::icon(std::string_view markup, int pixels) {
                                               &target));
     must(target.As(&context));
 
-    auto whole = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\" fill=\"#fff\">" +
+    auto whole = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 256 256\" "
+                 "fill=\"#fff\">" +
                  std::string(markup) + "</svg>";
     ComPtr<IStream> stream;
     stream.Attach(SHCreateMemStream(reinterpret_cast<const BYTE*>(whole.data()),

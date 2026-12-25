@@ -76,8 +76,10 @@ static void top(const Pen& pen, float y, float width, bool moving) {
     text::draw(pen, strong, look::side, y, bar, pen.look.ink, "Orrery");
 
     std::string key = "Space";
-    std::string does = moving ? "stops the picture" : "moves the picture";
-    float words = text::width(fine, does);
+    std::string starts = "moves the picture";
+    std::string stops = "stops the picture";
+    // As wide as the wider of the two, so that the pill keeps its size when Space is pressed.
+    float words = std::max(text::width(fine, starts), text::width(fine, stops));
     float keyed = text::width(fine, key) + after;
     float wide = beside + keyed + after + words + beside;
 
@@ -87,7 +89,7 @@ static void top(const Pen& pen, float y, float width, bool moving) {
 
     float middle = box.y + (pill - line) / 2;
     float start = box.right() - beside - words;
-    text::draw(pen, fine, start, middle, line, pen.look.dim, does);
+    text::draw(pen, fine, start, middle, line, pen.look.dim, moving ? stops : starts);
     sample::key(pen, start - after, middle, pen.look.rim, pen.look.dim, key);
 }
 

@@ -4,6 +4,7 @@
 #include "ui/look.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <vector>
 
 namespace orrery::ui {
@@ -51,25 +52,18 @@ sample::Places sample::arrange(float width, float height) {
         down += panel->h + look::gap;
     }
 
-    // Side by side, and on to another row when the next would go past the window's side.
-    float left = look::gap;
-    float top = places.room.bottom() + look::gap;
-    float tallest = 0;
+    // The rest stand in as many columns as there's room for, each in the shortest so far.
+    auto columns = size_t(std::max(1.0f, (inner + look::gap) / (each + look::gap)));
+    std::vector<float> feet(columns, places.room.bottom());
 
     for (Box* panel : under) {
-        if (left > look::gap && left + panel->w > width - look::gap) {
-            left = look::gap;
-            top += tallest + look::gap;
-            tallest = 0;
-        }
-
-        panel->x = left;
-        panel->y = top;
-        left += panel->w + look::gap;
-        tallest = std::max(tallest, panel->h);
+        auto shortest = std::ranges::min_element(feet);
+        panel->x = look::gap + float(shortest - feet.begin()) * (each + look::gap);
+        panel->y = *shortest + look::gap;
+        *shortest = panel->bottom();
     }
 
-    float foot = under.empty() ? places.room.bottom() : top + tallest;
+    float foot = std::ranges::max(feet);
     places.height = foot + look::gap;
     return places;
 }
