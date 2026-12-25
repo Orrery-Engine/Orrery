@@ -4,14 +4,17 @@
 
 #include <doctest/doctest.h>
 
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
 #include <limits>
+#include <stop_token>
 #include <string>
 #include <vector>
 
+using orrery::Gltf;
 using orrery::Model;
 using orrery::Result;
 using orrery::Vec3;
@@ -253,17 +256,6 @@ TEST_CASE("a model that needs an extension we don't read says which") {
 
     CHECK(model.error().code == "invalid");
     CHECK(model.error().detail.find("KHR_draco_mesh_compression") != std::string::npos);
-}
-
-
-TEST_CASE("a buffer or a picture that names a file is refused") {
-    const char* named = "\"buffers\": [\n{\"byteLength\":4,\"uri\":\"a.bin\"},";
-    auto buffer = boxWith("\"buffers\": [", named);
-    checkRefused(buffer, "invalid");
-
-    const char* image = "\"images\": [{\"uri\":\"../../secret.png\"}],\n  \"asset\"";
-    auto picture = boxWith("\"asset\"", image);
-    checkRefused(picture, "invalid");
 }
 
 
@@ -556,4 +548,304 @@ TEST_CASE("a file that's missing or held is told apart") {
     auto missing = orrery::import(sample("nothing.glb"));
     REQUIRE_FALSE(missing.ok());
     CHECK(missing.error().code == "notFound");
+}
+
+
+// A folder of a test's own with a model's folder inside it, so that there's somewhere outside.
+struct Folders {
+    files::path root, model;
+    std::vector<files::path> junctions;
+
+    Folders() {
+        static int made = 0;
+        auto own = "orrery named " + std::to_string(orrery::platform::pid());
+        root = files::temp_directory_path() / own / std::to_string(made++);
+        model = root / "model";
+        files::remove_all(root);
+        files::create_directories(model);
+    }
+
+    // Junctions go first, so that cleaning up can't follow one.
+    ~Folders() {
+        std::error_code ignored;
+        for (const auto& each : junctions) {
+            files::remove(each, ignored);
+        }
+        files::remove_all(root, ignored);
+    }
+
+    files::path write(const files::path& at, const std::string& bytes) const {
+        files::create_directories((root / at).parent_path());
+        std::ofstream(root / at, std::ios::binary) << bytes;
+
+        return root / at;
+    }
+
+    void join(const files::path& at, const files::path& target) {
+        files::path link = (root / at).make_preferred();
+        files::path to = (root / target).make_preferred();
+        auto command = L"mklink /J \"" + link.native() + L"\" \"" + to.native() + L"\" >nul";
+        REQUIRE(_wsystem(command.c_str()) == 0);
+        junctions.push_back(link);
+    }
+};
+
+
+// The data of box.glb, which is every one of the box's lists end to end.
+static std::string data() {
+    std::string whole = slurp(sample("box.glb"));
+    uint32_t length = 0;
+    std::memcpy(&length, &whole[12], sizeof(length));
+
+    return whole.substr(28 + length);
+}
+
+
+// The box as a .gltf whose one buffer is in the file it names.
+static std::string naming(const std::string& name) {
+    std::string whole = slurp(sample("box.glb"));
+    uint32_t length = 0;
+    std::memcpy(&length, &whole[12], sizeof(length));
+    std::string uri = "\"buffers\":[{\"uri\":\"" + name + "\",";
+
+    return change(whole.substr(20, length), "\"buffers\":[{", uri);
+}
+
+
+// The box with its data inside it and a picture that names a file.
+static std::string picturing(const std::string& name) {
+    std::string images = "\"images\": [{\"uri\":\"" + name + "\"}],\n  \"asset\"";
+    return boxWith("\"asset\"", images);
+}
+
+
+static void checkRefusedNaming(const files::path& file, const char* code, const std::string& name) {
+    auto model = orrery::import(file);
+    REQUIRE_FALSE(model.ok());
+
+    CHECK(model.error().code == code);
+    CHECK(model.error().path == "box.gltf");
+    CHECK(model.error().detail.find(name) != std::string::npos);
+}
+
+
+TEST_CASE("a model naming a buffer or a picture that isn't there is refused") {
+    Folders folders;
+
+    auto file = folders.write("model/box.gltf", naming("gone.bin"));
+    checkRefusedNaming(file, "notFound", "gone.bin");
+
+    file = folders.write("model/box.gltf", picturing("gone.png"));
+    checkRefusedNaming(file, "notFound", "gone.png");
+}
+
+
+TEST_CASE("a box with its data in a file of its own comes in as the box does") {
+    auto box = orrery::import(sample("box.gltf"));
+    REQUIRE(box.ok());
+
+    // Each pair is the name as the file writes it and where the data lies.
+    const char* cases[][2] = {
+        {"box.bin", "box.bin"},               // beside the model
+        {"below/box.bin", "below/box.bin"},   // in a folder below
+        {"my%20box.bin", "my box.bin"},       // a space
+        {"./box.bin", "box.bin"},             // as some exporters write it
+        {"b\xc3\xb8x.bin", "b\xc3\xb8x.bin"}, // not ASCII
+        {"b%C3%B8x.bin", "b\xc3\xb8x.bin"},   // and the same with percents
+    };
+
+    for (const auto& [written, place] : cases) {
+        CAPTURE(written);
+        Folders folders;
+        auto spelled = std::u8string(reinterpret_cast<const char8_t*>(place));
+        folders.write(files::path("model") / spelled, data());
+
+        auto model = orrery::import(folders.write("model/box.gltf", naming(written)));
+        REQUIRE(model.ok());
+        CHECK(orrery::pack(model.value()) == orrery::pack(box.value()));
+    }
+}
+
+
+TEST_CASE("a name that could lead out of the folder is refused, though a good file is there") {
+    Folders folders;
+    folders.write("box.bin", data());
+    folders.write("model/box.bin", data());
+    folders.write("model/box.bin:x", data());
+    folders.write("model/sub/box.bin", data());
+
+    std::string outside = (folders.root / "box.bin").generic_string();
+    std::vector<std::string> names{
+        "../box.bin",
+        "%2e%2e/box.bin",
+        "%2E%2E%2Fbox.bin",
+        "..%5Cbox.bin",
+        "sub/../../box.bin",
+        "./../box.bin",
+        outside,
+        "file:///" + outside,
+        "http://localhost/box.bin",
+        "box.bin:x",
+        "sub%5Cbox.bin",
+        "sub\\\\box.bin",
+        "/box.bin",
+        "//localhost/share/box.bin",
+        "sub//box.bin",
+        "sub/",
+        "box.bin.",
+        "box.bin ",
+        "sub./box.bin",
+        "sub /box.bin",
+        "box%00.bin",
+        "box\\u0001.bin",
+        "box\\\".bin",
+        "box<.bin",
+        "box>.bin",
+        "box|.bin",
+        "box%3F.bin",
+        "box*.bin",
+        "%FF.bin",
+        "%C0%AF.bin",
+        std::string(2000, 'a'),
+    };
+
+    for (const auto& name : names) {
+        CAPTURE(name);
+        auto file = folders.write("model/box.gltf", naming(name));
+        checkRefusedNaming(file, "invalid", "");
+
+        file = folders.write("model/box.gltf", picturing(name));
+        checkRefusedNaming(file, "invalid", "");
+    }
+}
+
+
+TEST_CASE("a junction inside the model's folder isn't followed out of it") {
+    Folders folders;
+    folders.write("outside/box.bin", data());
+    folders.join("model/out", "outside");
+
+    auto file = folders.write("model/box.gltf", naming("out/box.bin"));
+    checkRefusedNaming(file, "invalid", "out/box.bin");
+}
+
+
+TEST_CASE("a file with a second name somewhere else is refused") {
+    Folders folders;
+    auto secret = folders.write("secret.bin", data());
+    files::create_hard_link(secret, folders.model / "box.bin");
+
+    auto file = folders.write("model/box.gltf", naming("box.bin"));
+    checkRefusedNaming(file, "invalid", "box.bin");
+}
+
+
+TEST_CASE("a named file that's a link is refused, and so is a model that is one") {
+    Folders folders;
+    auto target = folders.write("box.bin", data());
+    auto real = folders.write("real.gltf", slurp(sample("box.gltf")));
+
+    std::error_code refused;
+    files::create_symlink(target, folders.model / "box.bin", refused);
+    if (refused) {
+        MESSAGE("NOT CHECKED: Windows wouldn't make a file link: " << refused.message());
+        return;
+    }
+
+    auto file = folders.write("model/box.gltf", naming("box.bin"));
+    checkRefusedNaming(file, "invalid", "box.bin");
+
+    files::remove(file);
+    files::create_symlink(real, file);
+    checkRefusedNaming(file, "invalid", "");
+}
+
+
+TEST_CASE("a named file that's too short, a folder, a device or held is refused") {
+    Folders folders;
+    auto file = folders.write("model/box.gltf", naming("box.bin"));
+
+    folders.write("model/box.bin", data().substr(0, 100));
+    checkRefusedNaming(file, "invalid", "box.bin");
+
+    files::remove(folders.model / "box.bin");
+    files::create_directory(folders.model / "box.bin");
+    checkRefusedNaming(file, "invalid", "box.bin");
+
+    for (const char* device : {"NUL", "CON", "NUL/box.bin"}) {
+        CAPTURE(device);
+        auto model = orrery::import(folders.write("model/box.gltf", naming(device)));
+        REQUIRE_FALSE(model.ok());
+        CAPTURE(model.error().code);
+        CAPTURE(model.error().detail);
+        CHECK((model.error().code == "invalid" || model.error().code == "notFound"));
+    }
+
+    files::remove(folders.model / "box.bin");
+    folders.write("model/box.bin", data());
+    auto held = orrery::platform::lock(folders.model / "box.bin");
+    REQUIRE(held.ok());
+    checkRefusedNaming(folders.write("model/box.gltf", naming("box.bin")), "busy", "box.bin");
+}
+
+
+TEST_CASE("files under the limit that are over it together are refused without being read") {
+    Folders folders;
+    const char* first = "\"buffers\":[{\"uri\":\"b.bin\",\"byteLength\":1},";
+    auto two = change(naming("a.bin"), "\"buffers\":[", first);
+    auto file = folders.write("model/box.gltf", two);
+
+    std::vector<orrery::platform::Lock> held;
+    for (const char* name : {"a.bin", "b.bin"}) {
+        auto big = folders.write(files::path("model") / name, "x");
+        files::resize_file(big, 600ull << 20);
+
+        // Held, so that reading any of either would say busy.
+        auto lock = orrery::platform::lock(big);
+        REQUIRE(lock.ok());
+        held.push_back(std::move(lock.value()));
+    }
+
+    checkRefusedNaming(file, "range", "");
+}
+
+
+// The key of a box whose two pictures are in files holding these.
+static std::string keyed(const Folders& folders, const std::string& a, const std::string& b) {
+    std::string images = "\"images\":[{\"uri\":\"a.bin\"},{\"uri\":\"b.bin\"}],";
+    auto text = change(naming("box.bin"), "\"asset\"", images + "\"asset\"");
+    folders.write("model/box.bin", data());
+    folders.write("model/a.bin", a);
+    folders.write("model/b.bin", b);
+
+    auto opened = Gltf::open(folders.write("model/box.gltf", text));
+    REQUIRE(opened.ok());
+
+    return opened.value().key();
+}
+
+
+TEST_CASE("the same files give the same key, and any byte changed or moved gives another") {
+    Folders folders;
+    std::string first = keyed(folders, "12", "3");
+
+    CHECK(keyed(folders, "12", "3") == first);
+    CHECK(keyed(folders, "12", "4") != first);
+    CHECK(keyed(folders, "1", "23") != first);
+    CHECK(first.starts_with("model-1%2e1-"));
+}
+
+
+TEST_CASE("a bake told to stop gives busy") {
+    auto opened = Gltf::open(sample("box.glb"));
+    REQUIRE(opened.ok());
+
+    std::stop_source source;
+    CHECK(opened.value().bake(source.get_token()).ok());
+
+    source.request_stop();
+    auto model = opened.value().bake(source.get_token());
+    REQUIRE_FALSE(model.ok());
+    CHECK(model.error().code == "busy");
+    CHECK(model.error().path == "box.glb");
 }

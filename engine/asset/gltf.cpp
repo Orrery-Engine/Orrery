@@ -3,6 +3,8 @@
 // out is checked here before anything is read.
 #include "asset/gltf.h"
 
+#include "asset/cache.h"
+#include "asset/source.h"
 #include "core/jobs.h"
 #include "core/maths.h"
 #include "core/platform.h"
@@ -17,18 +19,18 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
-#include <fstream>
 #include <optional>
 #include <string>
-#include <system_error>
+#include <utility>
 #include <vector>
 
 namespace orrery {
 
+namespace disk = std::filesystem;
 namespace fg = fastgltf;
 
-// The most bytes a source file can have, 1 GiB.
-constexpr uint64_t sourceLimit = 1ull << 30;
+// What a model has that was left out of it, in words.
+using Notes = std::vector<std::string>;
 
 // The most bytes of vertices, indices and parts a model can bake into, 2 GiB. A full source of
 // ordinary vertices grows by about half when it's baked, so this leaves such a file room. What it
@@ -41,6 +43,10 @@ constexpr uint64_t sparseLimit = sourceLimit;
 
 // Marks a node with no parent.
 constexpr size_t none = SIZE_MAX;
+
+// Which way this importer bakes. It goes up when the same files would bake into other bytes, so
+// that nothing baked the old way is taken from the cache.
+constexpr uint32_t importerVersion = 1;
 
 
 namespace {
@@ -85,39 +91,10 @@ struct Layout {
 } // namespace
 
 
-// The error for a file that's wrong, from what's wrong with it. import puts the file's name in.
+// The error for a file that's wrong, from what's wrong with it. The file's name is put in later.
 static Error refused(const std::string& wrong) {
     std::string detail = wrong + " Export the model again.";
     return {"invalid", "", detail, "", ""};
-}
-
-
-// The file's bytes, refused before any is read when there are too many.
-static Result<std::vector<std::byte>> read(const std::filesystem::path& file) {
-    Error unreadable{"busy", "", "The file couldn't be read. Close whatever has it open.", "", ""};
-
-    std::error_code failed;
-    uint64_t size = std::filesystem::file_size(file, failed);
-    if (failed == std::errc::no_such_file_or_directory) {
-        return Error{"notFound", "", "There's no file there.", "", ""};
-    }
-
-    if (failed) {
-        return unreadable;
-    }
-
-    if (size > sourceLimit) {
-        const char* detail = "The file is over 1 GiB. Split the model or simplify it.";
-        return Error{"range", "", detail, "", ""};
-    }
-
-    std::ifstream in(file, std::ios::binary);
-    std::vector<std::byte> bytes(size);
-    if (!in || !in.read(reinterpret_cast<char*>(bytes.data()), std::streamsize(size))) {
-        return unreadable;
-    }
-
-    return bytes;
 }
 
 
@@ -154,9 +131,49 @@ static std::string required(std::span<const std::byte> bytes) {
 }
 
 
-// The file as fastgltf holds it, once everything in it that gets read is known to be there. What
-// it has that isn't read is added to skipped.
-static Result<fg::Asset> parse(std::span<const std::byte> bytes, std::vector<std::string>& left) {
+// Reads every file the model names into bytes, after the model's own, and puts the data of each
+// buffer's file in the buffer. Buffers come before pictures, which is the order the key is made in.
+static std::optional<Error> attach(fg::Asset& asset, const disk::path& folder, Bytes& bytes) {
+    std::vector<std::string> names;
+    std::vector<fg::Buffer*> waiting;
+
+    for (auto& buffer : asset.buffers) {
+        if (auto* named = std::get_if<fg::sources::URI>(&buffer.data)) {
+            names.emplace_back(named->uri->string());
+            waiting.push_back(&buffer);
+        }
+    }
+
+    for (const auto& image : asset.images) {
+        if (auto* named = std::get_if<fg::sources::URI>(&image.data)) {
+            names.emplace_back(named->uri->string());
+        }
+    }
+
+    auto files = gather(folder, names, bytes);
+    if (!files.ok()) {
+        return files.error();
+    }
+
+    // The check of the whole file believes a buffer's byteLength when it can't see the data, so the
+    // file has to be at least that long before the data goes in.
+    for (size_t at = 0; at < waiting.size(); at++) {
+        std::span<const std::byte> found = files.value()[at];
+        size_t length = waiting[at]->byteLength;
+        if (found.size() < length) {
+            return refused(names[at] + " is shorter than the model says it is.");
+        }
+
+        waiting[at]->data = fg::sources::ByteView{found.first(length), fg::MimeType::GltfBuffer};
+    }
+
+    return std::nullopt;
+}
+
+
+// The file as fastgltf holds it, with the files it names, once everything in them that gets read is
+// known to be there. What it has that isn't read is added to left.
+static Result<fg::Asset> parse(Bytes& bytes, const disk::path& folder, Notes& left) {
     if (bytes.empty()) {
         return refused("The file is empty.");
     }
@@ -183,16 +200,8 @@ static Result<fg::Asset> parse(std::span<const std::byte> bytes, std::vector<std
 
     fg::Asset asset = std::move(loaded.get());
 
-    for (const auto& buffer : asset.buffers) {
-        if (!std::holds_alternative<fg::sources::Array>(buffer.data)) {
-            return refused("A buffer names another file, and only data inside the file is read.");
-        }
-    }
-
-    for (const auto& image : asset.images) {
-        if (std::holds_alternative<fg::sources::URI>(image.data)) {
-            return refused("A picture names another file, and only data inside the file is read.");
-        }
+    if (auto wrong = attach(asset, folder, bytes)) {
+        return *wrong;
     }
 
     auto say = [&](size_t count, const char* one, const char* many) {
@@ -598,16 +607,15 @@ static Surface surface(const fg::Material& material) {
 }
 
 
-// The model a file's bytes describe.
-static Result<Model> bake(std::span<const std::byte> bytes) {
-    Model model;
-
-    auto parsed = parse(bytes, model.skipped);
-    if (!parsed.ok()) {
-        return parsed.error();
+// The model an opened file describes. left is what was already known to be left out of it.
+static Result<Model> bake(const fg::Asset& asset, const Notes& left, std::stop_token stop) {
+    const Error stopped{"busy", "", "The bake was stopped.", "", ""};
+    if (stop.stop_requested()) {
+        return stopped;
     }
 
-    const fg::Asset& asset = parsed.value();
+    Model model;
+    model.skipped = left;
 
     auto counted = layOut(asset);
     if (!counted.ok()) {
@@ -617,6 +625,10 @@ static Result<Model> bake(std::span<const std::byte> bytes) {
     const Layout& layout = counted.value();
     if (layout.uses.empty()) {
         return refused("The model has no triangles to draw.");
+    }
+
+    if (stop.stop_requested()) {
+        return stopped;
     }
 
     model.vertices.resize(layout.vertices);
@@ -640,12 +652,21 @@ static Result<Model> bake(std::span<const std::byte> bytes) {
     std::vector<const char*> faults(layout.uses.size());
 
     each(layout.uses.size(), [&](size_t at) {
+        if (stop.stop_requested()) {
+            return;
+        }
+
         const Use& use = layout.uses[at];
         int chosen = use.piece->surface < 0 ? plain : use.piece->surface;
 
         model.parts[at] = {use.first, uint32_t(use.piece->corners), chosen};
         faults[at] = fill(asset, use, layout.worlds[use.node], model);
     });
+
+    // A part that was passed over has nothing in it, so this comes before the model is looked at.
+    if (stop.stop_requested()) {
+        return stopped;
+    }
 
     for (const char* fault : faults) {
         if (fault) {
@@ -683,25 +704,85 @@ static Result<Model> bake(std::span<const std::byte> bytes) {
 }
 
 
-// Reads the file and bakes it, naming the file in whatever goes wrong.
-Result<Model> import(const std::filesystem::path& file) {
-    std::string name = platform::spell(file.filename());
+struct Gltf::Held {
+    // The model file's name, which refusals give.
+    std::string name;
+    std::string key;
 
-    auto bytes = read(file);
-    if (!bytes.ok()) {
-        Error error = bytes.error();
-        error.path = name;
+    // Every file read, which the buffers that name one point into.
+    Bytes bytes;
+    fg::Asset asset;
+    Notes left;
+};
+
+
+Gltf::Gltf(std::unique_ptr<Held> held) : held(std::move(held)) {}
+Gltf::Gltf(Gltf&&) noexcept = default;
+Gltf& Gltf::operator=(Gltf&&) noexcept = default;
+Gltf::~Gltf() = default;
+
+
+const std::string& Gltf::key() const { return held->key; }
+
+
+// Reads the model's file and those it names, checks them, and makes the key from their bytes.
+Result<Gltf> Gltf::open(const std::filesystem::path& file) {
+    auto held = std::make_unique<Held>();
+    held->name = platform::spell(file.filename());
+
+    auto refuse = [&](Error error) {
+        error.path = held->name;
         return error;
+    };
+
+    auto source = read(file);
+    if (!source.ok()) {
+        return refuse(source.error());
+    }
+    held->bytes = std::move(source.value());
+
+    auto parsed = parse(held->bytes, file.parent_path(), held->left);
+    if (!parsed.ok()) {
+        return refuse(parsed.error());
+    }
+    held->asset = std::move(parsed.value());
+
+    auto version = std::to_string(importerVersion) + "." + std::to_string(modelVersion);
+    auto start = reinterpret_cast<const uint8_t*>(held->bytes.data());
+    held->key = orrery::key("model", version, {start, held->bytes.size()});
+
+    // With no buffer in a file of its own, fastgltf has a copy of all that baking reads.
+    using View = fg::sources::ByteView;
+    auto outside = [](const fg::Buffer& each) { return std::get_if<View>(&each.data) != nullptr; };
+    if (std::ranges::none_of(held->asset.buffers, outside)) {
+        held->bytes = {};
     }
 
-    auto model = bake(bytes.value());
+    return Gltf(std::move(held));
+}
+
+
+// Bakes what was opened, naming the file in whatever goes wrong.
+Result<Model> Gltf::bake(std::stop_token stop) const {
+    auto model = orrery::bake(held->asset, held->left, stop);
     if (!model.ok()) {
         Error error = model.error();
-        error.path = name;
+        error.path = held->name;
         return error;
     }
 
     return model;
+}
+
+
+// Opens and bakes in one go.
+Result<Model> import(const std::filesystem::path& file) {
+    auto opened = Gltf::open(file);
+    if (!opened.ok()) {
+        return opened.error();
+    }
+
+    return opened.value().bake();
 }
 
 } // namespace orrery
