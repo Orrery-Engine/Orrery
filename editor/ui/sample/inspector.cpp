@@ -60,8 +60,8 @@ static void ring(const Pen& pen, const Box& box) {
 }
 
 
-void sample::inspector(const Pen& pen, const Box& box, ImTextureID picture) {
-    panel(pen, box);
+void sample::inspector(const Pen& pen, const Box& box, const Box& view, ImTextureID picture) {
+    panel(pen, box, view);
 
     float left = box.x + look::side;
     float end = box.right() - look::side;
