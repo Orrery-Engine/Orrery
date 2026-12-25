@@ -502,6 +502,8 @@ TEST CASE:  a lamp lights
 
 lamp.cpp(3): MESSAGE: nothing to see
 
+lamp.cpp(9): MESSAGE: timed: a lamp lit in 3 ms
+
 TEST CASE:  the server answers only on the loopback address
 
 server.cpp(181): MESSAGE: skipped: this machine has no address but the loopback one
@@ -516,6 +518,7 @@ renderer.cpp(84): MESSAGE: gpu() says yes
     $expected = '- the server answers only on the loopback address (this machine has no address but the loopback one)'
     Confirm-That ($LASTEXITCODE -eq 0 -and $said -contains 'tests.exe: test cases run: 11. Skipped: 1.' -and $said -contains $expected) 'a case that says it skipped is counted and named' $said
     Confirm-That ($said -contains 'gpuTests.exe: test cases run: 11. Skipped: 2.' -and $said -contains '- 2 marked skip() in the code') 'cases doctest skipped are counted' $said
+    Confirm-That ($said -contains '- a lamp lit in 3 ms' -and -not "$said".Contains('nothing to see')) 'a figure a case timed is shown' $said
     Set-Content "$build/Testing/Temporary/LastTest.log" "1/2 Testing: unit`n[doctest] test cases:  12 |  12 passed | 0 failed | 0 skipped`n2/2 Testing: gpu`nrenderer.cpp(84): MESSAGE: gpu() says no`n[doctest] test cases:   0 |   0 passed | 0 failed | 13 skipped"
     $said = @(& $summary $build)
     Confirm-That ($LASTEXITCODE -eq 1 -and "$said".Contains('Skipped: 13.') -and "$said".Contains($unchecked) -and "$said".Contains('ORRERY_SOFTWARE=1') -and "$said".Contains("runner's image")) 'a machine with no card fails and says no picture was checked' $said

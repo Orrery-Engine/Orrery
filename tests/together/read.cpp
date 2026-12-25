@@ -244,6 +244,7 @@ TEST_CASE_FIXTURE(Field, "ten thousand objects are read over HTTP") {
     const Json sent = Json::Map{{"jsonrpc", "2.0"}, {"id", 1}, {"result", read.value()}};
     const size_t bytes = orrery::write(sent).size();
     const size_t count = read.value()["objects"].asMap().size();
-    MESSAGE("scene.read of ", count, " objects: ", took * 1000, " ms over HTTP, ", held * 1000,
+    // The build job's summary shows a line that starts with "timed:".
+    MESSAGE("timed: scene.read of ", count, " objects: ", took * 1000, " ms over HTTP, ", held * 1000,
             " ms in hub->run, ", bytes, " bytes");
 }
