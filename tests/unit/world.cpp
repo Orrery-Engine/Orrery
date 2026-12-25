@@ -464,3 +464,33 @@ TEST_CASE_FIXTURE(Fixture, "a copy that fails halfway frees what it had already 
     CHECK_THROWS_AS(world.copy(), std::runtime_error);
     CHECK(Brittle::alive == inWorld);
 }
+
+TEST_CASE_FIXTURE(Fixture, "a world lists the objects that hold a component, in ID order") {
+    orrery::World world(schema);
+    CHECK(world.holding<orrery::Light>().empty());
+
+    auto bare = fresh(), lost = fresh(), gone = fresh();
+    for (auto id : {bare, lost, gone}) {
+        world.create(id, "Thing");
+    }
+    world.add(lost, "light");
+    world.add(gone, "light");
+
+    std::vector<orrery::Id> lamps;
+    for (int each = 0; each < 6; each++) {
+        auto lamp = fresh();
+        world.create(lamp, "Lamp");
+        // Objects with other components are stored apart, and they have to come out in one order.
+        if (each % 2) {
+            world.add(lamp, "transform");
+        }
+        world.add(lamp, "light");
+        lamps.push_back(lamp);
+    }
+    std::ranges::sort(lamps);
+
+    REQUIRE(world.remove(lost, "light").ok());
+    world.destroy(gone);
+
+    CHECK(world.holding<orrery::Light>() == lamps);
+}

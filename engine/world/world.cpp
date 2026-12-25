@@ -276,6 +276,29 @@ void* World::memory(Id id, const Component* component) const {
     return held ? ecs_get_mut_id(store->ecs, found->second.entity, held) : nullptr;
 }
 
+// What holding<T> asks. Nothing for a component that no object has been given.
+std::vector<Id> World::holding(const Component* component) const {
+    std::vector<Id> found;
+    if (!component) {
+        return found;
+    }
+
+    auto known = store->registered.find(component->name);
+    if (known == store->registered.end()) {
+        return found;
+    }
+
+    auto matches = ecs_each_id(store->ecs, known->second.handle);
+    while (ecs_each_next(&matches)) {
+        for (int32_t each = 0; each < matches.count; each++) {
+            found.push_back(store->id(matches.entities[each]));
+        }
+    }
+
+    std::ranges::sort(found);
+    return found;
+}
+
 Result<Json> World::get(Id id, std::string_view component, std::string_view field) const {
     if (!has(id)) return noObject(id);
     auto path = std::string(component) + "." + std::string(field);

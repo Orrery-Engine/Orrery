@@ -129,6 +129,11 @@ FetchContent_Declare(fastgltf
     GIT_TAG 9a4233aec7d4f275fe7d56c5ed91c57ff605a007 # v1.0.3
     BINARY_DIR ${compiled}/fastgltf-build
     SYSTEM EXCLUDE_FROM_ALL)
+FetchContent_Declare(imgui
+    GIT_REPOSITORY https://github.com/ocornut/imgui
+    GIT_TAG b48d1afbe8ee8b238e2961dc363a949dd7304e23 # v1.92.9b-docking
+    BINARY_DIR ${compiled}/imgui-build
+    SYSTEM EXCLUDE_FROM_ALL)
 # The two shader compilers come already built, so they're only unpacked.
 FetchContent_Declare(slang
     URL https://github.com/shader-slang/slang/releases/download/v2026.24.2/slang-2026.24.2-windows-x86_64.zip
@@ -165,7 +170,7 @@ endif()
 # The order matters. NVRHI looks for the DirectX-Headers targets, and fastgltf for simdjson's and
 # simdutf's, at the moment each is configured.
 FetchContent_MakeAvailable(flecs yyjson httplib enkits doctest tracy
-    directxheaders nvrhi sdl simdjson simdutf fastgltf slang dxc)
+    directxheaders nvrhi sdl simdjson simdutf fastgltf imgui slang dxc)
 
 if(DEFINED ready AND NOT FETCHCONTENT_FULLY_DISCONNECTED)
     file(TOUCH ${ready})
@@ -184,3 +189,12 @@ set_target_properties(slang PROPERTIES
 # Only its headers. Slang loads dxcompiler.dll itself.
 add_library(dxc INTERFACE IMPORTED)
 set_target_properties(dxc PROPERTIES INTERFACE_INCLUDE_DIRECTORIES ${dxc_SOURCE_DIR}/inc)
+
+# Dear ImGui has no CMake file of its own either. Its backends are left out, as editor/ui draws with
+# NVRHI and hears a window's input from ours.
+add_library(imgui STATIC
+    ${imgui_SOURCE_DIR}/imgui.cpp
+    ${imgui_SOURCE_DIR}/imgui_draw.cpp
+    ${imgui_SOURCE_DIR}/imgui_tables.cpp
+    ${imgui_SOURCE_DIR}/imgui_widgets.cpp)
+target_include_directories(imgui SYSTEM PUBLIC ${imgui_SOURCE_DIR})

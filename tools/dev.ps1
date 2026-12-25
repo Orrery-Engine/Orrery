@@ -16,13 +16,13 @@ $reminder = 30
 Push-Location "$PSScriptRoot\.."
 try {
     # A mistyped name is answered here, before anybody waits for a build. A name that's a folder, such
-    # as engine/hub or editor, means everything a change in it reaches, and the library named after it
+    # as engine/hub or editor/ui, means everything a change in it reaches, and the library named after it
     # says what that is.
     $library = $null
     if ($command -eq 'test' -and $name -and -not (Test-Path "tests\$name.ps1")) {
         if (Test-Path $name -PathType Container) {
             $folder = $name.Replace('\', '/').TrimEnd('/').ToLower()
-            if ($folder -notmatch '^(engine/\w+|editor)$') {
+            if ($folder -notmatch '^(engine/\w+|editor|editor/ui)$') {
                 throw "'$name' has no library. Run tools/dev.ps1 test with no name."
             }
             $library = ($folder -split '/')[-1]

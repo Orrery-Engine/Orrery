@@ -10,6 +10,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <cstdio>
 #include <functional>
 #include <future>
 #include <map>
@@ -534,5 +535,20 @@ void Window::copy(const std::string& text) {
 
 
 void* Window::handle() const { return state->handle; }
+
+
+// On the window thread. SDL wants a box on its main thread, which is the one it was started on, and
+// that thread also owns any window the box could come up over.
+void alert(const std::string& title, const std::string& text) {
+    std::string why = ask([&]() -> std::string {
+        auto kind = SDL_MESSAGEBOX_ERROR;
+        bool shown = SDL_ShowSimpleMessageBox(kind, title.c_str(), text.c_str(), nullptr);
+        return shown ? "" : SDL_GetError();
+    });
+
+    if (!why.empty()) {
+        std::fprintf(stderr, "%s\n", text.c_str());
+    }
+}
 
 } // namespace orrery::window

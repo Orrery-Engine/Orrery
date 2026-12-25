@@ -80,6 +80,9 @@ public:
     template <class T> T* edit(Id id) { return static_cast<T*>(memory(id, schema.find(typeid(T)))); }
     template <class T> const T* read(Id id) const { return static_cast<const T*>(memory(id, schema.find(typeid(T)))); }
 
+    // The objects that hold a component, sorted by ID. The others aren't visited.
+    template <class T> std::vector<Id> holding() const { return holding(schema.find(typeid(T))); }
+
     std::vector<Id> all() const;           // sorted by ID
     std::vector<Id> children(Id id) const; // sorted by ID
     size_t count() const;
@@ -93,6 +96,7 @@ public:
 
 private:
     void* memory(Id id, const Component* component) const;
+    std::vector<Id> holding(const Component* component) const;
 
     struct Store; // keeps flecs.h, which is very large, out of everything that includes this
     std::unique_ptr<Store> store;
