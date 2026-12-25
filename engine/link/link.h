@@ -9,6 +9,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -20,7 +21,31 @@ struct Change {
     std::string maker, method;
     Json params;
     Id scene;
+    double at = 0; // seconds since 1970. It steps back if the clock is set, so order by seq.
+    Json replaced; // what it took from other makers, each with by, object, path and value, or null
 };
+
+// A scene whole, as the hub held it at seq.
+struct Start {
+    Id scene;
+    uint64_t seq = 0;
+    std::string hash;
+    Json objects; // as scene.read gives them, for fill
+};
+
+// Reads a scene from the hub, by ID or name. A link from the seq it gives misses nothing after it.
+// A refusal comes back as the hub gave it.
+Result<Start> start(
+    int port,
+    std::string_view token,
+    const std::string& maker,
+    std::string_view scene
+);
+
+// What a change means to somebody holding one scene: apply it to the world, leave it, or call
+// start again.
+enum class Reach { world, elsewhere, restart };
+Reach reach(const Change& change, Id scene);
 
 // Follows what a hub applies, on a thread of its own, so that whoever takes the changes never waits on the hub.
 class Link {

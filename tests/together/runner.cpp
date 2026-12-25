@@ -283,6 +283,23 @@ TEST_CASE_FIXTURE(Workspace, "a replay whose recorded hash is wrong prints its r
     CHECK(played.err["got"] == played.out["hash"]);
 }
 
+TEST_CASE_FIXTURE(Workspace, "a replay over a level that has changed since is refused") {
+    REQUIRE(run("scene=Room ticks=60 sample record=" + quoted("run.replay")).exit == 0);
+    orrery::Migrations migrations;
+    orrery::Record added;
+    added.id = right;
+    added.name = "Late";
+    added.version = migrations.latest("object");
+    REQUIRE(orrery::Project::open(folder).value().save(scene, added).ok());
+
+    auto played = run("sample replay=" + quoted("run.replay"));
+
+    CHECK(played.exit == 1);
+    CHECK(played.out.isNull());
+    CHECK(played.err["code"] == Json("stale"));
+    CHECK(played.err["path"] == Json("start"));
+}
+
 TEST_CASE_FIXTURE(Workspace, "twenty processes of one run give one hash") {
     std::set<std::string> hashes;
     for (int each = 0; each < 20; each++) {
@@ -494,6 +511,8 @@ TEST_CASE_FIXTURE(Workspace, "a prefab pulled during a linked run arrives with i
     // The instance, and then its override.
     CHECK(ran.out["edits"] == Json(2));
 
+    // The pull left the instance in the scene, and the recording began without it.
+    files::remove(instance);
     auto played = run("sample replay=" + quoted("run.replay"));
     CHECK(played.exit == 0);
     CHECK(played.out["hash"] == ran.out["hash"]);

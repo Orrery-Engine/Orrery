@@ -1,5 +1,6 @@
 #include "sim/replay.h"
 
+#include "core/hash.h"
 #include "core/json.h"
 
 #include <algorithm>
@@ -31,6 +32,21 @@ static Result<Json> need(const Json& map, const std::string& path, const std::st
     if (!map.has(key)) return invalid(place, want);
     if (!(map[key].*is)()) return mismatch(place, want);
     return map[key];
+}
+
+// A world's hash under a key. Gives back its 16 hex digits.
+static Result<std::string> digits(const Json& file, const std::string& key) {
+    auto held = need(file, "", key, &Json::isText, "16 hex digits");
+    if (!held.ok()) {
+        return held.error();
+    }
+
+    const auto& text = held.value().asText();
+    if (text.size() != 16 || text.find_first_not_of("0123456789abcdef") != std::string::npos) {
+        return invalid(key, "16 hex digits in lower case");
+    }
+
+    return text;
 }
 
 static Result<Frame> readFrame(const Json& value, const std::string& path) {
@@ -68,7 +84,7 @@ Result<Replay> readReplay(std::string_view text) {
     auto parsed = parse(text);
     if (!parsed.ok()) return parsed.error();
     const auto& file = parsed.value();
-    auto shaped = keyed(file, "", {"frames", "hash", "scene", "seed", "ticks"});
+    auto shaped = keyed(file, "", {"frames", "hash", "scene", "seed", "start", "ticks"});
     if (!shaped.ok()) return shaped.error();
     Replay replay;
 
@@ -88,11 +104,13 @@ Result<Replay> readReplay(std::string_view text) {
     if (ticks.value().asInt() < 0) return Error{"range", "ticks", "A run can't be shorter than nothing.", "at least 0", ""};
     replay.ticks = static_cast<uint64_t>(ticks.value().asInt());
 
-    auto hash = need(file, "", "hash", &Json::isText, "16 hex digits");
+    auto hash = digits(file, "hash");
     if (!hash.ok()) return hash.error();
-    replay.hash = hash.value().asText();
-    if (replay.hash.size() != 16 || replay.hash.find_first_not_of("0123456789abcdef") != std::string::npos)
-        return invalid("hash", "16 hex digits in lower case");
+    replay.hash = hash.value();
+
+    auto start = digits(file, "start");
+    if (!start.ok()) return start.error();
+    replay.start = start.value();
 
     auto frames = need(file, "", "frames", &Json::isMap, "a map from ticks to frames");
     if (!frames.ok()) return frames.error();
@@ -120,6 +138,7 @@ Result<std::string> writeReplay(const Replay& replay) {
     file["seed"] = replay.seed;
     file["ticks"] = replay.ticks;
     file["hash"] = replay.hash;
+    file["start"] = replay.start;
     auto& frames = file["frames"] = Json::Map();
 
     for (const auto& [tick, frame] : replay.frames) {
@@ -141,7 +160,17 @@ Result<std::string> writeReplay(const Replay& replay) {
     return text;
 }
 
-uint64_t play(Sim& sim, const Replay& replay) {
+Result<uint64_t> play(Sim& sim, const Replay& replay) {
+    // Before the first tick. Over another level the run ends in another hash with no reason given.
+    auto over = hex(hash(sim.world()));
+    if (over != replay.start) {
+        return Error{"stale",
+                     "start",
+                     "The level has changed since the recording was made. Record the run again.",
+                     replay.start,
+                     over};
+    }
+
     while (sim.tick() < replay.ticks) {
         if (auto found = replay.frames.find(sim.tick()); found != replay.frames.end()) {
             for (const auto& [action, value] : found->second.press) sim.press(action, value);

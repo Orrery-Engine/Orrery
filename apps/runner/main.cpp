@@ -252,7 +252,9 @@ static int playBack(const Typed& typed, const Project& project, const Migrations
     auto game = load(project, std::move(replay.value()), typed.sample, migrations);
     if (!game.ok()) return refuse(game.error());
     Game& run = *game.value();
-    const auto got = hex(play(run.sim, run.recording));
+    const auto played = play(run.sim, run.recording);
+    if (!played.ok()) return refuse(played.error());
+    const auto got = hex(played.value());
     print(run);
     if (got == run.recording.hash) return 0;
     return refuse({"mismatch", "hash", "The replay didn't come out as the recorded run did.", run.recording.hash, got});
@@ -279,6 +281,7 @@ static int run(const Typed& typed, const Project& project, const Migrations& mig
     auto loaded = load(project, fresh, typed.sample, migrations);
     if (!loaded.ok()) return refuse(loaded.error());
     auto game = std::move(loaded.value());
+    game->recording.start = hex(hash(game->world));
     std::optional<Link> link;
     if (found) link.emplace(found->address.port, found->address.token, found->seq, maker);
 
@@ -301,6 +304,7 @@ static int run(const Typed& typed, const Project& project, const Migrations& mig
                 auto again = load(project, fresh, typed.sample, migrations);
                 if (!again.ok()) return refuse(again.error());
                 game = std::move(again.value());
+                game->recording.start = hex(hash(game->world));
                 found = there.value();
                 link.emplace(found->address.port, found->address.token, found->seq, maker);
                 started = platform::now();
