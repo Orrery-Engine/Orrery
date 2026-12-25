@@ -30,6 +30,8 @@ struct Field {
     std::optional<double> least, most;
     std::vector<std::string> choices;
     std::string note;
+    Id::Kind target = Id::Kind::object;    // what a ref may point at
+    std::string unit;                      // for whoever shows the value. Empty for a value with none
     std::function<Json(const void*)> read; // from a component in memory
     std::function<void(void*, const Json&)> write;
 };
@@ -58,7 +60,7 @@ template <class T, class Member> Field field(std::string name, Member T::* membe
             auto id = static_cast<const T*>(object)->*member;
             if (!id) return Json();
             // A system can leave any bits here, and text() has no letter for a kind that doesn't exist. Those read as the bare number.
-            if (id.kind() > Id::Kind::prefab) return Json(id.bits);
+            if (id.kind() > Id::Kind::asset) return Json(id.bits);
             return Json(id.text());
         };
         entry.write = [member](void* object, const Json& value) {
@@ -134,6 +136,13 @@ template <class T> Field colour(std::string name, double (T::*member)[3]) {
 template <class T> Field quat(std::string name, double (T::*member)[4]) {
     Field entry = field(std::move(name), member);
     entry.kind = Field::Kind::quat;
+    return entry;
+}
+
+// A ref that takes an asset's ID and no other kind. Gives back the field.
+template <class T> Field asset(std::string name, Id T::* member) {
+    Field entry = field(std::move(name), member);
+    entry.target = Id::Kind::asset;
     return entry;
 }
 
