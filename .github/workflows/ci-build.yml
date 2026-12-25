@@ -20,7 +20,7 @@ jobs:
             # The libraries' sources, and nothing compiled: a build folder kept between runs could pass on old code. The
             # subbuild folders are how FetchContent knows a source is already there, and without them it clones again.
             # The key is made from every file rules.ps1 reads pins from, and there's no fallback key, so a change to any of
-            # them starts from nothing.
+            # them starts from nothing. libraries.yml saves the same cache on main.
             - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
                   path: |

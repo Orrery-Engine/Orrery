@@ -323,6 +323,7 @@ TEST_CASE_FIXTURE(Scratch, "a second export that's broken leaves the old model u
     checkRefused(models, id, "invalid", "models/box.gltf");
     REQUIRE(models.find(id) != nullptr);
     CHECK(models.find(id)->box.least.x == -0.5);
+    CHECK(models.fault(id).has_value());
     REQUIRE(models.faults().size() == 1);
     CHECK(models.faults()[0].path == "models/box.gltf");
 
@@ -554,4 +555,53 @@ TEST_CASE_FIXTURE(Scratch, "a drawn model stays when its folder is swapped for a
     REQUIRE(models.find(id) != nullptr);
     CHECK(models.find(id)->box.least.x == -0.5);
     CHECK(models.faults().size() == 1);
+}
+
+
+TEST_CASE_FIXTURE(Scratch, "a model that imported has no fault") {
+    Id id = add("box.gltf", box());
+    Models models(project, migrations, cache);
+    waited(models, id);
+
+    CHECK_FALSE(models.fault(id).has_value());
+}
+
+
+TEST_CASE_FIXTURE(Scratch, "a model still importing has no fault") {
+    Id id = add("large.gltf", copies(large));
+    Models models(project, migrations, cache);
+
+    CHECK_FALSE(models.fault(id).has_value());
+    models.find(id);
+    CHECK_FALSE(models.fault(id).has_value());
+}
+
+
+TEST_CASE_FIXTURE(Scratch, "a model that won't import has a fault with its code and file") {
+    Id id = add("notes.glb", "not a model");
+    Models models(project, migrations, cache);
+    CHECK_FALSE(models.wait(id).ok());
+
+    auto fault = models.fault(id);
+    REQUIRE(fault.has_value());
+    CHECK(fault->code == "invalid");
+    CHECK(fault->path == "models/notes.glb");
+}
+
+
+TEST_CASE_FIXTURE(Scratch, "a failed model keeps its fault until an import succeeds") {
+    Id slow = add("large.gltf", copies(large));
+    Id id = add("box.gltf", "half a file");
+    Models models(project, migrations, cache);
+    CHECK_FALSE(models.wait(id).ok());
+
+    // Behind the large one, so the model is still waiting to be imported again when it's asked.
+    models.find(slow);
+    models.changed(id);
+    CHECK(models.fault(id).has_value());
+
+    write("box.gltf", box());
+    models.changed(id);
+    waited(models, id);
+    CHECK_FALSE(models.fault(id).has_value());
 }

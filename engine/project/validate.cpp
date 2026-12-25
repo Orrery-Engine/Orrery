@@ -1,5 +1,6 @@
 #include "project/validate.h"
 
+#include "core/hash.h"
 #include "core/jobs.h"
 #include "core/platform.h"
 #include "project/settings.h"
@@ -25,8 +26,7 @@ static Problem problem(std::string file, const Error& fault) {
     return found;
 }
 
-// A fault Project found in a folder or at a link, whose path is that place.
-static Problem folderProblem(Error fault) {
+Problem folderProblem(Error fault) {
     auto folder = std::exchange(fault.path, "");
     return problem(std::move(folder), fault);
 }
@@ -39,30 +39,12 @@ static Problem refused(std::string file, const Error& fault) {
 
 static Problem notCanonical(const std::string& file) { return {file, 0, "invalid", "", "not canonical"}; }
 
-// One object's file, as far as it could be read. Not called Object, which world.cpp has in this namespace.
-struct Entry {
-    std::string file;
-    Id name; // the ID the file is named by, or empty
-    std::optional<Reading> reading;
-    bool gone = false, canonical = true;
-    // For an instance. Whether its prefab takes it, how many levels it then takes up, and the IDs its inner objects get.
-    bool placeable = true;
-    int height = 1;
-    std::vector<Id> derived;
-    std::vector<Problem> problems;
-
-    // The ID it says it has, or failing that the one it's named by.
-    Id claim() const { return reading && reading->record.id ? reading->record.id : name; }
-    Id parent() const { return reading ? reading->record.parent : Id{}; }
-};
-
-static Entry open(const Project& project, const std::filesystem::path& path, const Schema& schema, const Migrations& migrations) {
+Entry checkObject(const std::filesystem::path& path, const Result<std::string>& text, const Schema& schema, const Migrations& migrations) {
     Entry object;
     object.file = platform::spell(path.generic_wstring());
     auto name = Id::parse(platform::spell(path.stem()));
     if (name.ok() && name.value().kind() == Id::Kind::object) object.name = name.value();
 
-    auto text = project.object(path);
     if (!text.ok()) {
         // Erased since the folder was listed.
         object.gone = text.error().code == "notFound";
@@ -70,6 +52,7 @@ static Entry open(const Project& project, const std::filesystem::path& path, con
         return object;
     }
     object.reading = examine(text.value(), schema, migrations);
+    object.hash = fnv(text.value());
     for (const auto& fault : object.reading->faults) object.problems.push_back(problem(object.file, fault));
 
     // An old file stays old until something writes it, so it's held against its own data laid out our way. So is one with
@@ -82,8 +65,8 @@ static Entry open(const Project& project, const std::filesystem::path& path, con
     return object;
 }
 
-// What an instance says, held against its prefab.
-static void fit(const Project& project, Entry& object, const Prefabs& prefabs, const Schema& schema) {
+// Holds an instance to its prefab, adding what's wrong to object and noting what its inner objects take.
+void fit(const Project& project, Entry& object, const Prefabs& prefabs, const Schema& schema) {
     if (!object.reading || !object.reading->record.prefab) return;
     const Record& record = object.reading->record;
     auto report = [&](const char* code, const std::string& path, std::string detail) {
@@ -251,7 +234,8 @@ static Scan scan(const Project& project, Id scene, const Schema& schema, const M
 
     const auto& files = listed.value().files;
     std::vector<Entry> objects(files.size());
-    each(objects.size(), [&](size_t index) { objects[index] = open(project, files[index], schema, migrations); });
+    // The listing has asked about links, so object reads without asking again.
+    each(files.size(), [&](size_t index) { objects[index] = checkObject(files[index], project.object(files[index]), schema, migrations); });
     std::erase_if(objects, [](const Entry& object) { return object.gone; });
     for (auto& object : objects) fit(project, object, prefabs, schema);
 
@@ -362,6 +346,7 @@ static Scan scan(const Project& project, Id scene, const Schema& schema, const M
         if (kept.contains(claim) && holder.at(claim) == index) {
             // The hub finds a scene from an ID alone, so another scene's file mustn't have these either.
             for (auto derived : object.derived) found.claims.emplace_back(derived, object.file);
+            found.loaded.hashes[claim] = object.hash;
             found.loaded.records.push_back(std::move(object.reading->record));
         }
     }
@@ -370,8 +355,8 @@ static Scan scan(const Project& project, Id scene, const Schema& schema, const M
 }
 
 // What's wrong with a prefab's file.
-static void inspectPrefab(const Project& project, const std::filesystem::path& path, const Schema& schema, const Migrations& migrations,
-                          std::vector<Problem>& problems) {
+void checkPrefab(const Project& project, const std::filesystem::path& path, const Schema& schema, const Migrations& migrations,
+                 std::vector<Problem>& problems) {
     auto file = platform::spell(path.generic_wstring());
     auto text = project.text(path);
     if (!text.ok()) {
@@ -393,8 +378,8 @@ static void inspectPrefab(const Project& project, const std::filesystem::path& p
 }
 
 // What's wrong with project.json, a scene.json or a settings file.
-static void inspect(const Project& project, const Project::Document& document, const Migrations& migrations,
-                    std::vector<Problem>& problems) {
+void checkDocument(const Project& project, const Project::Document& document, const Migrations& migrations,
+                   std::vector<Problem>& problems) {
     auto file = platform::spell(document.file.generic_wstring());
     auto report = [&](const char* code, const std::string& path, std::string detail) {
         problems.push_back({file, 0, code, path, std::move(detail)});
@@ -482,10 +467,10 @@ std::vector<Problem> checkSettings(const Project& project, std::string_view topi
     auto file = std::filesystem::path("settings") / (std::string(topic) + ".json");
     std::vector<Problem> problems;
 
-    // inspect would call a missing file notFound, and a project needn't have one.
+    // checkDocument would call a missing file notFound, and a project needn't have one.
     std::error_code failed;
     if (std::filesystem::exists(project.root() / file, failed)) {
-        inspect(project, {file, "settings", {}}, migrations, problems);
+        checkDocument(project, {file, "settings", {}}, migrations, problems);
     }
 
     return problems;
@@ -504,10 +489,10 @@ std::vector<Problem> validate(const Project& project, const Schema& schema, cons
     std::vector<Use> uses;
     for (const auto& document : contents.documents) {
         if (document.kind == "prefab") {
-            inspectPrefab(project, document.file, schema, migrations, problems);
+            checkPrefab(project, document.file, schema, migrations, problems);
             continue;
         }
-        inspect(project, document, migrations, problems);
+        checkDocument(project, document, migrations, problems);
         if (document.kind != "scene") continue;
 
         auto found = scan(project, document.scene, schema, migrations, prefabs);
