@@ -8,6 +8,14 @@
 
 The scripts the jobs run are in `.github/scripts`, and `tests/rules.ps1` breaks each rule on purpose to see it turned away. `labels.yml` puts department labels on pull requests and has no say in a merge.
 
+## What's kept between runs
+
+The build folder isn't kept. The engine and the tests are compiled from nothing on every run, because a kept build folder could pass on old code.
+
+Two things about the libraries are kept, by `.github/actions/libraries`. One is their sources. The other is what sccache compiled from them. It takes a file from there only when the preprocessed source, the flags and the compiler are the same as when it was saved, so a changed library or a changed flag is compiled again. If the cache is missing, or sccache can't be fetched, the run says so and compiles everything.
+
+A pull request can read what it saved itself and what `main` saved. `libraries.yml` does the saving on `main`, when a merge changes a CMake file. After a new compiler arrives with the runner image, the compiled files don't match any more, and builds are slower until `main` saves again. The latest `libraries` run can be run again by hand for that. The last step of a build prints how many files came from the cache.
+
 ## Adding a suite
 
 Write it as `.github/workflows/ci-<name>.yml` with `on: workflow_call`. In `ci.yml`, give it a job of two lines, its name and `uses:`, and add the name to `needs` on `gate`. A suite left out of `needs` can fail without stopping a merge.
@@ -24,7 +32,7 @@ On 25 December 2026 (run 51739896985, Windows 10.0.26100.34034) a renderer opene
 
 Every picture so far was blank. No shape, light or shadow has been drawn there, and no ray has been traced. The software renderer says it traces rays, and that's only its own word until job 21 traces one.
 
-It costs little so far. The graphics tests took about 0.1 seconds without the debug layer and 0.8 with it. The whole build job took 15:36 with the software renderer alone, against 14:38, 15:20 and 16:23 in three runs without it, so the difference is lost in how much a build varies. That run didn't have the debug layer on for the main test step, so the build's time with both settings hasn't been measured.
+It costs little so far. The graphics tests took about 0.1 seconds without the debug layer and 0.8 with it. The whole build job took 15:36 with the software renderer alone, against 14:38, 15:20 and 16:23 in three runs without it, so the difference is lost in how much a build varies. With both settings on, it has taken 11:52 and 14:29.
 
 A run that checks no picture fails, and the job summary says so. That's any run where `gpuTests.exe` doesn't print `gpu() says yes`. Look first for `ORRERY_SOFTWARE=1` on the test step in `ci-build.yml`. If it's still there, the runner's image may have changed.
 
@@ -38,7 +46,7 @@ A change in a new folder at the top of the repo gets built, unless it's only Mar
 
 A new version of an action arrives as a pull request from Dependabot, once a month and at least a week after the release. It doesn't have to name an issue. If it changes `ci-build.yml`, it costs a Windows build.
 
-A new runner image is the `runs-on` line in `ci-build.yml`, and the cache key a few lines below it. The compiler may change with the image. CMake prints its version in the log of the `tools/dev.ps1 test` step, and the job summary has it too. The Linux jobs name `ubuntu-24.04` in `ci.yml`, `ci-rules.yml`, `ci-lint.yml` and `labels.yml`, and that image will be retired too. Dependabot doesn't change either image.
+A new runner image is the `runs-on` line in `ci-build.yml` and in `libraries.yml`, and the first cache key in `.github/actions/libraries/action.yml`. The compiler may change with the image. CMake prints its version in the log of the `tools/dev.ps1 test` step, and the job summary has it too. The Linux jobs name `ubuntu-24.04` in `ci.yml`, `ci-rules.yml`, `ci-lint.yml` and `labels.yml`, and that image will be retired too. Dependabot doesn't change either image.
 
 Nothing runs on a schedule yet. When a suite does, have it open an issue when it fails, because nobody watches a red run. It'll need `issues: write` for that.
 

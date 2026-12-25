@@ -457,8 +457,8 @@ try {
         '.github/workflows/ci-lint.yml' 'false'
     Confirm-Build 'no change builds nothing' @() 'false'
     foreach ($path in 'engine/core/id.cpp', 'CMakeLists.txt', 'tools/dev.ps1', 'samples/minimal/project.json',
-            '.github/workflows/ci.yml', '.github/workflows/ci-build.yml', '.github/scripts/summary.ps1', 'a-new-folder/x.txt',
-            'engine/docs/x.cpp') {
+            '.github/workflows/ci.yml', '.github/workflows/ci-build.yml', '.github/actions/libraries/action.yml',
+            '.github/scripts/summary.ps1', 'a-new-folder/x.txt', 'engine/docs/x.cpp') {
         Confirm-Build "$path builds" 'README.md', $path 'true'
     }
 

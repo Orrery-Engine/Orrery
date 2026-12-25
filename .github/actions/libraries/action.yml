@@ -1,0 +1,60 @@
+name: libraries
+description: Brings back the libraries' sources and what was compiled from them, and saves both for the next run.
+
+# A step here saves its cache after the job has succeeded, so a failing run keeps nothing. A pull request can read what
+# it saved itself and what main saved, and never another pull request's.
+runs:
+    using: composite
+    steps:
+        # The subbuild folders are how FetchContent knows a source is already there, and without them it clones again.
+        # The key is made from every file rules.ps1 reads pins from, and there's no fallback key, so a change to any of
+        # them starts from nothing.
+        - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          with:
+              path: |
+                  build/dev/_deps/*-src
+                  build/dev/_deps/*-subbuild
+              key: deps-windows-2025-vs2026-${{ hashFiles('**/CMakeLists.txt', '**/*.cmake', '!prototypes/**') }}
+
+        # cmake/deps.cmake compiles the libraries through sccache when it's in build/sccache. Anything that goes wrong here
+        # leaves it out of there, and the libraries are compiled the ordinary way.
+        - name: fetch the compiler cache
+          id: sccache
+          shell: pwsh
+          run: |
+              $release = 'sccache-v0.23.0-x86_64-pc-windows-msvc'
+              $sum = '7c206a459043cedd80071427ab405001db4dc839fef9eb39989f24246d3d201e'
+              $zip = "$env:RUNNER_TEMP/sccache.zip"
+
+              try {
+                  $address = "https://github.com/mozilla/sccache/releases/download/v0.23.0/$release.zip"
+                  Invoke-WebRequest $address -OutFile $zip -TimeoutSec 60
+                  if ((Get-FileHash $zip).Hash -ne $sum) { throw 'Its SHA-256 is not the one we expect.' }
+
+                  Expand-Archive $zip $env:RUNNER_TEMP
+                  $program = "$env:RUNNER_TEMP/$release/sccache.exe"
+                  & $program --version
+                  if ($LASTEXITCODE) { throw "It exited with $LASTEXITCODE." }
+
+                  $studio = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath
+                  $compiler = (Get-Content "$studio/VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt").Trim()
+
+                  $null = New-Item -ItemType Directory -Force build/sccache
+                  Copy-Item $program build/sccache
+              } catch {
+                  "::warning::This run has no compiler cache, so it compiles every library. $_"
+                  exit 0
+              }
+
+              "compiler=$compiler" >> $env:GITHUB_OUTPUT
+
+        # A fallback key is safe here. sccache looks an object up by the preprocessed source, the flags and the compiler,
+        # so an older cache holds fewer answers and no wrong ones. The compiler is in the key as well, or a new one would
+        # find this key taken and nothing it compiled would be saved. build is left out of the hash, as the libraries' own
+        # CMake files may be there by now.
+        - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          if: steps.sccache.outputs.compiler
+          with:
+              path: build/compiled
+              key: compiled-${{ steps.sccache.outputs.compiler }}-${{ hashFiles('**/CMakeLists.txt', '**/*.cmake', '!prototypes/**', '!build/**') }}
+              restore-keys: compiled-${{ steps.sccache.outputs.compiler }}-

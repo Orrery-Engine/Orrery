@@ -1,0 +1,59 @@
+name: libraries
+
+# Saves the libraries' sources and what was compiled from them on main, the one place every pull request can read a
+# cache from. It runs when a merge changes what the caches' keys are made from, or how they're made.
+on:
+    push:
+        branches: [main]
+        paths:
+            - '**/CMakeLists.txt'
+            - '**/*.cmake'
+            - '!prototypes/**'
+            - CMakePresets.json
+            - .github/actions/libraries/**
+            - .github/workflows/libraries.yml
+
+# A later merge has the newer pins, so the run before it is saving something nobody will ask for.
+concurrency:
+    group: libraries
+    cancel-in-progress: true
+
+permissions:
+    contents: read
+
+jobs:
+    save:
+        # The same machine as ci-build.yml, or the compiler and the keys could differ.
+        runs-on: windows-2025-vs2026
+        timeout-minutes: 30
+        # The same as in ci-build.yml, which says why.
+        env:
+            SCCACHE_DIR: ${{ github.workspace }}/build/compiled
+            SCCACHE_CACHE_SIZE: 1G
+            SCCACHE_DIRECT: 'false'
+            SCCACHE_IDLE_TIMEOUT: '0'
+            SCCACHE_IGNORE_SERVER_IO_ERROR: '1'
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - uses: ./.github/actions/libraries
+
+            # The editor links every library, and building it leaves out the test files, the slowest part of a build.
+            - shell: pwsh
+              run: |
+                  $env:Path = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer;$env:Path"
+                  $studio = vswhere -latest -property installationPath
+                  & "$studio\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+
+                  cmake --preset dev
+                  if ($LASTEXITCODE) { exit $LASTEXITCODE }
+                  cmake --build --preset dev --target orrery-editor
+
+            # Stopping the server prints what it counted, and the folder is saved with nobody writing to it.
+            - name: what the compiler cache did
+              if: ${{ !cancelled() }}
+              continue-on-error: true
+              shell: pwsh
+              run: if (Test-Path build/sccache/sccache.exe) { build/sccache/sccache.exe --stop-server }

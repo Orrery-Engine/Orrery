@@ -1,6 +1,6 @@
 name: ci-build
 
-# The engine, built from nothing and tested on Windows.
+# The engine, built from nothing and tested on Windows. Only the libraries can come from an earlier run.
 on:
     workflow_call:
 
@@ -12,21 +12,24 @@ jobs:
         # Named by version, so that the compiler changes when somebody changes this line.
         runs-on: windows-2025-vs2026
         timeout-minutes: 30
+        # sccache reads these. Its faster mode, which SCCACHE_DIRECT turns off, can hand back old code when a header appears.
+        # It would stop after ten quiet minutes and lose its counts. With the last one, a compile goes on without its server
+        # if that dies.
+        env:
+            SCCACHE_DIR: ${{ github.workspace }}/build/compiled
+            SCCACHE_CACHE_SIZE: 1G
+            SCCACHE_DIRECT: 'false'
+            SCCACHE_IDLE_TIMEOUT: '0'
+            SCCACHE_IGNORE_SERVER_IO_ERROR: '1'
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
 
-            # The libraries' sources, and nothing compiled: a build folder kept between runs could pass on old code. The
-            # subbuild folders are how FetchContent knows a source is already there, and without them it clones again.
-            # The key is made from every file rules.ps1 reads pins from, and there's no fallback key, so a change to any of
-            # them starts from nothing.
-            - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-              with:
-                  path: |
-                      build/dev/_deps/*-src
-                      build/dev/_deps/*-subbuild
-                  key: deps-windows-2025-vs2026-${{ hashFiles('**/CMakeLists.txt', '**/*.cmake', '!prototypes/**') }}
+            # The libraries' sources and their compiled files are kept between runs. The engine and the tests are compiled
+            # every time, and the build folder itself is never kept, as one could pass on old code. A library's compiled
+            # file is only taken when its preprocessed source, its flags and the compiler are all the same.
+            - uses: ./.github/actions/libraries
 
             # The runner has no graphics card. The first setting lets the tests that draw use Windows'
             # software renderer, without which they're skipped, and the second turns on the debug layer.
@@ -52,3 +55,10 @@ jobs:
                       Stop-Process -Id $each.Id -Force
                   }
                   if ($left.Count) { exit 1 }
+
+            # Stopping the server prints what it counted, and the folder is saved with nobody writing to it.
+            - name: what the compiler cache did
+              if: ${{ !cancelled() }}
+              continue-on-error: true
+              shell: pwsh
+              run: if (Test-Path build/sccache/sccache.exe) { build/sccache/sccache.exe --stop-server }

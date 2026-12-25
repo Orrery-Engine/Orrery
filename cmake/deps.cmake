@@ -162,10 +162,29 @@ if(DEFINED ready AND EXISTS ${ready})
     file(LOCK ${FETCHCONTENT_BASE_DIR}/lock RELEASE)
 endif()
 
+# CI puts sccache here, in .github/actions/libraries, and compiles the libraries through it. No
+# laptop does. sccache can't keep a file that uses a precompiled header or writes its debug
+# information to a shared .pdb. CMake reads these as each target is made, so the libraries get them
+# and our own targets, made after they're unset, don't.
+set(sccache ${CMAKE_SOURCE_DIR}/build/sccache/sccache.exe)
+if(DEFINED ENV{CI} AND EXISTS ${sccache})
+    set(CMAKE_C_COMPILER_LAUNCHER ${sccache})
+    set(CMAKE_CXX_COMPILER_LAUNCHER ${sccache})
+    set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT Embedded)
+    set(CMAKE_DISABLE_PRECOMPILE_HEADERS ON)
+endif()
+
 # The order matters. NVRHI looks for the DirectX-Headers targets, and fastgltf for simdjson's and
 # simdutf's, at the moment each is configured.
 FetchContent_MakeAvailable(flecs yyjson httplib enkits doctest tracy
     directxheaders nvrhi sdl simdjson simdutf fastgltf slang dxc)
+
+if(DEFINED ENV{CI} AND EXISTS ${sccache})
+    unset(CMAKE_C_COMPILER_LAUNCHER)
+    unset(CMAKE_CXX_COMPILER_LAUNCHER)
+    unset(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT)
+    unset(CMAKE_DISABLE_PRECOMPILE_HEADERS)
+endif()
 
 if(DEFINED ready AND NOT FETCHCONTENT_FULLY_DISCONNECTED)
     file(TOUCH ${ready})
