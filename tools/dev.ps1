@@ -41,7 +41,8 @@ try {
             $taken = $turn.WaitOne($reminder * 1000)
         }
     } catch [System.Threading.AbandonedMutexException] {
-        # The holder was killed. The turn is this build's all the same.
+        # The holder was killed, and the turn has passed to this build all the same.
+        $taken = $true
     }
 
     # Let go before the tests, which are mostly waiting and would queue everybody behind them.
