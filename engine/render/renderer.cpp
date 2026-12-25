@@ -252,3 +252,5 @@ Result<Picture> Renderer::capture(int width, int height) {
 }
 
 } // namespace orrery::render
+
+// A line for timing CI. It never merges.
