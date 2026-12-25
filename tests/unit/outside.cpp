@@ -543,6 +543,35 @@ TEST_CASE_FIXTURE(Edited, "a maker gets past a skipped delete to what was done t
     CHECK(call("remy", "undo").error().detail == "There's nothing to undo.");
 }
 
+TEST_CASE_FIXTURE(Edited, "a skipped change doesn't hide a newer hand edit from another maker's undo") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    call("kit", "object.set", setting(door, "name", "\"Hatch\""));
+    edit(file(lamp), [](Json& held) { held["light"]["lumens"] = 300.0; });
+    edit(file(door), [](Json& held) { held["name"] = "Gate"; });
+    take({file(lamp), file(door)});
+    CHECK(call("remy", "undo").value().has("skipped"));
+
+    CHECK(call("kit", "undo").value().has("skipped"));
+
+    CHECK(got(door)["name"] == Json("Gate"));
+}
+
+TEST_CASE_FIXTURE(Edited, "a skipped move doesn't stop another maker taking back its old parent") {
+    open();
+    const auto shelf = call("otis", "object.create", R"({"name": "Shelf", "scene": "Room"})").value()["id"].asText();
+    REQUIRE(call("remy", "object.set", setting(lamp, "parent", "\"" + shelf + "\"")).ok());
+    REQUIRE(call("remy", "object.set", setting(lamp, "parent", "null")).ok());
+    edit(file(lamp), [](Json& held) { held["parent"] = room; });
+    take({file(lamp)});
+    CHECK(call("remy", "undo").value().has("skipped"));
+    CHECK(call("remy", "undo").value().has("skipped"));
+
+    REQUIRE(call("otis", "undo").ok());
+
+    CHECK_FALSE(has(shelf));
+}
+
 TEST_CASE_FIXTURE(Edited, "a skip over an object put under it from outside names the maker's own") {
     open();
     const auto shelf = call("remy", "object.create", R"({"name": "Shelf", "scene": "Room"})").value()["id"].asText();
@@ -1163,6 +1192,8 @@ TEST_CASE_FIXTURE(Edited, "makers, edits by hand and rescans at once leave the w
         hub->rescan();
     }
     CHECK(listed().empty());
+    // Before the undoing too, which writes files again and could cover a difference.
+    CHECK(reloaded(scene) == hub->hash(scene));
 
     // Nobody may be stuck, so every maker undoes until there's nothing left.
     for (bool undid = true; undid;) {

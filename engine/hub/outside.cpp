@@ -455,7 +455,7 @@ Result<Ok> Hub::adopt(Id scene, const std::vector<Command>& wanted, std::set<dis
         const auto done = apply(world, {command}).value();
         const Applied& applied = done.front();
         record(scene, command, applied, replaced(lost));
-        // No commands to run, as outside never undoes. What it touched is there for an undo it's in the way of to be skipped.
+        // No commands to run, as outside never undoes. What it touched is how another maker's undo finds it in the way.
         stacks.did(command.maker, {scene, latest, {}, applied.touched, {}});
         tell(scene, lost, command.maker);
 
