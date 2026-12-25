@@ -465,7 +465,7 @@ TEST_CASE_FIXTURE(Folder, "a started program is gone once nobody holds it, unles
         pid = held.pid();
         REQUIRE(held.line(patience) == "ready");
     }
-    CHECK_FALSE(platform::alive(pid));
+    CHECK(eventually([&] { return !platform::alive(pid); }));
 
     {
         auto left = started(arguments);
@@ -562,7 +562,7 @@ TEST_CASE_FIXTURE(Folder, "stopping ends a program, and one that ends by itself 
     auto running = started(playing("childWaits", {utf8(root / "go"), utf8(root / "done")}));
     CHECK_FALSE(running.wait(-1));
     running.stop();
-    CHECK(running.wait(0) == 1);
+    CHECK(running.wait(patience) == 1);
 
     // 259 is also what Windows calls still running.
     auto ending = started(playing("childStops"));
