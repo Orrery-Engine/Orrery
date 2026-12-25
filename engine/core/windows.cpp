@@ -357,13 +357,43 @@ struct Program::Running {
         WaitForSingleObject(process.get(), stopLimit);
     }
 
-    // Has the reader take what's in the pipe and end, though something still holds the other end. A cancel does nothing
-    // unless the thread is inside ReadFile, so it's asked until the thread has gone.
+    // Stops the reader, though something still holds the other end of the pipe, and reads what's in it. A cancel does
+    // nothing unless the thread is inside ReadFile, so it's asked until the thread has gone. The emptying is done here,
+    // on the caller's thread, where no cancel can land on it.
     void finish() {
         over = true;
         while (WaitForSingleObject(reader.native_handle(), 1) == WAIT_TIMEOUT) {
             CancelSynchronousIo(reader.native_handle());
         }
+
+        // The thread got there itself when the pipe broke.
+        if (ended) {
+            return;
+        }
+
+        // Only what's there now, as whatever still holds the pipe may print for ever.
+        DWORD waiting = 0;
+        PeekNamedPipe(pipe.get(), nullptr, 0, nullptr, &waiting, nullptr);
+
+        char bytes[4096];
+        DWORD count = 0;
+        while (waiting > 0 && ReadFile(pipe.get(), bytes, std::min<DWORD>(waiting, sizeof(bytes)), &count, nullptr)) {
+            split({bytes, count});
+            waiting -= count;
+        }
+
+        end();
+    }
+
+    // Puts by what's left of the last line, and says there'll be no more.
+    void end() {
+        if (!unfinished.empty()) {
+            keep(std::move(unfinished));
+        }
+
+        std::lock_guard held(mutex);
+        ended = true;
+        printed.notify_all();
     }
 
     // Puts a line by for line to take, dropping the oldest when there's too much.
@@ -419,28 +449,10 @@ struct Program::Running {
             }
         }
 
-        // Only what's there now, as whatever still holds the pipe may print for ever. finish's cancel can land on these
-        // two calls as well, so each is made again.
-        DWORD waiting = 0;
-        while (!PeekNamedPipe(pipe.get(), nullptr, 0, nullptr, &waiting, nullptr) && GetLastError() == ERROR_OPERATION_ABORTED) {
+        // Told to stop, it leaves the rest to finish.
+        if (!over) {
+            end();
         }
-
-        while (waiting > 0) {
-            if (ReadFile(pipe.get(), bytes, std::min<DWORD>(waiting, sizeof(bytes)), &count, nullptr)) {
-                split({bytes, count});
-                waiting -= count;
-            } else if (GetLastError() != ERROR_OPERATION_ABORTED) {
-                break;
-            }
-        }
-
-        if (!unfinished.empty()) {
-            keep(std::move(unfinished));
-        }
-
-        std::lock_guard held(mutex);
-        ended = true;
-        printed.notify_all();
     }
 };
 
