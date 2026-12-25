@@ -116,6 +116,11 @@ Id Scene::read(const World& world, Id object) {
         shapes.try_emplace(after);
     }
 
+    return before == after ? Id{} : before;
+}
+
+
+void Scene::shine(const World& world, Id object) {
     suns.erase(object);
     const Light* light = world.read<Light>(object);
     if (light && light->kind == sunKind) {
@@ -125,8 +130,6 @@ Id Scene::read(const World& world, Id object) {
         Vec3 colour{light->colour[0], light->colour[1], light->colour[2]};
         suns[object] = {toward, colour * light->lux};
     }
-
-    return before == after ? Id{} : before;
 }
 
 
@@ -170,6 +173,9 @@ void Scene::refresh(nvrhi::IDevice& device, nvrhi::ICommandList& commands, const
     for (Id object : world.all()) {
         read(world, object);
     }
+    for (Id object : world.holding<Light>()) {
+        shine(world, object);
+    }
 
     settle(device, commands, held);
 }
@@ -188,6 +194,7 @@ void Scene::changed(nvrhi::IDevice& device,
         if (Id dropped = read(world, object)) {
             left.insert(dropped);
         }
+        shine(world, object);
 
         if (world.has(object)) {
             auto below = world.children(object);

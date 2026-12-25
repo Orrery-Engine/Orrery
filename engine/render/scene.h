@@ -105,9 +105,12 @@ struct Scene {
                  nvrhi::ICommandList& commands, // open, and left open
                  const World& world, std::span<const Id> ids);
 
-    // Reads one object, in place of what was held for it. Gives back the model it has stopped
-    // drawing, empty when there's none.
+    // Reads one object's mesh, in place of what was held for it. Gives back the model it has
+    // stopped drawing, empty when there's none.
     Id read(const World& world, Id object);
+
+    // Reads one object's sun, in place of what was held for it.
+    void shine(const World& world, Id object);
 
     // Lets go of each of these models' shapes that no object draws now, and copies to the card each
     // model that's in and isn't there yet.
