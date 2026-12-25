@@ -2,7 +2,7 @@
 
 Author: Alejandro Vicente Vasquez
 Date: 24 December 2026
-Revision: 11
+Revision: 12
 Status: approved by the owner. Stage 0 is being built.
 
 ## Tags and terms
@@ -93,6 +93,7 @@ The gap is an engine where many makers write to one project and each proves a ch
 6. Zombies2's reload, HUD, audio and zombies can be built to the standard its design asks for.
 7. First-person, third-person, top-down and 2D games use the same engine, with the camera as a component.
 8. Every maker sees every other maker's work in the level as it's made, finished or not. Nobody waits for a hand-over to see it.
+9. A game built on the engine holds its worst frame as well as its average. The causes of hitches that are built into Unreal are designed out, by the promises under Steady frames in section 9.
 
 **Non-goals** (not now)
 
@@ -121,6 +122,7 @@ The gap is an engine where many makers write to one project and each proves a ch
 9. **No duplicate systems.** One game UI system, one lighting path, one object model, one timeline. Interchangeable back ends behind one interface, such as an upscaler per GPU vendor, don't count.
 10. **Budgets are measured.** Each performance budget in section 9 has a benchmark, and a change that breaks a budget fails. The figures are guesses until first measured. After that only the owner changes one.
 11. **One shared level by default.** Makers work in the same live level and see each other's unfinished work. A workspace of one's own is the exception (section 8).
+12. **Nothing a frame can't afford.** Work that could take longer than a frame is done before play, or as jobs off the frame, or in capped pieces across frames. Gameplay code is given no way to stop the game and wait. The promises are under Steady frames in section 9.
 
 The engine's own source follows `.claude/skills/how-we-write-code/SKILL.md`: short whole-word names, one topic per file, and a function or class only where it has earned its place.
 
@@ -303,6 +305,7 @@ Every figure is a target [guess], and nothing has been measured on this laptop. 
 | Headless runner memory on a check scene | 1 GB of RAM, and 1 GB of video memory from its first capture | 2 |
 | Game frame on this laptop, first and second tiers on | 16.6 ms at 835p to 960p internal resolution and 1440p output | 5 |
 | Game video memory, with only the game and Windows running | 6 GB of the GPU's 8 GB | 5 |
+| Worst game frame, with the driver's shader cache cleared first | Not set. The owner sets it after the first measurement. | 2 and 5 |
 
 Video memory allows one full-quality view at a time. The editor's viewport pauses while a windowed runner is in front, and a full-quality capture of a game level runs alone [call].
 
@@ -318,6 +321,24 @@ Design choices aimed at the budgets [call]. None is proven to meet them.
 - Tracy records each benchmark.
 
 Windows can also render captures on its software renderer with no GPU, at a speed nobody has published [summary].
+
+### Steady frames
+
+Big Unreal Engine 5 games hitch on PC, and reviewers still found it in 2025 and 2026 releases after a long shader step had run [source 26]. Some of the causes are content a studio can fix at a price. Four are built into the engine: shaders compiled on the player's machine during play, a garbage collection pass that stops every object for a frame, a spawned actor that has to be finished in one call, and gameplay simulation on one thread [source 26]. The first of those is true of every PC engine, this one included.
+
+No engine can promise a game with no hitches. These seven promises take out the named causes and measure what's left [call]. The owner approved them on 25 December 2026.
+
+1. **Every pipeline is listed by the build and created before play.** A pipeline is a set of compiled shaders with its GPU settings. The build writes out every one the game can ask for, and the game creates them at first launch or while a level loads. A draw that asks for one off the list fails a check.
+2. **A surface picks from a small fixed set of shaders.** It supplies numbers and textures, and nobody writes shader code for one material. That keeps the list in promise 1 short. Doom Eternal has about 500 pipelines. Detroit: Become Human on PC had about 99,500, and compiling them took two minutes on a strong PC and over twenty on a weak one [source 26]. This one is open until test surfaces show the look in section 2 holds, and it's decision 10 in section 14.
+3. **Gameplay code has no blocking load.** A script asks for an asset and is told when it's there.
+4. **Loading, spawning and adding physics bodies have a cap for each frame.** Reading and decoding run as jobs. The steps that have to happen on the main thread are measured and stop at their cap, and the rest wait for the next frame.
+5. **Script garbage collection is driven every frame, and its longest step is measured.** Luau's collector has one step it can't split, which its own documentation says can pause for tens of milliseconds [source 26]. The benchmark measures it with a heap the size of a real game's.
+6. **Engine systems run as jobs on every core. Gameplay scripts start on one thread.** id Tech runs with no main thread and one worker for each core [source 26]. No shipped engine was found that runs many makers' gameplay scripts in parallel, so this design doesn't claim to.
+7. **A benchmark fails on the worst frame.** It runs with the graphics driver's shader cache cleared, as a new player's machine would be. The figure is in the budgets table.
+
+This design doesn't promise a game with no hitches, a game with no shader step, or gameplay scripts on every core. The player's driver compiles the pipelines, and does it again after a driver update. Promises 1 and 2 keep that step short and put it before play.
+
+Not checked [source 26]. That tracing with ray queries leaves no separate ray-tracing pipelines to list, which wants checking against NVRHI and DLSS. Doom Eternal's figure, which is from one 2020 interview read in translation. And whether a fixed set of shaders reaches the look, which research can't settle.
 
 ## 10. The editor
 
@@ -428,6 +449,8 @@ Each stage answers one question and ends in something that runs. No stage has a 
 - **A hub on a network.** Live editing across computers means the hub accepts connections from outside its own machine. That needs sign-in, encryption and a decision about who may run commands, none of which the local hub has [call]. Presence then shows people what each other is looking at, so who may see whom is part of that decision. It is stage 6 work and gets a design of its own first.
 - **History for a live level.** No tool found has both live editing and Git's kind of history, so the hub writing Git's history is new ground [source 25]. GitHub's limits on folder size and push rate, and its review rules, were written for branches that hold still.
 - **Upkeep.** Each library is a dependency somebody has to keep current.
+- **A fixed set of shaders.** Promise 2 under Steady frames limits what a surface can look like. A look outside the set means adding a shader to the engine. If the set grows with every request, the list of pipelines grows with it and the shader step gets long again.
+- **Script garbage.** Luau's collector is the one Unreal fault this engine could rebuild by accident [source 26]. It gets a benchmark in stage 2, when scripts arrive.
 
 ## 14. Open decisions
 
@@ -442,6 +465,7 @@ Approval of this design is the one thing needed to start. The rest can be settle
 7. **Minimum GPU.** Decided by the owner on 24 December 2026: ray tracing is required (RTX 20-series, RX 6000, Arc, or newer). There is one lighting path and no shadow maps.
 8. **Pace.** Stage 0 in one session with a review at each step, or stages 0 to 2 run unattended by many agents. Recommended: stage 0 with review, then unattended.
 9. **Agents as commit authors.** Under the direction in section 8 a game's level history names each maker as the author of their changes, agents included. Orrery's own repository carries no AI co-author lines. To be decided before the hub writes its first commit.
+10. **A fixed set of shaders.** Promise 2 under Steady frames in section 9. Recommended: keep it, once a few test surfaces (skin, cloth, metal, glass) show the look in section 2 holds. To be decided with how a surface becomes a text file, before stage 3. Without it promise 1 still stands, and the shader step grows with every material made.
 
 ## 15. Left to the builder
 
@@ -475,5 +499,6 @@ File extensions and folder layout, the full command list, the wire format betwee
 23. Microsoft, Direct3D 12 residency and memory budgets: https://learn.microsoft.com/en-us/windows/win32/direct3d12/residency
 24. Bevy Solari, a ray-traced renderer in a small engine: https://jms55.github.io/posts/2026-04-12-solari-bevy-0-19
 25. Orrery research report, "Let the hub write Git's history", 24 December 2026: `reports/Version control in game engines.md`
+26. Orrery research report, "Why Unreal Engine 5 games hitch, and what Orrery can do about it", 25 December 2026: `reports/Why Unreal Engine 5 games hitch.md`. It links each fact to Epic's documents, the studios' talks or a review, and lists what it couldn't confirm.
 
 Sources 1 to 18 and 20 to 24 were read by the research pass and not opened again for this document. Source 19 was read in full. Reported by the research pass with the original not opened: the study figures in section 4 (arXiv 2611.39516 and 2609.33678), The Cherno's November code review, the write-up on parallel agents in Godot (ziva.sh), and the library versions and licences behind section 9.
