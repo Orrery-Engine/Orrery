@@ -1,6 +1,7 @@
 # Proves what CI's rules job reads with: the engine's rules, the commit hook, the issue line, what needs a build and
 # the build's summary. Each rule is broken in a small tree of its own to see it turned away, and the near misses are
-# there to see them let through. tools/dev.ps1 test rules runs it, and so does the rules job.
+# there to see them let through. What a pull request's changes reach is tried here too. tools/dev.ps1 test rules runs
+# it, and so does the rules job.
 
 $ErrorActionPreference = 'Stop'
 
@@ -8,6 +9,9 @@ $rules = "$PSScriptRoot/../.github/scripts/rules.ps1"
 $issue = "$PSScriptRoot/../.github/scripts/issue.ps1"
 $builds = "$PSScriptRoot/../.github/scripts/builds.ps1"
 $summary = "$PSScriptRoot/../.github/scripts/summary.ps1"
+$reach = "$PSScriptRoot/../.github/scripts/reach.ps1"
+$owed = "$PSScriptRoot/../.github/scripts/owed.ps1"
+$red = "$PSScriptRoot/../.github/scripts/red.ps1"
 $hooks = (Resolve-Path "$PSScriptRoot/../.githooks").ProviderPath
 $scratch = Join-Path ([IO.Path]::GetTempPath()) "orrery rules $PID"
 $failures = [Collections.Generic.List[string]]::new()
@@ -45,6 +49,7 @@ $clean = @{
         'world/world.h', 'command/command.h'
     'engine/asset/models.h'     = Join-Include 'core/platform.h', 'project/files.h'
     'engine/window/window.h'    = Join-Include 'core/platform.h'
+    'engine/window/window.cpp'  = "#include <SDL3/SDL.h>"
     'engine/render/renderer.h'  = (Join-Include 'core/platform.h', 'describe/shape.h',
         'world/world.h', 'asset/models.h', 'window/window.h') + "`n#include <nvrhi/d3d12.h>"
     'engine/render/direct3d.cpp' = "#include <windows.h>`n#include <directx/d3d12.h>`n" +
@@ -160,6 +165,66 @@ try {
         @{ 'editor/uikit/draw.cpp' = '#include <nvrhi/nvrhi.h>' } 'editor/uikit/draw.cpp:1' $nvrhi
     Confirm-Allowed 'a header with nvrhi further down its path is let through' `
         @{ 'engine/sim/step.cpp' = '#include <other/nvrhi/nvrhi.h>' }
+
+    $sdl = 'includes SDL'
+    foreach ($header in 'SDL3/SDL.h', 'sdl3/sdl_video.h', 'SDL2/SDL.h', 'SDL.h', 'Sdl_Keycode.h') {
+        Confirm-Refused "$header outside window.cpp is turned away" `
+            @{ 'engine/window/keys.cpp' = "#include <$header>" } 'engine/window/keys.cpp:1' $sdl
+    }
+    Confirm-Refused 'SDL in a test is turned away' `
+        @{ 'tests/unit/hub.cpp' = '#include "SDL.h"' } 'tests/unit/hub.cpp:1' $sdl
+    Confirm-Refused 'SDL in a window.cpp of another folder is turned away' `
+        @{ 'engine/sim/window.cpp' = '#include <SDL3/SDL.h>' } 'engine/sim/window.cpp:1' $sdl
+    Confirm-Allowed 'headers of our own whose names start with sdl are let through' `
+        @{ 'engine/sim/step.cpp' = "#include `"sim/sdl_keys.h`"`n#include `"sdlnames.h`"" }
+
+    $spelled = 'spells a path into engine'
+    foreach ($header in 'engine/hub/hub.h', '../engine/hub/hub.h', '../../engine/hub/hub.h', './../Engine/hub/hub.h',
+            '..\..\engine\hub\hub.h') {
+        Confirm-Refused "a test including $header is turned away" `
+            @{ 'tests/unit/hub.cpp' = "#include `"$header`"" } 'tests/unit/hub.cpp:1' $spelled
+    }
+    foreach ($path in 'editor/ui/draw.cpp', 'editor/pick.cpp', 'apps/hub/more.cpp', 'bench/time.cpp') {
+        Confirm-Refused "$path reaching into engine is turned away" `
+            @{ $path = '#include "../../engine/hub/hub.h"' } "${path}:1" $spelled
+    }
+    Confirm-Allowed 'a folder whose name only ends in engine is let through' `
+        @{ 'tests/unit/hub.cpp' = "#include `"../myengine/hub.h`"`n#include <other/engine/hub.h>" }
+
+    foreach ($path in 'tests/unit/hub.cpp', 'apps/hub/more.cpp', 'bench/time.cpp') {
+        Confirm-Refused "$path reaching editor with dots is turned away" `
+            @{ $path = '#include "../../editor/session.h"' } "${path}:1" 'reaches editor by dots'
+    }
+    Confirm-Allowed 'editor spelled from the library, and dots inside editor, are let through' `
+        @{ 'tests/unit/hub.cpp' = '#include "editor/session.h"'; 'editor/ui/more.cpp' = '#include "../session.h"' }
+
+    # Two test files with a type of one name.
+    function Confirm-Clash($name, $first, $second, $place) {
+        $files = @{ 'tests/unit/a.cpp' = $first; 'tests/unit/b.cpp' = $second }
+        if ($place) {
+            Confirm-Refused $name $files $place 'tests/unit/a.cpp'
+        } else {
+            Confirm-Allowed $name $files
+        }
+    }
+
+    $folders = "struct Folders {`n    int count;`n};"
+    $hidden = "namespace {`n`n$folders`n`n} // namespace"
+    Confirm-Clash 'one type name in two test files is turned away' $folders $folders 'tests/unit/b.cpp:1'
+    foreach ($start in 'class Folders {', 'union Folders {', 'enum Folders { one };', 'enum class Folders : int {',
+            'template <int number> struct Folders {', 'struct Folders final : Base {') {
+        Confirm-Clash "a second $start is turned away" $folders $start 'tests/unit/b.cpp:1'
+    }
+    Confirm-Clash 'a type after a closed unnamed namespace is turned away' $folders "$hidden`n$folders" 'tests/unit/b.cpp:8'
+    Confirm-Clash 'a type after a one-line unnamed namespace is turned away' $folders "namespace {`nint count;`n}`n$folders" 'tests/unit/b.cpp:4'
+    Confirm-Clash 'a type in an unnamed namespace is let through' $folders $hidden
+    Confirm-Clash 'a function closing inside an unnamed namespace doesn''t end it' $folders "namespace {`n`nvoid run() {`n}`n$folders`n} // namespace"
+    foreach ($near in 'struct Folders;', 'enum class Folders : int;', 'struct Folders folders;', 'struct Folders made{};',
+            '    struct Folders {', '// struct Folders {', 'struct folders {', 'struct FoldersToo {') {
+        Confirm-Clash "$near beside the type is let through" $folders $near
+    }
+    Confirm-Allowed 'one type name in a test and in the engine is let through' `
+        @{ 'tests/unit/a.cpp' = $folders; 'engine/hub/more.cpp' = $folders }
 
     Confirm-Refused 'core including from describe is turned away' `
         @{ 'engine/core/json.h' = '#include "describe/shape.h"' } 'engine/core/json.h:1' "core can't include from describe"
@@ -457,7 +522,8 @@ try {
         '.github/workflows/ci-lint.yml' 'false'
     Confirm-Build 'no change builds nothing' @() 'false'
     foreach ($path in 'engine/core/id.cpp', 'CMakeLists.txt', 'tools/dev.ps1', 'samples/minimal/project.json',
-            '.github/workflows/ci.yml', '.github/workflows/ci-build.yml', '.github/scripts/summary.ps1', 'a-new-folder/x.txt',
+            '.github/workflows/ci.yml', '.github/workflows/ci-build.yml', '.github/scripts/summary.ps1', '.github/scripts/reach.ps1',
+            '.github/scripts/run.ps1', '.github/scripts/builds.ps1', 'a-new-folder/x.txt',
             'engine/docs/x.cpp') {
         Confirm-Build "$path builds" 'README.md', $path 'true'
     }
@@ -531,6 +597,118 @@ renderer.cpp(84): MESSAGE: gpu() says yes
     Set-Content "$build/Testing/Temporary/LastTest.log" "1/2 Testing: hubTests`n[doctest] test cases:  12 |  12 passed | 0 failed | 0 skipped`n2/2 Testing: gpu`n[doctest] test cases:  11 |  11 passed | 0 failed | 2 skipped"
     $said = @(& $summary $build)
     Confirm-That ($LASTEXITCODE -eq 1 -and "$said".Contains($unchecked)) 'a graphics run that never says it can draw fails' $said
+
+    # What a change reaches, asked of made-up ctest and ninja text. Each test has the libraries it's labelled with.
+    $labelled = [ordered]@{
+        hubTests    = 'core', 'hub'
+        editorTests = 'core', 'editor'
+        cli         = 'core', 'hub'
+        gpu         = 'core', 'render'
+        links       = 'core', 'hub', 'editor', 'render'
+    }
+    $listed = @($labelled.Keys | ForEach-Object {
+            @{ name = $_; properties = @(@{ name = 'LABELS'; value = @($labelled[$_]) }) }
+        })
+    $ctest = @{ tests = $listed } | ConvertTo-Json -Depth 5
+    $ninja = @(
+        'tests/CMakeFiles/hubTests.dir/unit/hub.cpp.obj: CXX'
+        'tests/CMakeFiles/editorTests.dir/unit/tree.cpp.obj: CXX'
+        'tests/CMakeFiles/gpuTests.dir/gpu/renderer.cpp.obj: CXX'
+        'tests/CMakeFiles/testMain.dir/unit/main.cpp.obj: CXX'
+    ) -join "`r`n"
+
+    function Confirm-Reach($name, [string[]]$paths, $build, $run) {
+        $said = & $reach $paths $ctest $ninja
+        $passed = -not $said.full -and "$($said.build)" -ceq $build -and "$($said.run)" -ceq $run
+        Confirm-That $passed $name ($said | ConvertTo-Json -Compress)
+    }
+
+    function Confirm-Everything($name, [string[]]$paths, $words, $asked = $ctest) {
+        $said = & $reach $paths $asked $ninja
+        $passed = $said.full -and -not $said.build -and $said.why.StartsWith('Covers everything') -and $said.why.Contains($words)
+        Confirm-That $passed $name ($said | ConvertTo-Json -Compress)
+    }
+
+    Confirm-Reach 'one library runs its tests' 'engine/hub/hub.cpp' 'hubReach' 'hubTests cli links'
+    Confirm-Reach 'two libraries run both lots' 'engine/hub/hub.cpp', 'editor/ui/draw.h' 'hubReach editorReach' 'hubTests editorTests cli links'
+    Confirm-Reach 'a library and a test file' 'engine/render/scene.cpp', 'tests/unit/tree.cpp' 'renderReach editorTests' 'editorTests gpu links'
+    Confirm-Reach 'a test file alone runs its program' 'tests/unit/hub.cpp' 'hubTests' 'hubTests'
+    Confirm-Reach 'a graphics test file runs gpu' 'tests/gpu/renderer.cpp' 'gpuTests' 'gpu'
+    Confirm-Reach 'a document beside a change is passed over' 'docs/ci.md', 'engine/hub/notes.md', 'tests/unit/hub.cpp' 'hubTests' 'hubTests'
+
+    $said = & $reach 'engine/hub/hub.cpp' $ctest $ninja
+    $sentence = 'Covers hubTests, cli and links, as this changes engine/hub. Skips editorTests and gpu, which nothing changed here can reach.'
+    Confirm-That ($said.why -ceq $sentence) 'a narrowed run says what it covers and skips' $said.why
+
+    foreach ($path in 'engine/pch.h', 'apps/hub/main.cpp', 'samples/minimal/project.json', 'shaders/mesh.slang',
+            'tests/pch.h', 'tests/unit/models/box.gltf', 'CMakeLists.txt', 'tests/CMakeLists.txt', 'cmake/deps.cmake',
+            'engine/hub/CMakeLists.txt', 'engine/render/slang.cmake', 'tools/dev.ps1', '.github/workflows/ci.yml',
+            '.github/scripts/reach.ps1', '.github/scripts/builds.ps1', 'a-new-folder/x.cpp', 'Engine/hub/hub.cpp', 'engine/Hub/hub.cpp',
+            'engine/physics/body.cpp', 'tests/unit/main.cpp', 'tests/unit/gone.cpp') {
+        Confirm-Everything "$path runs everything" $path "this changes $path"
+    }
+    Confirm-Everything 'one unknown path beside a known one runs everything' 'engine/hub/hub.cpp', 'tools/dev.ps1' 'tools/dev.ps1'
+    Confirm-Everything 'no path left runs everything' 'README.md' 'no changed file'
+    Confirm-Everything 'text from ctest that can''t be read runs everything' 'engine/hub/hub.cpp' "couldn't be worked out" 'not json'
+    Confirm-Everything 'a ctest that names no test runs everything' 'engine/hub/hub.cpp' 'Covers everything' '{"tests":[]}'
+
+    # Whether main owes a full run after a merge.
+    function Confirm-Owed($name, $same, [string[]]$paths, [string[]]$titles, $run, $words) {
+        $said = & $owed $same $paths $titles
+        Confirm-That ($said.run -is [bool] -and $said.run -eq $run -and $said.why.Contains($words)) $name ($said | ConvertTo-Json -Compress)
+    }
+
+    $source = 'engine/hub/hub.cpp'
+    Confirm-Owed 'a merge whose own run skipped tests owes a full run' $true $source 'Skipped some tests' $true 'skipped some'
+    Confirm-Owed 'a merge whose own run covered every test owes nothing' $true $source 'Ran every test' $false 'covered every test'
+    Confirm-Owed 'a full run among several gates is enough' $true $source @('', 'Skipped some tests', 'Ran every test') $false 'covered every test'
+    Confirm-Owed 'a merge that changes no build owes nothing' $true @('docs/ci.md', 'README.md') @() $false 'nothing in it'
+    Confirm-Owed 'a merge whose gate says nothing owes a full run' $true $source @() $true "doesn't say"
+    Confirm-Owed 'a title gate never writes owes a full run' $true $source 'ran every test' $true "doesn't say"
+    Confirm-Owed 'a branch that was behind owes a full run, whatever its gate said' $false $source 'Ran every test' $true 'up to date'
+    Confirm-Owed 'a push that is no merge owes a full run, documents or not' $false 'docs/ci.md' @() $true 'up to date'
+
+    $gate = Get-Content "$PSScriptRoot/../.github/workflows/ci.yml" -Raw
+    foreach ($title in 'true = ''Skipped some tests''', 'false = ''Ran every test''') {
+        Confirm-That ($gate.Contains($title)) "gate writes the title that owed.ps1 reads: $title" 'ci.yml has another'
+    }
+
+    # What the issue about a red main says.
+    $page = 'https://example.com/runs/7'
+    $said = & $red 'Merge pull request #61 from someone/`$(whoami) @everyone' 'abc1234' $page 'failure'
+    $passed = $said.title -ceq 'main is red' -and $said.body.StartsWith('The merge of #61 (abc1234) got a full run on `main`, and it failed.')
+    Confirm-That ($passed -and $said.body.Contains("($page)")) 'a red main names the merge and links the run' $said.body
+    Confirm-That (-not ($said.body -match 'whoami|everyone')) "a branch's name stays out of the issue" $said.body
+    $said = & $red "Set the lamp`n`nMerge pull request #61 from x" 'abc1234' $page 'cancelled'
+    $passed = $said.body.StartsWith('Commit abc1234 got') -and $said.body.Contains('ran out of time')
+    Confirm-That $passed 'a run that was cut off, for a commit that is no merge, says both' $said.body
+
+    # The summary, with what run.ps1 leaves behind. Each log is a run of the named tests.
+    function Get-Summary($full, $planned, $logged) {
+        @{ full = $full; why = 'Ran some.'; run = @($planned) } | ConvertTo-Json | Set-Content "$build/reach.json"
+        $log = foreach ($each in $logged) {
+            "1/1 Testing: $each"
+            if ($each -cmatch 'Tests$') { '[doctest] test cases:  2 |  2 passed | 0 failed | 0 skipped' }
+        }
+        Set-Content "$build/Testing/Temporary/LastTest.log" $log
+        & $summary $build
+    }
+
+    $said = @(Get-Summary $false 'hubTests', 'cli' 'hubTests')
+    Confirm-That ($LASTEXITCODE -eq 1 -and "$said".Contains('cli was meant to run')) 'a planned test missing from the log fails' $said
+    $said = @(Get-Summary $false 'hubTests', 'cli' 'hubTests', 'cli')
+    Confirm-That ($LASTEXITCODE -eq 0 -and $said[0] -ceq 'Ran some.' -and -not "$said".Contains('gpuTests')) 'a gpu test that was skipped on purpose passes' $said
+    $said = @(Get-Summary $false 'links' 'links')
+    Confirm-That ($LASTEXITCODE -eq 0) 'a narrowed run with no test program passes' $said
+    $said = @(Get-Summary $false 'gpu' 'gpu')
+    Confirm-That ($LASTEXITCODE -eq 1 -and "$said".Contains('gpuTests.exe: there is no count')) 'a planned gpu test still has to count its cases' $said
+    $said = @(Get-Summary $true 'hubTests' 'hubTests')
+    Confirm-That ($LASTEXITCODE -eq 1 -and "$said".Contains('gpuTests.exe: there is no count')) 'a full run still asks for gpuTests' $said
+
+    Remove-Item "$build/reach.json"
+    Set-Content "$build/Testing/Temporary/LastTest.log" "1/2 Testing: hubTests`n[doctest] test cases:  2 |  2 passed | 0 failed | 0 skipped"
+    $said = @(& $summary $build)
+    Confirm-That ($LASTEXITCODE -eq 1 -and "$said".Contains('gpuTests.exe: there is no count')) 'with no reach.json the summary is as strict as before' $said
 } finally {
     $env:GITHUB_ACTIONS = $onGitHub
     if (Test-Path -LiteralPath $scratch) { Remove-Item -LiteralPath $scratch -Recurse -Force }

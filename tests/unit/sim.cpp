@@ -68,6 +68,7 @@ Replay record(uint64_t seed, bool edited = true) {
     crowd(game);
     orrery::Random random(9);
     Replay replay{Id::make(Id::Kind::scene, random), seed, 600, {}, ""};
+    replay.start = orrery::hex(orrery::hash(game.world));
 
     while (game.sim.tick() < replay.ticks) {
         auto tick = game.sim.tick();
@@ -177,8 +178,24 @@ TEST_CASE("a recorded run plays back to the same hash twenty times") {
     for (int each = 0; each < 20; each++) {
         Game game(replay.seed);
         crowd(game);
-        CHECK(orrery::hex(orrery::play(game.sim, replay)) == replay.hash);
+        CHECK(orrery::hex(orrery::play(game.sim, replay).value()) == replay.hash);
     }
+}
+
+TEST_CASE("playing a replay over another world is refused before the first tick") {
+    auto replay = record(5);
+    Game game(replay.seed);
+    crowd(game);
+    game.world.set(ids(1)[0], "wander", "speed", 2.0);
+    const auto before = game.sim.hash();
+
+    auto refused = orrery::play(game.sim, replay);
+
+    REQUIRE_FALSE(refused.ok());
+    CHECK(refused.error().code == "stale");
+    CHECK(refused.error().path == "start");
+    CHECK(game.sim.tick() == 0);
+    CHECK(game.sim.hash() == before);
 }
 
 TEST_CASE("an object made by an edit with no ID gets the same one every run") {
@@ -200,7 +217,7 @@ TEST_CASE("a replay survives being written and read back") {
     CHECK(orrery::writeReplay(read.value()).value() == text);
     Game game(read.value().seed);
     crowd(game);
-    CHECK(orrery::hex(orrery::play(game.sim, read.value())) == replay.hash);
+    CHECK(orrery::hex(orrery::play(game.sim, read.value()).value()) == replay.hash);
 }
 
 TEST_CASE("the largest seed there is comes back from a replay file unchanged") {
@@ -214,6 +231,7 @@ TEST_CASE("a recording is refused only when it's too long to be read back") {
     orrery::Random random(9);
     Replay replay{Id::make(Id::Kind::scene, random), 1, 10, {}, "0123456789abcdef"};
     const auto renamed = set(ids(1)[0], "name", std::string(longName, 'a'));
+    replay.start = replay.hash;
 
     replay.frames[0].edits = {renamed};
     auto text = orrery::writeReplay(replay);
@@ -228,7 +246,8 @@ TEST_CASE("a recording is refused only when it's too long to be read back") {
 }
 
 TEST_CASE("a replay file with something wrong in it is refused where the fault is") {
-    const std::string good = R"("scene": "s_000000000001", "seed": 1, "ticks": 10, "hash": "0123456789abcdef")";
+    const std::string good =
+        R"("scene": "s_000000000001", "seed": 1, "ticks": 10, "hash": "0123456789abcdef", "start": "fedcba9876543210")";
     auto file = [&](const std::string& frames) { return "{" + good + ", \"frames\": " + frames + "}"; };
     // The good file with one of its values swapped.
     auto with = [&](const std::string& from, const std::string& to) {
@@ -256,6 +275,10 @@ TEST_CASE("a replay file with something wrong in it is refused where the fault i
         {with("\"ticks\": 10", "\"ticks\": -1"), "range", "ticks"},
         {with("0123456789abcdef", "0123456789ABCDEF"), "invalid", "hash"},
         {with("0123456789abcdef", "0123"), "invalid", "hash"},
+        {with(", \"start\": \"fedcba9876543210\"", ""), "invalid", "start"},
+        {with("fedcba9876543210", "FEDCBA9876543210"), "invalid", "start"},
+        {with("fedcba9876543210", "fedc"), "invalid", "start"},
+        {with("\"fedcba9876543210\"", "7"), "mismatch", "start"},
         {file("[]"), "mismatch", "frames"},
         {file(R"({"07": {}})"), "invalid", "frames.07"},
         {file(R"({"-1": {}})"), "invalid", "frames.-1"},
@@ -339,10 +362,11 @@ TEST_CASE("a prefab made and placed in one tick goes in, and a replay does the s
     CHECK(live.world.has(made[1]));
 
     orrery::Random random(9);
-    const Replay replay{Id::make(Id::Kind::scene, random), 1, 1, {{0, {{}, {make, place}}}}, ""};
     Game again;
     wanderer(again.world, made[0]);
+    const auto began = orrery::hex(orrery::hash(again.world));
+    const Replay replay{Id::make(Id::Kind::scene, random), 1, 1, {{0, {{}, {make, place}}}}, "", began};
 
-    CHECK(orrery::play(again.sim, replay) == live.sim.hash());
+    CHECK(orrery::play(again.sim, replay).value() == live.sim.hash());
     CHECK(again.world.has(made[1]));
 }

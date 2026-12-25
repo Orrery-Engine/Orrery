@@ -38,3 +38,5 @@ Editors and git write a file in several steps, and reading it halfway through gi
 ## Lessons
 
 When makers can undo, test it by letting several of them loose on a few objects and then undoing everything back to the starting hash. In Task 10 our undo rules looked complete on paper, and two gaps came out while building them. A run like that caught the worse one, where an ID used twice let one maker's undo delete another's object with nobody told. Match the exact words of "There's nothing to undo." in such a test, because other refusals share its `notFound` code and the first version was fooled by one.
+
+A test that lets makers and hand edits loose together has to compare the world with the disk before it calls `rescan`. In Task 12 the many-maker test ended with one, which put right whatever the race had broken, and the check it was meant to prove could be taken out without it noticing.

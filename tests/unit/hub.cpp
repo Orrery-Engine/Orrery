@@ -951,6 +951,19 @@ TEST_CASE_FIXTURE(Desk, "a create stays while another maker's move needs it as a
     CHECK(files::exists(file(shelf)));
 }
 
+TEST_CASE_FIXTURE(Desk, "a move can't be undone into a loop that another maker has made") {
+    open();
+    REQUIRE(call("remy", "object.set", setting(lamp, "parent", "null")).ok());
+    REQUIRE(call("kit", "object.set", setting(room, "parent", "\"" + lamp + "\"")).ok());
+    auto refused = call("remy", "undo");
+    CHECK(refused.error().code == "conflict");
+    CHECK(refused.error().got == room);
+    CHECK(refused.error().detail.find("kit") == 0);
+    REQUIRE(call("kit", "undo").ok());
+    REQUIRE(call("remy", "undo").ok());
+    CHECK(call("kit", "object.get", idOnly(lamp)).value()["parent"] == Json(room));
+}
+
 TEST_CASE_FIXTURE(Desk, "a move can be undone after another maker deleted something under what moved") {
     open();
     auto hall = call("remy", "object.create", R"({"name": "Hall", "scene": "Room"})").value()["id"].asText();
