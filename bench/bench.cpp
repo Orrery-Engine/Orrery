@@ -11,6 +11,9 @@
 
 namespace orrery::bench {
 
+Result<Figures> hubMemory();
+Result<Figures> roundTrip();
+Result<Figures> runnerStart();
 Result<Figures> rebuild();
 
 
@@ -23,6 +26,9 @@ struct Benchmark {
 
 // The budgets are the design's, spec rule 10.
 static const Benchmark table[] = {
+    {"hubMemory", "MB", {{"memory", 200}}, hubMemory},
+    {"roundTrip", "ms", {{"median", 1}, {"p99", 16.6}}, roundTrip},
+    {"runnerStart", "ms", {{"median", 300}}, runnerStart},
     {"rebuild", "s", {{"median", 5}}, rebuild},
 };
 
