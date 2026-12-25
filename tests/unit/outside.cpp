@@ -413,13 +413,188 @@ TEST_CASE_FIXTURE(Edited, "a command from a maker called outside is refused") {
     CHECK(refused.error().path == "maker");
 }
 
-TEST_CASE_FIXTURE(Edited, "an edit from outside stops another maker undoing what it wrote over") {
+TEST_CASE_FIXTURE(Edited, "an undo goes past a change that was written over from outside") {
+    open();
+    const auto name = got(door)["name"];
+    call("remy", "object.set", setting(door, "name", "\"Hatch\""));
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    edit(file(lamp), [](Json& held) { held["light"]["lumens"] = 300.0; });
+    take({file(lamp)});
+    const auto files = snapshot(folder);
+    const auto logged = log().size();
+
+    const auto skipped = call("remy", "undo").value();
+
+    CHECK(skipped["skipped"] == Json("Your change to Lamp was skipped, as an edit made outside the hub since stands in its way. "
+                                     "Undo again for the one before it."));
+    CHECK(skipped["seq"] == Json(3));
+    CHECK(value(lamp, "light", "lumens") == Json(300.0));
+    CHECK(log().size() == logged);
+    CHECK(snapshot(folder) == files);
+
+    REQUIRE(call("remy", "undo").ok());
+    CHECK(got(door)["name"] == name);
+}
+
+TEST_CASE_FIXTURE(Edited, "an undo goes past a change to an object that was deleted from outside") {
+    open();
+    const auto name = got(door)["name"];
+    call("remy", "object.set", setting(door, "name", "\"Hatch\""));
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    files::remove(file(lamp));
+    take({file(lamp)});
+
+    const auto skipped = call("remy", "undo").value()["skipped"].asText();
+
+    CHECK(skipped.find("Your change to " + lamp + " was skipped") == 0);
+    CHECK_FALSE(has(lamp));
+    REQUIRE(call("remy", "undo").ok());
+    CHECK(got(door)["name"] == name);
+}
+
+TEST_CASE("another maker's write wins over an edit from outside, whoever is named first or wrote last") {
+    // kit is ahead of outside by name and remy behind it.
+    for (const bool kitUndoes : {false, true}) {
+        for (const bool outsideLast : {false, true}) {
+            CAPTURE(kitUndoes);
+            CAPTURE(outsideLast);
+            const std::string mine = kitUndoes ? "kit" : "remy", theirs = kitUndoes ? "remy" : "kit";
+            Edited desk;
+            desk.open();
+            desk.call(mine, "object.set", setting(lamp, "light.lumens", "450"));
+            const auto byHand = [&] {
+                edit(desk.file(lamp), [](Json& held) { held["light"]["lumens"] = 300.0; });
+                desk.take({desk.file(lamp)});
+            };
+            if (!outsideLast) byHand();
+            desk.call(theirs, "object.set", setting(lamp, "light.lumens", "400"));
+            if (outsideLast) byHand();
+
+            const auto refused = desk.call(mine, "undo");
+
+            REQUIRE_FALSE(refused.ok());
+            CHECK(refused.error().code == "conflict");
+            CHECK(refused.error().detail.find(theirs) == 0);
+            REQUIRE(desk.call(theirs, "undo").ok());
+            CHECK(desk.call(mine, "undo").value().has("skipped"));
+            CHECK(desk.value(lamp, "light", "lumens") == Json(300.0));
+        }
+    }
+}
+
+TEST_CASE_FIXTURE(Edited, "a redo goes past a change that was written over from outside") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    REQUIRE(call("remy", "undo").ok());
+    edit(file(lamp), [](Json& held) { held["light"]["lumens"] = 300.0; });
+    take({file(lamp)});
+
+    const auto skipped = call("remy", "redo").value();
+
+    CHECK(skipped["skipped"] == Json("Your change to Lamp was skipped, as an edit made outside the hub since stands in its way. "
+                                     "Redo again for the one after it."));
+    CHECK(value(lamp, "light", "lumens") == Json(300.0));
+    CHECK(call("remy", "redo").error().detail == "There's nothing to redo.");
+}
+
+TEST_CASE_FIXTURE(Edited, "a change that was skipped isn't there to undo or redo again") {
     open();
     call("remy", "object.set", setting(lamp, "light.lumens", "450"));
     edit(file(lamp), [](Json& held) { held["light"]["lumens"] = 300.0; });
     take({file(lamp)});
-    CHECK(call("remy", "undo").error().code == "conflict");
+
+    CHECK(call("remy", "undo").value().has("skipped"));
+
+    CHECK(call("remy", "undo").error().detail == "There's nothing to undo.");
+    CHECK(call("remy", "redo").error().detail == "There's nothing to redo.");
+}
+
+TEST_CASE_FIXTURE(Edited, "a skipped change still stops another maker's older undo writing over it") {
+    open();
+    const auto light = "{\"id\": \"" + lamp + "\", \"component\": \"light\"}";
+    call("kit", "object.set", setting(lamp, "light.kind", "\"spot\""));
+    call("kit", "object.set", setting(lamp, "light.kind", "\"sun\""));
+    REQUIRE(call("remy", "object.remove", light).ok());
+    REQUIRE(call("remy", "object.add", light).ok());
+    edit(file(lamp), [](Json& held) { held["light"]["lumens"] = 300.0; });
+    take({file(lamp)});
+    CHECK(call("remy", "undo").value().has("skipped"));
+    CHECK(call("remy", "undo").value().has("skipped"));
+
+    CHECK(call("kit", "undo").value().has("skipped"));
+    CHECK(call("kit", "undo").value().has("skipped"));
+
+    CHECK(value(lamp, "light", "kind") == Json()); // the default, as Remy's light had it
     CHECK(value(lamp, "light", "lumens") == Json(300.0));
+}
+
+TEST_CASE_FIXTURE(Edited, "a maker gets past a skipped delete to what was done to the object before") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    REQUIRE(call("remy", "object.delete", idOnly(lamp)).ok());
+    files::remove(file(room));
+    take({file(room)});
+
+    CHECK(call("remy", "undo").value().has("skipped"));
+    const auto before = call("remy", "undo");
+
+    REQUIRE(before.ok());
+    CHECK(before.value().has("skipped"));
+    CHECK(call("remy", "undo").error().detail == "There's nothing to undo.");
+}
+
+TEST_CASE_FIXTURE(Edited, "a skipped change doesn't hide a newer hand edit from another maker's undo") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    call("kit", "object.set", setting(door, "name", "\"Hatch\""));
+    edit(file(lamp), [](Json& held) { held["light"]["lumens"] = 300.0; });
+    edit(file(door), [](Json& held) { held["name"] = "Gate"; });
+    take({file(lamp), file(door)});
+    CHECK(call("remy", "undo").value().has("skipped"));
+
+    CHECK(call("kit", "undo").value().has("skipped"));
+
+    CHECK(got(door)["name"] == Json("Gate"));
+}
+
+TEST_CASE_FIXTURE(Edited, "a skipped move doesn't stop another maker taking back its old parent") {
+    open();
+    const auto shelf = call("otis", "object.create", R"({"name": "Shelf", "scene": "Room"})").value()["id"].asText();
+    REQUIRE(call("remy", "object.set", setting(lamp, "parent", "\"" + shelf + "\"")).ok());
+    REQUIRE(call("remy", "object.set", setting(lamp, "parent", "null")).ok());
+    edit(file(lamp), [](Json& held) { held["parent"] = room; });
+    take({file(lamp)});
+    CHECK(call("remy", "undo").value().has("skipped"));
+    CHECK(call("remy", "undo").value().has("skipped"));
+
+    REQUIRE(call("otis", "undo").ok());
+
+    CHECK_FALSE(has(shelf));
+}
+
+TEST_CASE_FIXTURE(Edited, "a skip over an object put under it from outside names the maker's own") {
+    open();
+    const auto shelf = call("remy", "object.create", R"({"name": "Shelf", "scene": "Room"})").value()["id"].asText();
+    spill(file(first), object(first, "Book", under(shelf)));
+    take({file(first)});
+
+    const auto skipped = call("remy", "undo").value()["skipped"].asText();
+
+    CHECK(skipped.find("Your change to Shelf was skipped") == 0);
+    CHECK(has(shelf));
+    CHECK(has(first));
+}
+
+TEST_CASE_FIXTURE(Edited, "a skip over a parent deleted from outside names the maker's own object") {
+    open();
+    REQUIRE(call("remy", "object.set", setting(lamp, "parent", "null")).ok());
+    files::remove(file(room));
+    take({file(room)});
+
+    const auto skipped = call("remy", "undo").value()["skipped"].asText();
+
+    CHECK(skipped.find("Your change to Lamp was skipped") == 0);
+    CHECK_FALSE(got(lamp).has("parent"));
 }
 
 TEST_CASE_FIXTURE(Edited, "a new scene's files bring the scene and its objects with them") {
@@ -673,7 +848,11 @@ TEST_CASE_FIXTURE(Edited, "a lamp that becomes an instance can't be half undone"
     CHECK(told[0]["gone"] == Json(true));
     CHECK(told[0]["by"] == Json("outside"));
 
-    CHECK(call("remy", "undo").error().code == "conflict");
+    const auto files = snapshot(folder);
+    const auto before = hub->hash(scene);
+    CHECK(call("remy", "undo").value().has("skipped"));
+    CHECK(snapshot(folder) == files);
+    CHECK(hub->hash(scene) == before);
     CHECK(got(lamp)["prefab"] == Json(crateId));
     CHECK(has(Desk::lid(lamp)));
     CHECK(listed().empty());
@@ -934,7 +1113,7 @@ TEST_CASE_FIXTURE(Edited, "makers, edits by hand and rescans at once leave the w
             while (!edited) {
                 const auto id = pool[random() % pool.size()];
                 const auto light = "{\"id\": \"" + id + "\", \"component\": \"light\"}";
-                switch (random() % 7) {
+                switch (random() % 9) {
                 case 0:
                     call(name, "object.set", setting(id, "light.lumens", std::to_string(1 + random() % 700)));
                     break;
@@ -956,6 +1135,12 @@ TEST_CASE_FIXTURE(Edited, "makers, edits by hand and rescans at once leave the w
                 case 6:
                     call(name, "object.create",
                          "{\"name\": \"Box\", \"scene\": \"Room\", \"id\": \"" + box + "\", \"prefab\": \"p_222222222222\"}");
+                    break;
+                case 7:
+                    call(name, "undo");
+                    break;
+                case 8:
+                    call(name, "redo");
                     break;
                 }
             }
@@ -1007,6 +1192,23 @@ TEST_CASE_FIXTURE(Edited, "makers, edits by hand and rescans at once leave the w
         hub->rescan();
     }
     CHECK(listed().empty());
+    // Before the undoing too, which writes files again and could cover a difference.
+    CHECK(reloaded(scene) == hub->hash(scene));
+
+    // Nobody may be stuck, so every maker undoes until there's nothing left.
+    for (bool undid = true; undid;) {
+        undid = false;
+        for (int maker = 0; maker < makers; maker++) undid = call("maker" + std::to_string(maker), "undo").ok() || undid;
+    }
+    for (int maker = 0; maker < makers; maker++) {
+        auto left = call("maker" + std::to_string(maker), "undo");
+        REQUIRE_FALSE(left.ok());
+        CAPTURE(maker);
+        CAPTURE(left.error().code);
+        CAPTURE(left.error().path);
+        CAPTURE(left.error().detail);
+        CHECK(left.error().detail == "There's nothing to undo.");
+    }
     CHECK(reloaded(scene) == hub->hash(scene));
     CHECK(replayed() == hub->hash(scene));
 }

@@ -1,7 +1,8 @@
 name: ci
 
-# A pull request's files are read and linted on Linux, and it's built and tested on Windows if the build could change.
-# gate is the one check a merge waits for. Merging runs nothing again, so main has to be up to date before a merge.
+# A pull request's files are read and linted on Linux, and what its changes reach is built and tested on Windows.
+# gate is the one check a merge waits for. main.yml runs everything after the merge of a pull request that skipped some tests,
+# and relies on the branch having been up to date.
 on:
     pull_request:
         # Marking a draft ready has to start the build, and ready_for_review isn't among the types listened to unasked.
@@ -44,6 +45,9 @@ jobs:
               env:
                   NEEDS: ${{ toJSON(needs) }}
                   DRAFT: ${{ github.event.pull_request.draft }}
+                  # It names changed paths, so it comes in here and never into the script's text.
+                  COVERED: ${{ needs.build.outputs.covered }}
+                  SKIPPED: ${{ needs.build.outputs.skipped }}
               run: |
                   $needs = $env:NEEDS | ConvertFrom-Json -AsHashtable
                   $answer = $needs.rules.outputs.build
@@ -60,4 +64,7 @@ jobs:
                           "::error::The $job job ended in $result. Look at its log, or at the job it waits for if it was skipped."
                       }
                   }
+                  # After the merge, main.yml reads the title to tell whether a full run is owed. owed.ps1 knows these two.
+                  $title = @{ true = 'Skipped some tests'; false = 'Ran every test' }["$env:SKIPPED"]
+                  if (-not $failed -and $title) { "::notice title=${title}::$env:COVERED" }
                   exit [int]$failed

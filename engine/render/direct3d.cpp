@@ -2,6 +2,7 @@
 #include "render/direct3d.h"
 
 #include "core/platform.h"
+#include "render/device.h"
 
 #include <nvrhi/d3d12.h>
 #include <nvrhi/validation.h>
@@ -12,6 +13,7 @@
 #include <dxgidebug.h>
 
 #include <algorithm>
+#include <atomic>
 #include <mutex>
 #include <utility>
 
@@ -26,6 +28,22 @@ using nvrhi::RefCountPtr;
 // it without the flag.
 constexpr UINT microsoft = 0x1414;
 constexpr UINT basicRender = 0x8c;
+
+
+// The waitable object is how a Direct3D 12 program says how many frames may queue, and hears when
+// there's room for another. Every ResizeBuffers has to be given the same flags.
+constexpr UINT swapFlags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+
+// Milliseconds present waits for the screen before it goes on without it, so that a screen that
+// has stopped refreshing can't stop the program.
+constexpr DWORD longestWait = 1000;
+
+// Refreshes a second for a screen that won't say.
+constexpr DWORD usualRate = 60;
+
+
+// How many swap chains there are.
+std::atomic<int> chainCount = 0;
 
 
 // Messages arrive on whichever thread made the call that caused them, so the list has a lock.
@@ -127,6 +145,26 @@ bool displayOnly(LUID luid) {
 }
 
 
+// Seconds a show takes up on the screen the window is on, or on most of. It's asked at every show,
+// at under a tenth of a millisecond, as a window can be moved and a screen's rate changed.
+double period(HWND window) {
+    MONITORINFOEXW screen{};
+    screen.cbSize = sizeof(screen);
+    GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &screen);
+
+    DEVMODEW mode{};
+    mode.dmSize = sizeof(mode);
+    EnumDisplaySettingsW(screen.szDevice, ENUM_CURRENT_SETTINGS, &mode);
+
+    // It's still 0 when the call failed, and 1 means that the driver hasn't said.
+    DWORD rate = mode.dmDisplayFrequency > 1 ? mode.dmDisplayFrequency : usualRate;
+
+    // One more than the rate, as Windows gives 59.94 as 59. Held to a rate below the screen's own,
+    // a loop would miss a refresh every second.
+    return 1.0 / (rate + 1);
+}
+
+
 // Every card Windows lists, once each, with none of them asked about rays yet.
 std::vector<Card> cards() {
     UINT flags = debug().on ? DXGI_CREATE_FACTORY_DEBUG : 0;
@@ -214,7 +252,195 @@ void reportLiveObjects() {
     reports->ClearStoredMessages(DXGI_DEBUG_ALL);
 }
 
+// The one place that says what a card that has gone is told as.
+Error gone() {
+    const char* advice = "The graphics card was reset or taken away. Start this again.";
+    return {"notFound", "gpu", advice, "", ""};
+}
+
 } // namespace
+
+
+// The swap chains. DXGI may send the window's thread a message from these calls and wait for the
+// answer. SDL's thread gives it, as that thread never waits on ours.
+
+struct direct3d::Chain {
+    RefCountPtr<IDXGISwapChain3> swap;
+    RefCountPtr<ID3D12CommandQueue> queue;
+    RefCountPtr<ID3D12Fence> passed; // signalled after whatever the queue holds
+    HANDLE reached = nullptr;        // the event passed sets
+    UINT64 count = 0;
+    HANDLE room = nullptr;  // signalled when the chain can take another frame
+    HANDLE timer = nullptr; // signalled when the last show's time is up
+    double slot = 0;        // the last show's, in platform::now's seconds
+
+    Chain() { chainCount++; }
+
+    ~Chain() {
+        if (timer) {
+            CloseHandle(timer);
+        }
+        if (room) {
+            CloseHandle(room);
+        }
+        if (reached) {
+            CloseHandle(reached);
+        }
+        chainCount--;
+    }
+};
+
+
+// Makes a flip model swap chain on NVRHI's queue, with room for one frame in line.
+Result<std::shared_ptr<direct3d::Chain>> direct3d::chain(nvrhi::IDevice& device, // for its queue
+                                                         void* window, int width, int height) {
+    Error refused{"notFound", "window",
+                  "The graphics card couldn't draw into this window. Restart the program, or "
+                  "update its driver.",
+                  "", ""};
+
+    UINT flags = debug().on ? DXGI_CREATE_FACTORY_DEBUG : 0;
+    RefCountPtr<IDXGIFactory2> factory;
+    if (FAILED(CreateDXGIFactory2(flags, IID_PPV_ARGS(&factory)))) {
+        return refused;
+    }
+
+    // A buffer is in the format of an eye's picture, so that putting one in the other is a copy.
+    // Nothing is scaled: while a window and its buffers differ in size, the picture stays as it is
+    // at the top left.
+    DXGI_SWAP_CHAIN_DESC1 description{};
+    description.Width = UINT(width);
+    description.Height = UINT(height);
+    description.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    description.SampleDesc.Count = 1;
+    description.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    description.BufferCount = UINT(swapBuffers);
+    description.Scaling = DXGI_SCALING_NONE;
+    description.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    description.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+    description.Flags = swapFlags;
+
+    ID3D12CommandQueue* queue = device.getNativeObject(nvrhi::ObjectTypes::D3D12_CommandQueue);
+    ID3D12Device* card = device.getNativeObject(nvrhi::ObjectTypes::D3D12_Device);
+    auto handle = static_cast<HWND>(window);
+    RefCountPtr<IDXGISwapChain1> first;
+    auto made = std::make_shared<Chain>();
+    made->queue = queue;
+    made->reached = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    // An ordinary timer is late by up to 15 ms, which is several refreshes of a fast screen.
+    DWORD precise = CREATE_WAITABLE_TIMER_HIGH_RESOLUTION;
+    DWORD access = TIMER_MODIFY_STATE | SYNCHRONIZE;
+    made->timer = CreateWaitableTimerExW(nullptr, nullptr, precise, access);
+    if (FAILED(card->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&made->passed)))) {
+        return refused;
+    }
+    if (FAILED(factory->CreateSwapChainForHwnd(queue, handle, &description, // windowed
+                                               nullptr, nullptr, &first)) ||
+        FAILED(first->QueryInterface(IID_PPV_ARGS(&made->swap)))) {
+        return refused;
+    }
+
+    // Or DXGI takes the window full screen on Alt+Enter, behind the program's back.
+    factory->MakeWindowAssociation(handle, DXGI_MWA_NO_ALT_ENTER);
+
+    // One frame in line, not DXGI's three, so that what somebody drags is seen a refresh later.
+    // The object starts signalled, and that's taken here so that the first present waits like the
+    // rest.
+    made->swap->SetMaximumFrameLatency(1);
+    made->room = made->swap->GetFrameLatencyWaitableObject();
+    WaitForSingleObject(made->room, longestWait);
+
+    return made;
+}
+
+
+// A present is work on the queue that comes after NVRHI's last fence, so waitForIdle returns with
+// a buffer still in use. This signals behind it. An event that's already due is set at once.
+void direct3d::finish(Chain& chain) {
+    chain.queue->Signal(chain.passed, ++chain.count);
+    if (SUCCEEDED(chain.passed->SetEventOnCompletion(chain.count, chain.reached))) {
+        WaitForSingleObject(chain.reached, INFINITE);
+    }
+}
+
+
+// The swap chain keeps its own reference, so none is handed over.
+void* direct3d::buffer(Chain& chain, int index) {
+    RefCountPtr<ID3D12Resource> found;
+    chain.swap->GetBuffer(UINT(index), IID_PPV_ARGS(&found));
+    return found.Get();
+}
+
+
+int direct3d::current(const Chain& chain) { return int(chain.swap->GetCurrentBackBufferIndex()); }
+
+
+bool direct3d::resize(Chain& chain, int width, int height) {
+    UINT buffers = UINT(swapBuffers);
+
+    return SUCCEEDED(chain.swap->ResizeBuffers(buffers, UINT(width), UINT(height), // pixels
+                                               DXGI_FORMAT_UNKNOWN, swapFlags));
+}
+
+
+double direct3d::slot(double last, double period, double now) {
+    double next = last + period;
+    double earliest = now - period;
+
+    return std::max(next, earliest);
+}
+
+
+// Present and the wait for room keep time with the screen on most machines. A driver told to leave
+// vertical sync off lets both through at once, so each show is held to a slot as well. The slot is
+// kept by a timer, as WaitForVBlank has no limit and two windows would each wait a refresh.
+bool direct3d::present(Chain& chain) {
+    if (FAILED(chain.swap->Present(1, 0))) {
+        return false;
+    }
+
+    WaitForSingleObject(chain.room, longestWait);
+
+    HWND window = nullptr;
+    chain.swap->GetHwnd(&window);
+    chain.slot = slot(chain.slot, period(window), platform::now());
+
+    // Below zero is a time from now, in units of 100 nanoseconds.
+    LARGE_INTEGER due{};
+    due.QuadPart = LONGLONG((platform::now() - chain.slot) * 1e7);
+    if (due.QuadPart < 0 && SetWaitableTimer(chain.timer, &due, 0, nullptr, nullptr, FALSE)) {
+        WaitForSingleObject(chain.timer, longestWait);
+    }
+
+    return true;
+}
+
+
+std::optional<Error> direct3d::removed(nvrhi::IDevice& device) {
+    ID3D12Device* card = device.getNativeObject(nvrhi::ObjectTypes::D3D12_Device);
+    if (SUCCEEDED(card->GetDeviceRemovedReason())) {
+        return std::nullopt;
+    }
+
+    return gone();
+}
+
+
+void direct3d::lose(Renderer& renderer) {
+    ID3D12Device* card = device(renderer).getNativeObject(nvrhi::ObjectTypes::D3D12_Device);
+
+    // Every card that traces rays has this interface.
+    RefCountPtr<ID3D12Device5> testable;
+    if (SUCCEEDED(card->QueryInterface(IID_PPV_ARGS(&testable)))) {
+        testable->RemoveDevice();
+    }
+}
+
+
+bool direct3d::alive(void* window) { return IsWindow(static_cast<HWND>(window)); }
+
+
+int direct3d::chains() { return chainCount; }
 
 
 // Every card here, the software one included.
@@ -306,6 +532,11 @@ Result<direct3d::Device> direct3d::open(bool software) {
         return chosen.error();
     }
     const Card& card = found[chosen.value()];
+
+    // It can go between being asked about rays and being opened.
+    if (FAILED(card.device->GetDeviceRemovedReason())) {
+        return gone();
+    }
 
     D3D12_COMMAND_QUEUE_DESC direct{};
     RefCountPtr<ID3D12CommandQueue> queue;

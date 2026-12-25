@@ -1,9 +1,20 @@
 # Writes what the build job should show without opening its log: the compiler, how many test cases ran, and which were
 # skipped. A skip nobody sees is how a test stops running for good. It exits 1 when it can't show that a case ran,
-# since a test program exits 0 when it runs none, and when gpuTests.exe doesn't say it could draw.
+# since a test program exits 0 when it runs none, and when gpuTests.exe doesn't say it could draw. It opens with what
+# run.ps1 left in reach.json, and fails when a test that was meant to run isn't in the log. With no reach.json,
+# everything is taken to have been meant to run.
 param([string]$build = 'build/dev')
 
 $ErrorActionPreference = 'Stop'
+
+$reach = $null
+if (Test-Path "$build/reach.json") { $reach = Get-Content "$build/reach.json" -Raw -Encoding utf8 | ConvertFrom-Json }
+if ($reach) {
+    $reach.why
+    ''
+}
+# A run that left something out on purpose, which is the only kind that's let off anything below.
+$narrowed = $reach -and -not $reach.full
 
 $found = Get-ChildItem "$build/CMakeFiles/*/CMakeCXXCompiler.cmake" -ErrorAction SilentlyContinue |
     Select-String 'CMAKE_CXX_COMPILER_VERSION "([^"]+)"' | Select-Object -First 1
@@ -25,6 +36,7 @@ if (-not (Test-Path $log)) {
 # tests/gpu/renderer.cpp, in the case that lists every GPU, so change the two together.
 $counts = @{}
 $skipped = [ordered]@{}
+$started = @()
 $program = ''
 $name = ''
 $drew = $false
@@ -34,6 +46,7 @@ $timed = [Collections.Generic.List[string]]::new()
 foreach ($line in Get-Content $log -Encoding utf8) {
     if ($line -match '^\d+/\d+ Testing: (\S+)$') {
         $program = $Matches[1]
+        $started += $program
         $name = ''
         if ($program -ceq 'gpu') { $program = 'gpuTests' }
         if ($program -cmatch 'Tests$') { $skipped[$program] = [Collections.Generic.List[string]]::new() }
@@ -51,12 +64,21 @@ foreach ($line in Get-Content $log -Encoding utf8) {
 # that it could draw: a machine with no card skips the tests that draw and still passes, so a run like that has checked
 # no picture. A missing line counts as a no.
 $failed = $false
-if (-not @($skipped.Keys | Where-Object { $_ -cne 'gpuTests' })) {
+foreach ($each in @($reach.run)) {
+    if ($each -and $each -cnotin $started) {
+        ''
+        "$each was meant to run and isn't in the log, so it never started."
+        $failed = $true
+    }
+}
+if (-not $narrowed -and -not @($skipped.Keys | Where-Object { $_ -cne 'gpuTests' })) {
     ''
     'No test program is in the log but the graphics one, if that. The step above says why.'
     $failed = $true
 }
-if (-not $skipped.Contains('gpuTests')) { $skipped['gpuTests'] = [Collections.Generic.List[string]]::new() }
+if (-not $narrowed -and -not $skipped.Contains('gpuTests')) {
+    $skipped['gpuTests'] = [Collections.Generic.List[string]]::new()
+}
 
 foreach ($each in $skipped.Keys) {
     $file = "$each.exe"
