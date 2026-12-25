@@ -88,6 +88,16 @@ private:
 // caller knows where the bytes came from.
 Result<Picture> decode(std::span<const uint8_t> file);
 
+// A picture's width and height in pixels.
+struct Sides {
+    int width = 0, height = 0;
+};
+
+// The sides of a PNG or a JPEG, from its own header. No pixels are read and the rest of the file
+// isn't looked at, so decode can still refuse it. invalid for bytes Windows can't open, range for
+// a side over sideLimit. path in a refusal is empty.
+Result<Sides> measure(std::span<const uint8_t> file);
+
 // Writes a PNG. invalid for a picture with no pixels or not filled, range for a side over
 // sideLimit.
 Result<std::vector<uint8_t>> encode(const Picture& picture);

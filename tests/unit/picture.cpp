@@ -418,6 +418,42 @@ TEST_CASE("a JPEG reads at its own size") {
 }
 
 
+TEST_CASE("a PNG and a JPEG give their sides") {
+    auto png = platform::measure(edgePng());
+    REQUIRE(png.ok());
+    CHECK(png.value().width == 4);
+    CHECK(png.value().height == 3);
+
+    auto photo = platform::measure(jpeg());
+    REQUIRE(photo.ok());
+    CHECK(photo.value().width == 8);
+    CHECK(photo.value().height == 8);
+}
+
+
+TEST_CASE("a PNG with damaged pixels still gives its sides") {
+    // A byte in the middle of the picture data, which starts 41 bytes in.
+    Bytes file = edgePng();
+    file[60] ^= 1;
+    REQUIRE_FALSE(platform::decode(file).ok());
+
+    auto sides = platform::measure(file);
+    REQUIRE(sides.ok());
+    CHECK(sides.value().width == 4);
+}
+
+
+TEST_CASE("sides over the limit, or of no picture, aren't given") {
+    auto wide = platform::measure(widePng());
+    REQUIRE_FALSE(wide.ok());
+    CHECK(wide.error().code == "range");
+
+    auto none = platform::measure(Bytes{'n', 'o'});
+    REQUIRE_FALSE(none.ok());
+    CHECK(none.error().code == "invalid");
+}
+
+
 TEST_CASE("a side of 16,384 reads") {
     auto picture = platform::decode(written(flat(16384, 1, 50)));
 
