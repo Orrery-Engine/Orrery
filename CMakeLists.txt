@@ -151,8 +151,8 @@ target_link_libraries(ui PUBLIC core window render imgui PRIVATE nvrhi dwrite d2
 set(roomCopy ${CMAKE_BINARY_DIR}/front-room.png)
 add_custom_command(OUTPUT ${roomCopy}
     COMMAND ${CMAKE_COMMAND} -E copy
-        ${CMAKE_SOURCE_DIR}/prototypes/editor/front-room.png ${roomCopy}
-    DEPENDS ${CMAKE_SOURCE_DIR}/prototypes/editor/front-room.png)
+        ${CMAKE_SOURCE_DIR}/editor/ui/sample/front-room.png ${roomCopy}
+    DEPENDS ${CMAKE_SOURCE_DIR}/editor/ui/sample/front-room.png)
 add_custom_target(samplePicture DEPENDS ${roomCopy})
 add_dependencies(ui samplePicture)
 
