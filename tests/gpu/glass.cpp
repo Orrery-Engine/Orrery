@@ -1,11 +1,6 @@
 // The sample's glass, with the room's picture still under it and then moving.
 #include "editor.h"
 
-#include <cstdlib>
-#include <filesystem>
-#include <fstream>
-#include <string>
-
 using namespace orrery;
 
 namespace {
@@ -14,20 +9,6 @@ namespace {
 struct Bare {
     int left = 820, top = 460, right = 1200, bottom = 630;
 };
-
-
-// The sheet once a script has been played.
-Picture played(const Temporary& folder, const std::string& script) {
-    std::filesystem::create_directories(folder.path);
-    auto steps = folder.path / "test.script";
-    auto shot = folder.path / "test.png";
-    std::ofstream(steps, std::ios::binary) << script;
-
-    auto ended = edit({"--sheet", "--size", "1920x1080", "--script", platform::spell(steps), "--shot", platform::spell(shot)});
-    INFO(ended.printed);
-    REQUIRE(ended.code == 0);
-    return saved(shot);
-}
 
 
 // How many pixels of the bare part aren't the same in both, in any of their colours.

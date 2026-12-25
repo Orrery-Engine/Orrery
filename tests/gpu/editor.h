@@ -8,6 +8,8 @@
 #include "core/platform.h"
 
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <span>
 #include <string>
 #include <vector>
@@ -49,4 +51,19 @@ inline orrery::Picture saved(const std::filesystem::path& file) {
     auto picture = orrery::platform::decode(encoded);
     REQUIRE(picture.ok());
     return picture.value();
+}
+
+
+// The sheet at 1920 by 1080 once a script has been played.
+inline orrery::Picture played(const Temporary& folder, const std::string& script) {
+    std::filesystem::create_directories(folder.path);
+    auto steps = folder.path / "test.script";
+    auto shot = folder.path / "test.png";
+    std::ofstream(steps, std::ios::binary) << script;
+
+    using orrery::platform::spell;
+    auto ended = edit({"--sheet", "--size", "1920x1080", "--script", spell(steps), "--shot", spell(shot)});
+    INFO(ended.printed);
+    REQUIRE(ended.code == 0);
+    return saved(shot);
 }
