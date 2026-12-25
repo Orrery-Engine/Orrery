@@ -17,7 +17,7 @@
 namespace orrery {
 
 // In levels, counting an object at the top as one. flecs is built for 128, and somewhere past 3000 it overflows the stack.
-inline constexpr int depthLimit = 100;
+inline constexpr int depthLimit = 99;
 
 // Where an object came from, when a prefab made it.
 struct Origin {
