@@ -59,6 +59,8 @@ In Editor, anything a person will see goes past the tester and both reviewers as
 
 Once the head is satisfied and the pull request is marked ready, one report goes up. The head doesn't wait for CI. The chief engineer watches the gate from there, and hands out the next job without waiting for it either. When the gate is green, the chief engineer reads the report beside the brief, writes the job into the ledger and merges. When it's red, the lines that failed go back to the head as a small job. The line-by-line read is the head's. The chief engineer reads the code where the report points: a choice somebody might question, a risk, a fault that was sent back. A job that sets what every other job is judged by, such as the checks CI runs, gets read in full. A second full read of every job at the top would mean everything is read twice, and the whole stage gets a read from Quality at the end.
 
+While jobs are out, the chief engineer looks at every one of them each half hour. A list that says a builder is running isn't enough to go on. On 26 December 2026 one showed as running for 83 minutes after it had stopped doing anything, and two looks passed it by. So the look is at the folder: the newest file changed, the newest program built, and whether anything started from that folder is running. A job with none of the three for half an hour is asked after through its head straight away. If it's still quiet at the next look, the chief engineer stops the builder, writes pick-up notes and hands the job back to the same head.
+
 ## When to stop and ask
 
 Ask one level up, and ask early. A builder who isn't sure what the brief means asks the head before building. A head who needs a decision that neither the brief nor the design gives asks the chief engineer.
