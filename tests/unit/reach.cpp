@@ -6,6 +6,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -168,14 +169,16 @@ struct Reach {
         CHECK(problems[0].code == "invalid");
     }
 
-    // sweep and migrate give no refusal to look at, so all they're asked is to leave outside alone.
+    // sweep gives nothing back, so all it's asked is to leave outside alone. migrate refuses too.
     void untouched(Project& project, const std::string& kind) {
         auto before = everything(outside);
         project.sweep();
         CHECK_MESSAGE(everything(outside) == before, "sweep changed what's outside");
 
         migrations.add(kind, 1, [](orrery::Json&) {});
-        orrery::migrate(project, schema, migrations);
+        auto outcome = orrery::migrate(project, schema, migrations);
+        REQUIRE_FALSE(outcome.ok());
+        CHECK(outcome.error().code == "invalid");
         CHECK_MESSAGE(everything(outside) == before, "migrate changed what's outside");
     }
 };
@@ -499,6 +502,31 @@ TEST_CASE_FIXTURE(Reach, "a file link to nothing at project.json stops a new pro
 }
 
 
+TEST_CASE_FIXTURE(Reach, "a migration is refused at every linked folder and writes nothing") {
+    // project.json is behind, a real file that no link here touches.
+    migrations.add("project", 1, [](orrery::Json&) {});
+
+    for (std::string place : {std::string("scenes"), sceneFolder, objects, std::string("prefabs"), std::string("settings"),
+                              std::string("models"), std::string("models/deeper")}) {
+        CAPTURE(place);
+        files::remove_all(root);
+        files::remove_all(outside);
+        files::create_directories(outside);
+
+        auto project = sample();
+        files::create_directories(root / place);
+        files::rename(root / place, outside / "held");
+        Linked link(L"/J", root / place, outside / "held");
+        auto inside = everything(root);
+        auto before = everything(outside);
+
+        turnedAway(orrery::migrate(project, schema, migrations), place);
+        CHECK(everything(root) == inside);
+        CHECK(everything(outside) == before);
+    }
+}
+
+
 // The three from job 47, about models.
 
 // The text of the small file that holds a model's ID.
@@ -571,6 +599,6 @@ TEST_CASE_FIXTURE(Reach, "nothing reaches through models when it is a junction i
     CHECK(problems[0].code == "invalid");
 
     migrations.add("asset", 1, [](orrery::Json&) {});
-    CHECK(orrery::migrate(project, schema, migrations).ok());
+    turnedAway(orrery::migrate(project, schema, migrations), "models");
     CHECK(everything(outside) == before);
 }

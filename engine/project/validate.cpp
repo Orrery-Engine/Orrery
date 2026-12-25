@@ -262,8 +262,13 @@ static Scan scan(const Project& project, Id scene, const Schema& schema, const M
     std::set<Id> names;
     // A linked file isn't read, and by its name the object still counts as there.
     for (const auto& link : listed.value().links) {
-        problems.push_back(refused(platform::spell(link.generic_wstring()), project.text(link).error()));
-        if (auto name = Id::parse(platform::spell(link.stem())); name.ok()) names.insert(name.value());
+        problems.push_back(folderProblem(link));
+
+        // Only .json files are listed, so the name is what's between the last slash and that.
+        std::string_view name = link.path;
+        name.remove_prefix(name.rfind('/') + 1);
+        name.remove_suffix(std::string_view(".json").size());
+        if (auto id = Id::parse(name); id.ok()) names.insert(id.value());
     }
     for (size_t index = 0; index < objects.size(); index++) {
         const auto& object = objects[index];
@@ -492,6 +497,7 @@ std::vector<Problem> validate(const Project& project, const Schema& schema, cons
     const auto prefabs = readPrefabs(project, schema, migrations);
     std::vector<Problem> problems;
     for (const auto& fault : contents.faults) problems.push_back(folderProblem(fault));
+    for (const auto& link : contents.links) problems.push_back(folderProblem(link));
 
     // Every file that claims each ID, with its scene. The hub finds an object's scene from its ID alone.
     std::map<Id, std::vector<std::pair<Id, std::string>>> claimed;

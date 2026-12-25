@@ -106,7 +106,7 @@ Result<Ok> overwrite(const std::filesystem::path& file, std::string_view text) {
     }
     if ((about.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 || about.nNumberOfLinks > 1) {
         return Error{"invalid", spell(file),
-                     "The .tmp file beside it is a link, so writing would change a file somewhere else. Delete the .tmp file.", "", ""};
+                     "It's a link or has a second name, so writing it would change a file somewhere else. Delete it.", "", ""};
     }
 
     // What a killed write left is cut off here.

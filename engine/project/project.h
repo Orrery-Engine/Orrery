@@ -27,9 +27,11 @@ struct Asset {
 };
 
 
-// A scene's object files by name, each from the root. The links are apart, as they aren't to be read.
+// A scene's object files by name, each from the root. A link among them isn't to be read, so it's a
+// refusal here, made when the folder was listed.
 struct Objects {
-    std::vector<std::filesystem::path> files, links;
+    std::vector<std::filesystem::path> files;
+    std::vector<Error> links;
 };
 
 
@@ -82,9 +84,10 @@ public:
         // project.json, the settings, the prefabs, the models' small files by file, then a scene.json for every folder named by a
         // scene ID, whether it's there or not.
         std::vector<Document> documents;
-        // Every link among the project's files, folders that couldn't be listed, and ones with a scene.json that aren't named
-        // by a scene ID. Each path is the link or the folder.
+        // Folders that couldn't be listed, and ones with a scene.json that aren't named by a scene ID. Each path is the folder.
         std::vector<Error> faults;
+        // Every link among the project's files, by path, which is the link.
+        std::vector<Error> links;
     };
     Contents contents() const;
     // The object files of a scene. None when there's no folder for them, as Git drops empty ones.

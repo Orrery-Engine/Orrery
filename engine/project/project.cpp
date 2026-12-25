@@ -2,6 +2,7 @@
 
 #include "core/jobs.h"
 #include "core/platform.h"
+#include "project/links.h"
 #include "project/settings.h"
 
 #include <algorithm>
@@ -56,48 +57,6 @@ static Error refusal(const char* code, const disk::path& path, const char* detai
 static Id named(const disk::path& name, Id::Kind kind) {
     auto id = Id::parse(spelled(name));
     return id.ok() && id.value().kind() == kind ? id.value() : Id{};
-}
-
-
-// Whether this is a link or a junction. A junction is Microsoft's own kind of file type.
-static bool isLink(disk::file_type type) { return type == disk::file_type::symlink || type == disk::file_type::junction; }
-
-
-// Whether there's one at a path.
-static bool isLink(const disk::path& path) {
-    std::error_code failed;
-    return isLink(disk::symlink_status(path, failed).type());
-}
-
-
-// Whether a listed entry is one. The listing has its type already, so the disk isn't asked again.
-static bool isLink(const disk::directory_entry& entry) {
-    std::error_code failed;
-    return isLink(entry.symlink_status(failed).type());
-}
-
-
-// The refusal for a link, with the link in path.
-static Error linked(const disk::path& link) {
-    auto detail = spelled(link) + " is a link to somewhere else, so it isn't part of the project. "
-                                  "Put a real file or folder there.";
-    return {"invalid", spelled(link), detail, "", ""};
-}
-
-
-// Refuses a path from the root with a link or a junction anywhere along it, itself included, as what's
-// read, written or deleted there would be outside the project. The root isn't looked at, and a part
-// that isn't there is left for the caller.
-static Result<Ok> unlinked(const disk::path& root, const disk::path& path) {
-    disk::path reached;
-    for (const auto& part : path) {
-        reached = reached.empty() ? part : disk::path(reached.native() + L'/' + part.native());
-        if (isLink(root / reached)) {
-            return linked(reached);
-        }
-    }
-
-    return Ok{};
 }
 
 
@@ -236,30 +195,39 @@ static Result<Ok> checkModel(const disk::path& file) {
 }
 
 
-// Every link and junction among the project's files, as a refusal each. None is gone into.
+// Every link and junction among the project's files, as a refusal each, by path. None is gone into.
 static std::vector<Error> links(const disk::path& root) {
     std::vector<Error> found;
-    std::vector<disk::path> places{projectFile, attributesFile, ignoreFile, "settings", "prefabs", "scenes", "models"};
-    for (const auto& file : {projectFile, attributesFile, ignoreFile}) {
-        places.push_back(disk::path(file) += ".tmp");
-    }
-
-    while (!places.empty()) {
-        auto place = std::move(places.back());
-        places.pop_back();
-
-        if (isLink(root / place)) {
+    std::vector<disk::path> folders;
+    auto note = [&](const disk::path& place, bool link, bool folder) {
+        if (link)
             found.push_back(linked(place));
-            continue;
-        }
+        else if (folder)
+            folders.push_back(place);
+    };
 
+    // Named outright, as no listing of the root is taken.
+    std::vector<disk::path> top{projectFile, attributesFile, ignoreFile, "settings", "prefabs", "scenes", "models"};
+    for (const auto& file : {projectFile, attributesFile, ignoreFile}) {
+        top.push_back(disk::path(file) += ".tmp");
+    }
+    for (const auto& place : top) {
         std::error_code failed;
-        if (disk::is_directory(root / place, failed)) {
-            // A folder that can't be listed is reported by whoever reads it.
-            list(root, place, [&](const disk::directory_entry& entry) { places.push_back(place / entry.path().filename()); });
-        }
+        note(place, isLink(root / place), disk::is_directory(root / place, failed));
     }
 
+    while (!folders.empty()) {
+        auto folder = std::move(folders.back());
+        folders.pop_back();
+
+        // A folder that can't be listed is reported by whoever reads it.
+        list(root, folder, [&](const disk::directory_entry& entry) {
+            std::error_code failed;
+            note(folder / entry.path().filename(), isLink(entry), entry.is_directory(failed));
+        });
+    }
+
+    std::ranges::sort(found, {}, &Error::path);
     return found;
 }
 
@@ -340,11 +308,8 @@ static Result<std::string> slurp(const disk::path& root, const disk::path& path)
 }
 
 
-// Every file the project writes goes through here.
-static Result<Ok> store(const disk::path& root, const disk::path& path, const std::string& text) {
-    auto inside = unlinked(root, path);
-    if (!inside.ok()) return inside.error();
-
+// Writes beside the target and swaps it in. Links on the way there are the caller's to ask about.
+static Result<Ok> swapIn(const disk::path& root, const disk::path& path, const std::string& text) {
     auto target = root / path, temporary = target;
     temporary += ".tmp";
 
@@ -354,6 +319,7 @@ static Result<Ok> store(const disk::path& root, const disk::path& path, const st
     if (!written.ok()) {
         auto error = written.error();
         error.path = spelled(path);
+        error.detail = "Writing the .tmp file beside it failed. " + error.detail;
         return error;
     }
 
@@ -362,6 +328,14 @@ static Result<Ok> store(const disk::path& root, const disk::path& path, const st
     auto error = swapped.error();
     error.path = spelled(path);
     return error;
+}
+
+// Every file the project writes goes through here or through save, and both ask about links first.
+static Result<Ok> store(const disk::path& root, const disk::path& path, const std::string& text) {
+    auto inside = unlinked(root, path);
+    if (!inside.ok()) return inside.error();
+
+    return swapIn(root, path, text);
 }
 
 static Result<Ok> discard(const disk::path& root, const disk::path& path) {
@@ -376,14 +350,18 @@ static Result<Ok> discard(const disk::path& root, const disk::path& path) {
     });
 }
 
-static Result<Ok> makeFolder(const disk::path& root, const disk::path& path) {
-    auto inside = unlinked(root, path);
-    if (!inside.ok()) return inside.error();
-
+static Result<Ok> createFolders(const disk::path& root, const disk::path& path) {
     std::error_code failed;
     disk::create_directories(root / path, failed);
     if (failed) return refusal("invalid", path, "The folder couldn't be made. Check that no file has its name and you can write there.");
     return Ok{};
+}
+
+static Result<Ok> makeFolder(const disk::path& root, const disk::path& path) {
+    auto inside = unlinked(root, path);
+    if (!inside.ok()) return inside.error();
+
+    return createFolders(root, path);
 }
 
 // A file can't give back a name that isn't UTF-8.
@@ -473,7 +451,7 @@ Result<std::vector<Record>> Project::read(Id scene, const Schema& schema, const 
     auto listed = objects(scene);
     if (!listed.ok()) return listed.error();
     const auto& [files, links] = listed.value();
-    if (!links.empty()) return linked(links.front());
+    if (!links.empty()) return links.front();
 
     std::vector<std::optional<Result<Record>>> loaded(files.size());
     each(files.size(), [&](size_t index) {
@@ -499,11 +477,20 @@ Result<std::vector<Record>> Project::read(Id scene, const Schema& schema, const 
 }
 
 Result<Ok> Project::save(Id scene, const Record& record) {
-    if (auto there = present(base, scene); !there.ok()) return there.error();
+    // A save is timed against a budget, so links are asked about once: the whole of the object's path,
+    // which has the scene's folders on it, and then scene.json.
+    auto path = objectFile(scene, record.id);
+    if (auto inside = unlinked(base, path); !inside.ok()) return inside.error();
 
-    auto made = makeFolder(base, objectFolder(scene));
+    auto file = sceneFile(scene);
+    if (isLink(base / file)) return linked(file);
+    std::error_code failed;
+    if (!disk::is_regular_file(base / file, failed))
+        return refusal("notFound", file, "There's no scene with that ID. It may have been deleted.");
+
+    auto made = createFolders(base, objectFolder(scene));
     if (!made.ok()) return made.error();
-    return store(base, objectFile(scene, record.id), writeObject(record));
+    return swapIn(base, path, writeObject(record));
 }
 
 Result<Ok> Project::erase(Id scene, Id object) { return discard(base, objectFile(scene, object)); }
@@ -650,9 +637,9 @@ Json Project::settings(std::string_view topic, const Migrations& migrations) con
 Project::Contents Project::contents() const {
     Contents found;
     found.documents.push_back({projectFile, "project", {}});
-    found.faults = links(base);
+    found.links = links(base);
 
-    // A linked folder is among the links already.
+    // A linked folder is among the links, so only other faults are added.
     auto unread = [&](const Error& fault) {
         if (fault.code != "invalid") found.faults.push_back(fault);
     };
@@ -711,7 +698,7 @@ Result<Objects> Project::objects(Id scene) const {
         auto file = folder / entry.path().filename();
         std::error_code unreadable;
         if (isLink(entry))
-            found.links.push_back(std::move(file));
+            found.links.push_back(linked(file));
         else if (entry.is_regular_file(unreadable))
             found.files.push_back(std::move(file));
     }
