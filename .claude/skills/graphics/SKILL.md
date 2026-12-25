@@ -81,4 +81,4 @@ The laptop's NVIDIA driver is set to turn vertical sync off for every program, s
 
 NVRHI crashes when it opens a command list on a card that has been taken away. Ask `direct3d::removed` before each piece of work. Anything in `editor/ui` that draws on the device itself has to ask too.
 
-NVRHI leaves depth clipping off unless a pipeline asks for it. A level camera exactly over a box's edge then lost the whole floor in front of it, as a corner level with the camera came out with a `w` of -0 and the card dropped its triangles. Every pipeline on our list asks for it now. A test that draws should stand its camera on a round number at least once, since a few centimetres to the side hid this from us for four jobs.
+NVRHI leaves depth clipping off unless a pipeline asks for it. A level camera exactly over a box's edge then lost the whole floor in front of it, as a corner level with the camera came out with a `w` of -0 and the card dropped its triangles. Every pipeline on our list asks for it now. A test that draws should stand its camera on a round number at least once, since a millimetre to the side hides this.
