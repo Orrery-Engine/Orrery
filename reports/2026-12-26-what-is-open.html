@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orrery, what's open on 26 December</title>
+<style>
+    /* The editor's look, from prototypes/editor/look.css, under the same names so the two can be compared. Dark is the default and
+       `.day` on the root is light. Only what this page uses is here. */
+    :root {
+        color-scheme: dark;
+
+        /* A page is read where the editor is glanced at, so it has four sizes of its own. */
+        --small: 13px;
+        --text: 16px;
+        --lead: 20px;
+        --title: 34px;
+        --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+
+        --wide: 14px;
+        --round: 8px;
+        --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+        --backdrop: #151516;
+        --panel: #212123;
+        --float: #2b2b2e;
+        --edge: #343437;
+        --thumb: rgb(255 255 255 / 0.13);
+        --thumbShadow: inset 0 1px 0 rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.35);
+        --pill: rgb(255 255 255 / 0.06);
+        --pillHover: rgb(255 255 255 / 0.1);
+        --pillShadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+        --line: rgb(255 255 255 / 0.07);
+        /* The line round a picture. It has no light value, since the picture is dark in both. */
+        --frame: rgb(255 255 255 / 0.1);
+
+        --strong: 600;
+        --ink: #ededef;
+        --dim: #b4b4ba;
+        --faint: #9b9ba2;
+
+        --accentBright: #6db0ff;
+        --accentWash: rgb(64 142 255 / 0.17);
+        --error: #ff5f57;
+
+        --resting: 0 0 0 1px rgb(0 0 0 / 0.35), 0 2px 3px rgb(0 0 0 / 0.45), 0 6px 14px rgb(0 0 0 / 0.4);
+    }
+    .day {
+        color-scheme: light;
+
+        --backdrop: #dfdfe2;
+        --panel: #f8f8f9;
+        --float: #fdfdfe;
+        --edge: #fff;
+        --thumb: #fff;
+        --thumbShadow: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.12), 0 2px 5px rgb(0 0 0 / 0.07);
+        --pill: #f6f6f8;
+        --pillHover: #fff;
+        --pillShadow: inset 0 0 0 1px rgb(255 255 255 / 0.9), 0 0 0 0.5px rgb(20 20 40 / 0.12), 0 1px 2px rgb(20 20 40 / 0.1), 0 3px 8px rgb(20 20 40 / 0.05);
+        --line: rgb(20 20 40 / 0.09);
+
+        --strong: 700;
+        --ink: #1c1c1f;
+        --dim: #47474d;
+        --faint: #5f5f66;
+
+        --accentBright: #0b5cce;
+        --accentWash: rgb(31 111 229 / 0.14);
+        --error: #d42c22;
+
+        --resting: 0 0 0 0.5px rgb(20 20 40 / 0.13), 0 1px 1.5px rgb(20 20 40 / 0.1), 0 4px 8px -2px rgb(20 20 40 / 0.1), 0 14px 24px -10px rgb(20 20 40 / 0.16);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+        margin: 0;
+        background: var(--backdrop);
+        color: var(--ink);
+        font: 400 var(--text)/1.65 var(--sans);
+        font-variant-numeric: tabular-nums;
+        -webkit-font-smoothing: antialiased;
+    }
+    .bar, main { max-width: 1248px; margin: 0 auto; padding: 0 24px; }
+    main { padding-bottom: 96px; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: var(--title); font-weight: var(--strong); line-height: 1.2; letter-spacing: -0.02em; }
+    h2 { font-size: var(--lead); font-weight: var(--strong); line-height: 1.4; letter-spacing: -0.01em; }
+    h3 { font-size: var(--text); font-weight: var(--strong); line-height: 1.5; }
+    b { font-weight: var(--strong); }
+    /* `ch` is the width of a nought, which is wider than most letters. This comes to about 68 characters. */
+    p { max-width: 58ch; text-wrap: pretty; }
+    p + p { margin-top: 16px; }
+    .icon { flex: none; width: 16px; height: 16px; fill: currentColor; }
+    :focus-visible { outline: 2px solid var(--accentBright); outline-offset: 2px; }
+
+    .bar { display: flex; align-items: center; justify-content: space-between; height: 44px; }
+    .mark { fill: var(--ink); }
+    .mark .orbit { fill: none; stroke: var(--faint); stroke-width: 1.5; }
+    .mark .planet { stroke: var(--backdrop); stroke-width: 1.5; }
+    .pill { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--pill); box-shadow: var(--pillShadow); color: var(--dim); font: 400 var(--small)/18px var(--sans); text-align: left; transition: background 150ms, color 150ms; }
+    button.pill:hover { background: var(--pillHover); color: var(--ink); }
+    .pill[hidden], .day .moon, :root:not(.day) .sun { display: none; }
+
+    .opening { padding-top: 72px; }
+    .when { max-width: none; margin-top: 8px; color: var(--dim); }
+    .lead { max-width: 62ch; margin-top: 32px; font-size: var(--lead); line-height: 1.5; }
+
+    section { margin-top: 88px; }
+    section > header { margin-bottom: 24px; }
+    .under { margin-top: 4px; color: var(--dim); }
+
+    .panel { overflow: hidden; border: 1px solid var(--edge); border-radius: var(--wide); background: var(--panel); box-shadow: var(--resting); }
+
+    /* Each cell draws the line above it and the one to its left. The first of each fall outside the panel and are cut off. */
+    .cells { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .cells article { margin: -1px 0 0 -1px; padding: 20px 24px 24px; border: solid var(--line); border-width: 1px 0 0 1px; }
+    .cells p { margin-top: 4px; }
+
+    figure { margin: 40px 0 0; }
+    .picture { position: relative; border-radius: var(--wide); box-shadow: var(--resting); }
+    .picture::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--frame); }
+    .picture img { display: block; width: 100%; border-radius: inherit; }
+    figcaption { max-width: 58ch; margin-top: 12px; color: var(--dim); font-size: var(--small); }
+
+    /* A table in a panel. `.name` is what a row is about and `.count` a number to compare down the page. In an `.even` table the
+       `.number` column is narrow and the other two halve what's left. */
+    .rows { width: 100%; border-collapse: collapse; }
+    .rows :is(th, td) { padding: 11px 24px 11px 0; text-align: left; vertical-align: top; }
+    .rows :is(th, td):first-child { padding-left: 24px; }
+    .rows th { padding-block: 10px; color: var(--dim); font-size: var(--small); font-weight: 400; }
+    .rows td { border-top: 1px solid var(--line); text-wrap: pretty; }
+    .rows td.name { width: 248px; font-weight: var(--strong); }
+    .rows .count { text-align: right; }
+    .rows.even { table-layout: fixed; }
+    .rows .number { width: 88px; }
+
+    /* The three lines of the legend. Pressing one keeps its jobs lit. Without scripts they are only a list. */
+    .legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 20px; padding: 0; list-style: none; }
+    .legend .pill { padding-left: 8px; }
+    .legend .pill[aria-pressed="true"] { background: var(--ink); color: var(--backdrop); }
+    .swatch { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; background: var(--thumb); box-shadow: var(--thumbShadow); color: var(--dim); }
+    .swatch .icon { width: 12px; height: 12px; }
+    .swatch.waiting { background: linear-gradient(var(--accentWash), var(--accentWash)), var(--panel); box-shadow: none; color: var(--accentBright); }
+
+    /* The board is two tables of eight rounds, and each is drawn as two panels of four. The rows and cells are laid straight onto the
+       table's own grid, so both panels share their rows and stay level. Side by side they read as one row of eight. In a narrower window
+       the second panel goes under the first, and `.again` says the departments' names once more. */
+    .rounds { position: relative; display: grid; grid-template: repeat(7, auto) 12px repeat(7, auto) / 8px 100px repeat(4, minmax(0, 1fr)) 8px; font-size: var(--small); line-height: 18px; }
+    .scroll + .scroll { margin-top: 12px; }
+    .rounds :is(thead, tbody, tr) { display: contents; }
+    .rounds::before, .rounds::after { content: ""; border: 1px solid var(--edge); border-radius: var(--wide); background: var(--panel); box-shadow: var(--resting); }
+    .rounds::before { grid-area: 1 / 1 / 8 / -1; }
+    .rounds::after { grid-area: 9 / 1 / 16 / -1; }
+
+    .rounds tr { --row: 1; }
+    .rounds tbody tr:nth-child(1) { --row: 2; }
+    .rounds tbody tr:nth-child(2) { --row: 3; }
+    .rounds tbody tr:nth-child(3) { --row: 4; }
+    .rounds tbody tr:nth-child(4) { --row: 5; }
+    .rounds tbody tr:nth-child(5) { --row: 6; }
+    .rounds tbody tr:nth-child(6) { --row: 7; }
+    .rounds :is(th, td) { z-index: 1; grid-row: calc(var(--row) + var(--down, 0)); padding: 8px 4px; text-align: left; font-weight: 400; }
+    .rounds :is(th, td):nth-child(n + 6) { --down: 8; }
+    .rounds :is(th, td):nth-child(5n + 1) { grid-column: 2; padding: 16px 8px; }
+    .rounds :is(th, td):nth-child(5n + 2) { grid-column: 3; }
+    .rounds :is(th, td):nth-child(5n + 3) { grid-column: 4; }
+    .rounds :is(th, td):nth-child(5n + 4) { grid-column: 5; }
+    .rounds :is(th, td):nth-child(5n + 5) { grid-column: 6; }
+    .rounds thead :is(th, td) { padding: 12px 12px 8px; color: var(--dim); }
+    .rounds thead :is(th, td):nth-child(5n + 1) { padding: 12px 8px 8px; }
+    .rounds tbody :is(th, td) { border-top: 1px solid var(--line); }
+    .rounds tbody :is(th, .again) { font-weight: var(--strong); }
+
+    .job { display: flow-root; padding: 8px 10px; border-radius: var(--round); background: var(--float); box-shadow: var(--thumbShadow); transition: opacity 200ms var(--ease); }
+    .job + .job { margin-top: 8px; }
+    .job.waiting { background: var(--accentWash); box-shadow: none; }
+    /* The marks take the end of the last line when there's room for them there, and a line of their own when there isn't. */
+    .marks { float: right; display: flex; gap: 4px; margin: 2px -2px 0 6px; color: var(--dim); }
+    .marks .icon { width: 14px; height: 14px; }
+    .marks .lock { color: var(--accentBright); }
+    .marks em { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    [data-lit="beside"] .job.quiet, [data-lit="quiet"] .job:not(.quiet), [data-lit="waiting"] .job:not(.waiting) { opacity: 0.25; }
+    .board + p { margin-top: 32px; }
+
+    /* One plain line after another, parted by hairlines. */
+    .list { max-width: 58ch; margin: 0; padding: 0; list-style: none; text-wrap: pretty; }
+    .list li { padding: 12px 0; border-top: 1px solid var(--line); }
+    .list li:first-child { padding-top: 0; border-top: 0; }
+
+    /* A decision to make, or with `.bad`, bad news. The wash and the icon carry the colour, and the words stay in ink. */
+    .note { display: flex; gap: 12px; width: fit-content; max-width: 100%; padding: 20px 24px; border-radius: var(--wide); background: linear-gradient(var(--accentWash), var(--accentWash)), var(--panel); }
+    .note .icon { margin-top: 5px; color: var(--accentBright); }
+    .note.bad { background: color-mix(in srgb, var(--error) 10%, var(--panel)); }
+    .note.bad .icon { color: var(--error); }
+
+    /* Where the page's facts come from. */
+    .source { margin-top: 88px; color: var(--dim); font-size: var(--small); }
+
+    @media (min-width: 1100px) {
+        section { display: grid; grid-template-columns: 280px minmax(0, 1fr); column-gap: 48px; }
+        section > header { margin: 0; }
+        section > figure { grid-column: 1 / -1; }
+        section.whole { display: block; }
+        .whole > header { margin-bottom: 24px; }
+        /* The heading's column and the gap beside it, so it starts where the text above does. */
+        .source { margin-left: 328px; }
+
+        .rounds { grid-template: repeat(7, auto) / 8px 88px repeat(4, minmax(0, 1fr)) 8px 12px 8px repeat(4, minmax(0, 1fr)) 8px; }
+        .rounds::before { grid-area: 1 / 1 / 8 / 8; }
+        .rounds::after { grid-area: 1 / 9 / 8 / -1; }
+        .rounds .again { display: none; }
+        .rounds :is(th, td):nth-child(n + 6) { --down: 0; }
+        .rounds :is(th, td):nth-child(7) { grid-column: 10; }
+        .rounds :is(th, td):nth-child(8) { grid-column: 11; }
+        .rounds :is(th, td):nth-child(9) { grid-column: 12; }
+        .rounds :is(th, td):nth-child(10) { grid-column: 13; }
+    }
+    @media (max-width: 820px) {
+        .cells { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 640px) {
+        .bar, main { padding-inline: 16px; }
+        .cells { grid-template-columns: minmax(0, 1fr); }
+        .rows :is(th, td) { padding-right: 16px; }
+        .rows :is(th, td):first-child { padding-left: 16px; }
+        .rows td.name { width: 112px; }
+        .rows .number { width: 72px; }
+
+        /* The one thing that scrolls sideways. It runs to the edges of the screen, and the departments' names stay where they are. */
+        .scroll { margin-inline: -16px; padding: 1px 16px 24px; overflow-x: auto; }
+        .scroll + .scroll { margin-top: -12px; }
+        .rounds { width: 640px; }
+        .rounds :is(th, td):nth-child(5n + 1) { position: sticky; left: -16px; z-index: 2; background: var(--panel); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        * { transition: none !important; }
+    }
+
+    /* Going between dark and light, as the editor does it. The browser holds a picture of each, and the light one lies on top as far as
+       `--lightAt` from the button at `--source`, with an edge soft enough to read as light. */
+    @property --lightAt { syntax: "<length>"; inherits: false; initial-value: 0px; }
+    .turning::view-transition-old(root), .turning::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+    .turning.day::view-transition-new(root), .turning:not(.day)::view-transition-old(root) { z-index: 1; mask-image: radial-gradient(circle at var(--source), #000 calc(var(--lightAt) - 420px), rgb(0 0 0 / 0.85) calc(var(--lightAt) - 330px), rgb(0 0 0 / 0.5) calc(var(--lightAt) - 210px), rgb(0 0 0 / 0.15) calc(var(--lightAt) - 90px), transparent var(--lightAt)); }
+    .turning * { transition: none !important; }
+</style>
+<script>
+    // Read before anything is drawn, so the page never opens in the wrong one. It follows the machine until somebody presses the button.
+    const page = document.documentElement;
+    const machine = matchMedia("(prefers-color-scheme: light)");
+    let appearance;
+    // A browser can refuse a page opened from disk its storage. Then the choice lasts until the page is closed.
+    try {
+        appearance = ["light", "dark"].find((name) => name === localStorage.getItem("appearance"));
+    } catch {}
+    const wear = () => page.classList.toggle("day", appearance ? appearance === "light" : machine.matches);
+    wear();
+</script>
+</head>
+<body>
+<!-- The icons are Phosphor's, from github.com/phosphor-icons/core, tag v2.0.8, copied unchanged. Their licence:
+
+     MIT License
+
+     Copyright (c) 2023 Phosphor Icons
+
+     Permission is hereby granted, free of charge, to any person obtaining a copy
+     of this software and associated documentation files (the "Software"), to deal
+     in the Software without restriction, including without limitation the rights
+     to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+     copies of the Software, and to permit persons to whom the Software is
+     furnished to do so, subject to the following conditions:
+
+     The above copyright notice and this permission notice shall be included in all
+     copies or substantial portions of the Software.
+
+     THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+     IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+     FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+     AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+     LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+     SOFTWARE.
+-->
+<svg width="0" height="0" style="position: absolute" aria-hidden="true">
+    <symbol id="sun" viewBox="0 0 256 256"><path d="M120,40V16a8,8,0,0,1,16,0V40a8,8,0,0,1-16,0Zm72,88a64,64,0,1,1-64-64A64.07,64.07,0,0,1,192,128Zm-16,0a48,48,0,1,0-48,48A48.05,48.05,0,0,0,176,128ZM58.34,69.66A8,8,0,0,0,69.66,58.34l-16-16A8,8,0,0,0,42.34,53.66Zm0,116.68-16,16a8,8,0,0,0,11.32,11.32l16-16a8,8,0,0,0-11.32-11.32ZM192,72a8,8,0,0,0,5.66-2.34l16-16a8,8,0,0,0-11.32-11.32l-16,16A8,8,0,0,0,192,72Zm5.66,114.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32-11.32ZM48,128a8,8,0,0,0-8-8H16a8,8,0,0,0,0,16H40A8,8,0,0,0,48,128Zm80,80a8,8,0,0,0-8,8v24a8,8,0,0,0,16,0V216A8,8,0,0,0,128,208Zm112-88H216a8,8,0,0,0,0,16h24a8,8,0,0,0,0-16Z"/></symbol>
+    <symbol id="moon" viewBox="0 0 256 256"><path d="M233.54,142.23a8,8,0,0,0-8-2,88.08,88.08,0,0,1-109.8-109.8,8,8,0,0,0-10-10,104.84,104.84,0,0,0-52.91,37A104,104,0,0,0,136,224a103.09,103.09,0,0,0,62.52-20.88,104.84,104.84,0,0,0,37-52.91A8,8,0,0,0,233.54,142.23ZM188.9,190.34A88,88,0,0,1,65.66,67.11a89,89,0,0,1,31.4-26A106,106,0,0,0,96,56,104.11,104.11,0,0,0,200,160a106,106,0,0,0,14.92-1.06A89,89,0,0,1,188.9,190.34Z"/></symbol>
+    <symbol id="pause" viewBox="0 0 256 256"><path d="M216,48V208a16,16,0,0,1-16,16H160a16,16,0,0,1-16-16V48a16,16,0,0,1,16-16h40A16,16,0,0,1,216,48ZM96,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16H96a16,16,0,0,0,16-16V48A16,16,0,0,0,96,32Z"/></symbol>
+    <symbol id="lock" viewBox="0 0 256 256"><path d="M208,80H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80ZM96,56a32,32,0,0,1,64,0V80H96ZM208,208H48V96H208V208Zm-68-56a12,12,0,1,1-12-12A12,12,0,0,1,140,152Z"/></symbol>
+    <symbol id="warning-circle" viewBox="0 0 256 256"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm-8-80V80a8,8,0,0,1,16,0v56a8,8,0,0,1-16,0Zm20,36a12,12,0,1,1-12-12A12,12,0,0,1,140,172Z"/></symbol>
+</svg>
+
+<div class="bar">
+    <svg class="mark" width="20" height="20" viewBox="0 0 20 20" role="img" aria-label="Orrery">
+        <circle class="orbit" cx="10" cy="10" r="7.25"/>
+        <circle cx="10" cy="10" r="2.25"/>
+        <circle class="planet" cx="15.13" cy="4.87" r="2.5"/>
+    </svg>
+    <button class="pill" id="light" title="Light mode" aria-label="Light mode" hidden><svg class="icon sun" aria-hidden="true"><use href="#sun"/></svg><svg class="icon moon" aria-hidden="true"><use href="#moon"/></svg></button>
+</div>
+
+<main>
+
+<div class="opening">
+<h1>What's open on 26 December</h1>
+<p class="when">Orrery, 26 December 2026, as things stood at about 1.45 am. For the director, from the chief engineer.</p>
+
+<p class="lead">The night went well, and three numbers missed. Thirteen pieces of work merged, and the renderer drew its first whole level. Saving a change, loading a big level, and the renderer reading a big level again all take longer than they're allowed. Eight decisions are waiting for you, and then I need to know which miss to fix first.</p>
+</div>
+
+<section>
+<header>
+    <h2>What merged overnight</h2>
+    <p class="under">The ones you'd care about. Eighteen of stage 1's 56 steps are done. Some of the thirteen were fixes and groundwork outside those 56.</p>
+</header>
+<div class="panel cells">
+    <article><h3>The first picture</h3><p>The renderer draws a whole level's models on the graphics card. There's no light yet, on purpose.</p></article>
+    <article><h3>The window</h3><p>Orrery opens a window of its own and hears the keyboard and mouse.</p></article>
+    <article><h3>Edits from outside</h3><p>Change a level's file in any text editor and the running level picks it up.</p></article>
+    <article><h3>Working out a click or a drag</h3><p>What a click lands on, and where a dragged object ends up. Nothing on screen uses it yet.</p></article>
+    <article><h3>Bringing in 3D models</h3><p>A 3D model's file can be brought into a project.</p></article>
+    <article><h3>Models that won't import</h3><p>When a model can't be brought in, Orrery now says so plainly.</p></article>
+</div>
+<figure>
+    <div class="picture"><img src="2026-12-26-room.png" alt="The sample room drawn in flat colours: red, blue and yellow walls, a green ceiling, a purple floor, an orange table and a turquoise crate."></div>
+    <figcaption>The sample room, drawn by our own renderer. Each object has a flat colour of its own so we can check that everything is in the right place. The table is orange, and the crate is the turquoise shape at the bottom edge.</figcaption>
+</figure>
+</section>
+
+<section>
+<header>
+    <h2>In work now</h2>
+    <p class="under">Four steps, none of them merged.</p>
+</header>
+<div class="panel"><table class="rows">
+<thead><tr><th>Step</th><th>Feature</th><th>Where it stands</th></tr></thead>
+<tbody>
+<tr><td class="name">A picture in a real window</td><td>Graphics</td><td>In work. The editor waits on this one. It ends with something you can run to see the room in a window yourself.</td></tr>
+<tr><td class="name">The whole level at one moment</td><td>Working together</td><td>Checked, and waiting on its last build.</td></tr>
+<tr><td class="name">Pictures on a model's surface</td><td>3D models</td><td>In work.</td></tr>
+<tr><td class="name">Splitting the build by department</td><td>Faster builds</td><td>In work, along with the half of it that runs on GitHub.</td></tr>
+</tbody>
+</table></div>
+</section>
+
+<section class="whole">
+<header>
+    <h2>Measurements that missed</h2>
+    <p class="under">The first three were measured last night. The rebuild's figures are older, and new ones come once the split is in. Nobody has reworked anything to chase these.</p>
+</header>
+<div class="panel"><table class="rows">
+<thead><tr><th>What</th><th>Allowed</th><th>Measured</th><th>What we'd try first</th></tr></thead>
+<tbody>
+<tr><td class="name">Saving one change</td><td>1 thousandth of a second in the middle case</td><td>About 19, on a busy laptop. About 11 of that is reading the file before writing it, which you approved on the evening of the 25th. It stops a save wiping out somebody's edit from outside. Without it a save takes about 8.</td><td>Quality times it on a quiet machine and looks at the virus scanner. In one run the same read cost about 1. We suspect the scanner and haven't tested it.</td></tr>
+<tr><td class="name">Loading a level of 10,000 objects</td><td>16.6 thousandths in the worst case of a hundred</td><td>214 on GitHub's quiet machine, and 600 to 1,100 on the busy laptop. Every other maker's change waits while it runs. It's in the step that's waiting on its last build.</td><td>Hold everyone up only while we copy what's needed, and lay the answer out afterwards.</td></tr>
+<tr><td class="name">The renderer reading a level of 10,000 boxes again</td><td>16.7 thousandths, one frame at 60 a second</td><td>27.9 on a quiet laptop. The graphics card is under 0.2 of that, and the rest goes on asking the level for each object. Moving one box takes 0.09, so editing is fine. A game that read everything again every frame wouldn't be.</td><td>Have a running game tell the renderer what changed, as the editor does.</td></tr>
+<tr><td class="name">Rebuilding after a change to one file</td><td>5 seconds</td><td>24 seconds for one file and 14 for another, before the split.</td><td>Finish the split first, as you asked, then time it again.</td></tr>
+</tbody>
+</table></div>
+</section>
+
+<section>
+<header>
+    <h2>Two more numbers</h2>
+    <p class="under">Neither has a budget.</p>
+</header>
+<ul class="list">
+    <li>A full run of the tests on GitHub takes about 13 minutes, and that sets how fast steps merge. The split is meant to cut it for a change that touches one department.</li>
+    <li>Bringing in one model can ask for about 8 GiB of memory for a moment, at the largest size we allow, and nothing caps it today. That figure is a sum. The most we've measured is 1.3 GiB, for one very large picture.</li>
+</ul>
+</section>
+
+<section class="whole">
+<header>
+    <h2>Yours to decide</h2>
+    <p class="under">Eight questions. The three about stage 2 come from last night's tests of the hub writing Git's history.</p>
+</header>
+<div class="panel"><table class="rows">
+<thead><tr><th>The question</th><th>What's behind it</th><th>The pick</th></tr></thead>
+<tbody>
+<tr><td class="name">Do we run every test, from clean, after each merge?</td><td>Nothing runs on the main line after a merge today. I'd assumed it did, and Quality caught it. It uses machine minutes on a private repository.</td><td>Yes. Quality's report will have the minutes. That figure is still coming.</td></tr>
+<tr><td class="name">What do the makers' instructions say about testing?</td><td>They say every test runs from a clean build on each pull request. Once the split merges, that stops being true.</td><td>Nothing to answer yet. I'll bring you the sentence.</td></tr>
+<tr><td class="name">Stage 2: do a level's objects go into smaller folders?</td><td>GitHub's site lists only 1,000 files in a folder, and every commit costs more as the folder grows. It changes the file layout in the design.</td><td>Yes. The report would split them by the first letter or two of each object's ID, before projects have many files.</td></tr>
+<tr><td class="name">Stage 2: does work reach the main line with its separate commits kept?</td><td>The other way squashes them into one. When we tried that, the next batch of work conflicted and the makers' names were lost.</td><td>Yes. The report says to keep them.</td></tr>
+<tr><td class="name">Stage 2: does the hub get a GitHub login of its own?</td><td>A rule that only the hub may push needs one, which means adding a key or an app to your account. It would stop a stray push. It wouldn't stop somebody who meant it.</td><td>Open. The report gives no pick.</td></tr>
+<tr><td class="name">May a commit name the agent that made it as its author?</td><td>Today none does.</td><td>Open. I have no pick.</td></tr>
+<tr><td class="name">May the tester control the mouse and keyboard?</td><td>Today it may not, which is why several things further down are unseen.</td><td>Yes, when you're away from the laptop.</td></tr>
+<tr><td class="name">Does your new computer become GitHub's build machine when it arrives?</td><td>GitHub would run our builds and tests on it.</td><td>Yes. It's the biggest single speed-up for merges.</td></tr>
+</tbody>
+</table></div>
+</section>
+
+<section>
+<header>
+    <h2>Waiting on your hand</h2>
+    <p class="under">Nothing to decide here, but only you can do them.</p>
+</header>
+<ul class="list">
+    <li>The five-minute check of the editor's toolkit. Three editor steps wait behind it.</li>
+    <li>Deleting the leftover scratch repository on GitHub. I'm not allowed to.</li>
+</ul>
+</section>
+
+<section>
+<header>
+    <h2>Nobody has seen these</h2>
+</header>
+<ul class="list">
+    <li>Clicking and dragging on a screen, and the sizes of the move, turn and scale handles. The head of Editor picked those sizes.</li>
+    <li>The pointer changing shape, a file dragged into the window, and the click that brings a window forward. Each needs a real mouse.</li>
+    <li>Anything on an AMD graphics card, on a machine with no graphics card, or with the card taken away in the middle of a picture.</li>
+    <li>The colour of the box drawn in place of a model that won't import. It's bright magenta, picked by the head of Graphics.</li>
+</ul>
+</section>
+
+<section>
+<header>
+    <h2>Gaps we're carrying</h2>
+    <p class="under">About fifteen are written down. These three matter most.</p>
+</header>
+<div>
+<ul class="list">
+    <li>After somebody edits a file from outside, another maker's undo can get stuck. The next Hub step fixes it.</li>
+    <li>Two protected files in the hub's own folder can still be swapped for a hard link, which is a second name for some other file on the disk. The hub doesn't refuse that yet.</li>
+    <li>A model exported twice in quick succession could, rarely, keep showing its old shape until the next change. We know this from reading the code and haven't seen it happen.</li>
+</ul>
+<p>The others are of two kinds. Some are tests not yet written for cases the code already handles. Some are parts of a model that get dropped on import without a word, when Orrery ought to say so: see-through surfaces, two-sided surfaces and a second set of texture coordinates.</p>
+</div>
+</section>
+
+<section>
+<header>
+    <h2>What I need from you</h2>
+</header>
+<div class="note">
+<svg class="icon" aria-hidden="true"><use href="#lock"/></svg>
+<div>
+<p><b>Which miss do you want fixed first: saving, loading, or the renderer reading a level again?</b> The rebuild already has its fix in work.</p>
+<p>Before that, a yes or no to each decision above, apart from the sentence I still owe you.</p>
+</div>
+</div>
+</section>
+
+<p class="source">The figures come from the reports of the people who measured them, and I compared the main ones with those reports. Nothing was timed again for this page. The save figures and the higher loading figures were taken while other builds were running, so take them as rough.</p>
+
+</main>
+<script>
+    const light = document.querySelector("#light");
+    const tell = () => light.setAttribute("aria-pressed", wear());
+    tell();
+    light.hidden = false;
+    machine.addEventListener("change", tell);
+
+    let turning;
+    light.addEventListener("click", () => {
+        appearance = page.classList.contains("day") ? "dark" : "light";
+        try {
+            localStorage.setItem("appearance", appearance);
+        } catch {}
+        if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return tell();
+
+        const box = light.getBoundingClientRect();
+        const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+        // Past the furthest corner by the width of the light's soft edge, which is 420 pixels in the styles.
+        const far = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)) + 420;
+        page.style.setProperty("--source", `${x}px ${y}px`);
+        page.classList.add("turning");
+        const turn = turning = document.startViewTransition(tell);
+        turn.ready.then(() => {
+            const [layer, reach] = appearance === "light" ? ["new", ["0px", `${far}px`]] : ["old", [`${far}px`, "0px"]];
+            page.animate({ "--lightAt": reach }, { duration: 700, easing: "ease-in-out", fill: "both", pseudoElement: `::view-transition-${layer}(root)` });
+        }, () => {
+            // The browser won't draw it, as when the window is hidden. The page has changed all the same.
+        });
+        // A second press ends the first turn early, and the styles have to stay for the second.
+        turn.finished.then(() => {
+            if (turn === turning) page.classList.remove("turning");
+        });
+    });
+
+    const board = document.querySelector(".board");
+    for (const line of document.querySelectorAll(".legend .pill")) {
+        const button = document.createElement("button");
+        button.className = "pill";
+        button.dataset.lights = line.dataset.lights;
+        button.setAttribute("aria-pressed", false);
+        button.append(...line.childNodes);
+        line.replaceWith(button);
+        button.addEventListener("click", () => {
+            if (board.dataset.lit === button.dataset.lights) delete board.dataset.lit;
+            else board.dataset.lit = button.dataset.lights;
+            for (const each of document.querySelectorAll(".legend button")) each.setAttribute("aria-pressed", each.dataset.lights === board.dataset.lit);
+        });
+    }
+</script>
+</body>
+</html>
