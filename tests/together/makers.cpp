@@ -42,8 +42,7 @@ const std::string token = "these-words-stand-in-for-a-token";
 
 // The sample's scene holding 64 lamps of our own, with a hub over it and a server over that.
 struct Crowd {
-    files::path folder =
-        files::temp_directory_path() / ("orrery makers " + std::to_string(orrery::platform::pid()));
+    files::path folder = files::temp_directory_path() / ("orrery makers " + std::to_string(orrery::platform::pid()));
     orrery::Schema schema;
     orrery::Migrations migrations;
     const Id scene = Id::parse("s_8xshnvnfwaxp").value();
@@ -55,8 +54,7 @@ struct Crowd {
     Crowd() {
         orrery::builtin(schema);
         files::remove_all(folder);
-        auto sample =
-            files::path(__FILE__).parent_path().parent_path().parent_path() / "samples" / "minimal";
+        auto sample = files::path(__FILE__).parent_path().parent_path().parent_path() / "samples" / "minimal";
         files::copy(sample, folder, files::copy_options::recursive);
         files::remove_all(folder / "scenes" / scene.text() / "objects");
 
@@ -85,8 +83,7 @@ struct Crowd {
         files::remove_all(folder, ignored);
     }
 
-    orrery::Result<Json> send(const std::string& maker, const std::string& method,
-                              Json params = Json::Map{}) const {
+    orrery::Result<Json> send(const std::string& maker, const std::string& method, Json params = Json::Map{}) const {
         return orrery::ask(port, token, {method, std::move(params), maker});
     }
 
@@ -94,8 +91,7 @@ struct Crowd {
     uint64_t reloaded() const {
         auto project = orrery::Project::open(folder).value();
         orrery::World world(schema);
-        for (const auto& record :
-             orrery::ordered(project.read(scene, schema, migrations).value())) {
+        for (const auto& record : orrery::ordered(project.read(scene, schema, migrations).value())) {
             REQUIRE(orrery::put(world, record).ok());
         }
         return orrery::hash(world);
@@ -151,8 +147,7 @@ std::vector<Sent> work(const Crowd& crowd, int maker, std::latch& start) {
             }
         }
 
-        auto answer = crowd.send(named(maker), "object.set",
-                                 Json::Map{{"id", object}, {"path", path}, {"value", value}});
+        auto answer = crowd.send(named(maker), "object.set", Json::Map{{"id", object}, {"path", path}, {"value", value}});
         sent.push_back({named(maker), object, path, value, bad, std::move(answer)});
     }
 
@@ -161,14 +156,11 @@ std::vector<Sent> work(const Crowd& crowd, int maker, std::latch& start) {
 
 
 // A notice and who was given it, on one line, so that two lists of them can be sorted and compared.
-std::string told(const std::string& maker, const Json& notice) {
-    return maker + " " + orrery::write(notice);
-}
+std::string told(const std::string& maker, const Json& notice) { return maker + " " + orrery::write(notice); }
 
 
 // What's in one sorted list and not in the other, counting a repeat as often as it comes.
-std::vector<std::string> without(const std::vector<std::string>& list,
-                                 const std::vector<std::string>& other) {
+std::vector<std::string> without(const std::vector<std::string>& list, const std::vector<std::string>& other) {
     std::vector<std::string> left;
     std::ranges::set_difference(list, other, std::back_inserter(left));
     return left;
@@ -177,16 +169,14 @@ std::vector<std::string> without(const std::vector<std::string>& list,
 } // namespace
 
 
-TEST_CASE_FIXTURE(
-    Crowd, "eight makers edit one scene at once and every command is applied or reported back") {
+TEST_CASE_FIXTURE(Crowd, "eight makers edit one scene at once and every command is applied or reported back") {
     REQUIRE(hub->seq() == 0);
 
     // doctest isn't to be called from eight threads at once, so they only gather.
     std::latch start(makerCount);
     std::vector<std::future<std::vector<Sent>>> makers;
     for (int maker = 0; maker < makerCount; maker++) {
-        makers.push_back(std::async(std::launch::async,
-                                    [this, maker, &start] { return work(*this, maker, start); }));
+        makers.push_back(std::async(std::launch::async, [this, maker, &start] { return work(*this, maker, start); }));
     }
 
     std::vector<Sent> sent;
@@ -244,8 +234,7 @@ TEST_CASE_FIXTURE(
         const Json& result = each->answer.value();
         const Sent*& before = standing[{each->object, each->path}];
         if (before && before->maker != each->maker) {
-            CHECK(result["replaced"] ==
-                  Json(Json::Map{{"by", before->maker}, {"value", before->value}}));
+            CHECK(result["replaced"] == Json(Json::Map{{"by", before->maker}, {"value", before->value}}));
             expected.push_back(told(before->maker, Json::Map{{"object", each->object},
                                                              {"path", each->path},
                                                              {"yours", before->value},
