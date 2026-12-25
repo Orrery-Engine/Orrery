@@ -1,7 +1,8 @@
 name: ci
 
 # A pull request's files are read and linted on Linux, and what its changes reach is built and tested on Windows.
-# gate is the one check a merge waits for. main.yml runs everything after a merge, and main still has to be up to date before one.
+# gate is the one check a merge waits for. main.yml runs everything after a merge, and main still has to be up to date
+# before one.
 on:
     pull_request:
         # Marking a draft ready has to start the build, and ready_for_review isn't among the types listened to unasked.
