@@ -75,6 +75,11 @@ struct Layout {
     std::vector<Mat4> worlds;                 // by node
     std::vector<Use> uses;
     size_t vertices = 0, indices = 0, others = 0, morphs = 0;
+
+    // A copy's uses would point into the shapes of the one it came from, which may be gone.
+    Layout() = default;
+    Layout(Layout&&) = default;
+    Layout(const Layout&) = delete;
 };
 
 } // namespace
@@ -82,7 +87,8 @@ struct Layout {
 
 // The error for a file that's wrong, from what's wrong with it. import puts the file's name in.
 static Error refused(const std::string& wrong) {
-    return {"invalid", "", wrong + " Export the model again.", "", ""};
+    std::string detail = wrong + " Export the model again.";
+    return {"invalid", "", detail, "", ""};
 }
 
 
@@ -101,9 +107,8 @@ static Result<std::vector<std::byte>> read(const std::filesystem::path& file) {
     }
 
     if (size > sourceLimit) {
-        return Error{
-            "range", "", "The file is over 1 GiB. Split the model or simplify it.", "", ""
-        };
+        const char* detail = "The file is over 1 GiB. Split the model or simplify it.";
+        return Error{"range", "", detail, "", ""};
     }
 
     std::ifstream in(file, std::ios::binary);
@@ -151,8 +156,7 @@ static std::string required(std::span<const std::byte> bytes) {
 
 // The file as fastgltf holds it, once everything in it that gets read is known to be there. What
 // it has that isn't read is added to skipped.
-static Result<fg::Asset>
-parse(std::span<const std::byte> bytes, std::vector<std::string>& skipped) {
+static Result<fg::Asset> parse(std::span<const std::byte> bytes, std::vector<std::string>& left) {
     if (bytes.empty()) {
         return refused("The file is empty.");
     }
@@ -166,16 +170,15 @@ parse(std::span<const std::byte> bytes, std::vector<std::string>& skipped) {
     fg::Parser parser;
     auto loaded = parser.loadGltf(data.get(), {}, fg::Options::None);
 
-    if (loaded.error() == fg::Error::MissingExtensions ||
-        loaded.error() == fg::Error::UnknownRequiredExtension) {
+    auto failure = loaded.error();
+    bool unread = failure == fg::Error::MissingExtensions;
+    if (unread || failure == fg::Error::UnknownRequiredExtension) {
         return refused("The model needs what the engine doesn't read: " + required(bytes) + ".");
     }
 
-    if (loaded.error() != fg::Error::None) {
-        return refused(
-            "This isn't a glTF file, or it's damaged. " +
-            std::string(fg::getErrorMessage(loaded.error()))
-        );
+    if (failure != fg::Error::None) {
+        std::string why(fg::getErrorMessage(failure));
+        return refused("This isn't a glTF file, or it's damaged. " + why);
     }
 
     fg::Asset asset = std::move(loaded.get());
@@ -194,7 +197,7 @@ parse(std::span<const std::byte> bytes, std::vector<std::string>& skipped) {
 
     auto say = [&](size_t count, const char* one, const char* many) {
         if (count > 0) {
-            skipped.push_back(std::to_string(count) + " " + (count == 1 ? one : many));
+            left.push_back(std::to_string(count) + " " + (count == 1 ? one : many));
         }
     };
     say(asset.skins.size(), "skin", "skins");
@@ -224,9 +227,8 @@ parse(std::span<const std::byte> bytes, std::vector<std::string>& skipped) {
     }
 
     if (auto wrong = fg::validate(asset); wrong != fg::Error::None) {
-        return refused(
-            "The file's parts don't fit together. " + std::string(fg::getErrorMessage(wrong))
-        );
+        std::string why(fg::getErrorMessage(wrong));
+        return refused("The file's parts don't fit together. " + why);
     }
 
     // validate looks at every other index in the file but this one.
@@ -290,9 +292,9 @@ static Result<Shape> look(const fg::Asset& asset, const fg::Mesh& mesh) {
 
         if (piece.indices) {
             auto type = piece.indices->componentType;
-            bool whole = type == fg::ComponentType::UnsignedByte ||
-                         type == fg::ComponentType::UnsignedShort ||
-                         type == fg::ComponentType::UnsignedInt;
+            bool small = type == fg::ComponentType::UnsignedByte;
+            bool middle = type == fg::ComponentType::UnsignedShort;
+            bool whole = small || middle || type == fg::ComponentType::UnsignedInt;
             if (!whole || piece.indices->type != fg::AccessorType::Scalar) {
                 return refused("A part's indices aren't single unsigned numbers.");
             }
@@ -337,14 +339,8 @@ static std::optional<Mat4> local(const fg::Node& node) {
     }
 
     const auto& parts = std::get<fg::TRS>(node.transform);
-    Quat turn = unit(
-        Quat{
-            parts.rotation.x(),
-            parts.rotation.y(),
-            parts.rotation.z(),
-            parts.rotation.w(),
-        }
-    );
+    const auto& spin = parts.rotation;
+    Quat turn = unit(Quat{spin.x(), spin.y(), spin.z(), spin.w()});
     std::array<Vec3, 4> columns{
         rotate(turn, {parts.scale[0], 0, 0}),
         rotate(turn, {0, parts.scale[1], 0}),
@@ -445,21 +441,16 @@ static Result<Layout> layOut(const fg::Asset& asset) {
 
         for (const Piece& piece : shape->pieces) {
             // In 64 bits, and looked at after every piece, so it can't wrap round.
-            bytes += uint64_t(piece.vertices) * sizeof(Vertex) +
-                     uint64_t(piece.corners) * sizeof(uint32_t) + sizeof(Part);
+            bytes += sizeof(Part) + uint64_t(piece.vertices) * sizeof(Vertex);
+            bytes += uint64_t(piece.corners) * sizeof(uint32_t);
             if (bytes > bakedLimit) {
-                return Error{
-                    "range",
-                    "",
-                    "The model bakes into more than 2 GiB. Simplify it or use fewer copies.",
-                    "",
-                    "",
-                };
+                const char* detail = "The model bakes into over 2 GiB. Simplify it or copy less.";
+                return Error{"range", "", detail, "", ""};
             }
 
-            layout.uses.push_back(
-                {&piece, index, uint32_t(layout.vertices), uint32_t(layout.indices)}
-            );
+            auto vertex = uint32_t(layout.vertices);
+            auto corner = uint32_t(layout.indices);
+            layout.uses.push_back({&piece, index, vertex, corner});
             layout.vertices += piece.vertices;
             layout.indices += piece.corners;
         }
@@ -479,9 +470,9 @@ static void store(float (&into)[3], Vec3 from) {
 
 // Writes one use's vertices and indices into its own stretch of the model, and gives back what's
 // wrong with its numbers, or nullptr. It runs inside each, so it mustn't throw or allocate.
-static const char* fill(
-    const fg::Asset& asset, const Use& use, const Mat4& matrix, Vertex* vertices, uint32_t* indices
-) {
+static const char* fill(const fg::Asset& asset, const Use& use, const Mat4& matrix, Model& model) {
+    Vertex* vertices = model.vertices.data() + use.vertex;
+    uint32_t* indices = model.indices.data() + use.first;
     const char* pastLast = "An index points past the last vertex.";
     const Piece& piece = *use.piece;
     const double* cell = matrix.cell;
@@ -639,8 +630,8 @@ static Result<Model> bake(std::span<const std::byte> bytes) {
     // A part with no material gets a plain surface, which isn't metal. glTF's own words would make
     // it fully metal, and a model nobody has given a material would come in as a mirror.
     int plain = int(model.surfaces.size());
-    bool wanted =
-        std::ranges::any_of(layout.uses, [](const Use& use) { return use.piece->surface < 0; });
+    auto bare = [](const Use& use) { return use.piece->surface < 0; };
+    bool wanted = std::ranges::any_of(layout.uses, bare);
     if (wanted) {
         model.surfaces.push_back({});
     }
@@ -653,10 +644,7 @@ static Result<Model> bake(std::span<const std::byte> bytes) {
         int chosen = use.piece->surface < 0 ? plain : use.piece->surface;
 
         model.parts[at] = {use.first, uint32_t(use.piece->corners), chosen};
-        faults[at] = fill(
-            asset, use, layout.worlds[use.node], model.vertices.data() + use.vertex,
-            model.indices.data() + use.first
-        );
+        faults[at] = fill(asset, use, layout.worlds[use.node], model);
     });
 
     for (const char* fault : faults) {

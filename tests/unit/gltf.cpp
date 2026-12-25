@@ -23,7 +23,8 @@ enum Stream { positions, normals, tangents, uvs, indices };
 
 
 static files::path sample(const char* name) {
-    return files::path(__FILE__).parent_path() / "models" / name;
+    auto folder = files::path(__FILE__).parent_path();
+    return folder / "models" / name;
 }
 
 
@@ -35,8 +36,8 @@ static std::string slurp(const files::path& file) {
 
 // Writes a file of this test's own and gives back where it is.
 static files::path spill(const std::string& bytes, const char* name = "model.gltf") {
-    auto folder =
-        files::temp_directory_path() / ("orrery gltf " + std::to_string(orrery::platform::pid()));
+    auto own = "orrery gltf " + std::to_string(orrery::platform::pid());
+    auto folder = files::temp_directory_path() / own;
     files::create_directories(folder);
     std::ofstream(folder / name, std::ios::binary) << bytes;
 
@@ -62,7 +63,8 @@ static std::string box() {
 
 
 static std::string boxWith(const std::string& from, const std::string& to) {
-    return change(box(), from, to);
+    std::string text = box();
+    return change(text, from, to);
 }
 
 
@@ -90,9 +92,8 @@ static std::string encode(const void* data, size_t size) {
 
 
 // The numbers one of a glTF's buffers holds, written over with these from its start.
-template <class Number>
-static std::string
-overwrite(std::string text, Stream stream, size_t first, std::initializer_list<Number> numbers) {
+template <class Number, class List = std::initializer_list<Number>>
+static std::string overwrite(std::string text, Stream stream, size_t first, List numbers) {
     size_t start = 0;
     for (int each = 0; each <= stream; each++) {
         start = text.find("base64,", start) + 7;
@@ -139,9 +140,9 @@ static void checkOutward(const Model& model, Vec3 middle) {
         const Vertex& b = model.vertices[model.indices[at + 1]];
         const Vertex& c = model.vertices[model.indices[at + 2]];
 
-        Vec3 face = orrery::unit(
-            orrery::cross(spot(b.position) - spot(a.position), spot(c.position) - spot(a.position))
-        );
+        Vec3 one = spot(b.position) - spot(a.position);
+        Vec3 other = spot(c.position) - spot(a.position);
+        Vec3 face = orrery::unit(orrery::cross(one, other));
 
         CHECK(orrery::dot(face, spot(a.position) - middle) > 0);
         CHECK(orrery::dot(face, spot(a.normal)) == doctest::Approx(1));
@@ -256,12 +257,12 @@ TEST_CASE("a model that needs an extension we don't read says which") {
 
 
 TEST_CASE("a buffer or a picture that names a file is refused") {
-    auto buffer =
-        boxWith("\"buffers\": [", "\"buffers\": [\n{\"byteLength\":4,\"uri\":\"a.bin\"},");
+    const char* named = "\"buffers\": [\n{\"byteLength\":4,\"uri\":\"a.bin\"},";
+    auto buffer = boxWith("\"buffers\": [", named);
     checkRefused(buffer, "invalid");
 
-    auto picture =
-        boxWith("\"asset\"", "\"images\": [{\"uri\":\"../../secret.png\"}],\n  \"asset\"");
+    const char* image = "\"images\": [{\"uri\":\"../../secret.png\"}],\n  \"asset\"";
+    auto picture = boxWith("\"asset\"", image);
     checkRefused(picture, "invalid");
 }
 
@@ -279,10 +280,9 @@ TEST_CASE("the same file gives the same bytes every time") {
 TEST_CASE("an accessor with nothing behind it is refused, whatever it counts") {
     for (const char* count : {"24", "4294967295"}) {
         CAPTURE(count);
-        auto text = boxWith(
-            "{\"bufferView\":1,\"componentType\":5126,\"count\":24",
-            std::string("{\"componentType\":5126,\"count\":") + count
-        );
+        const char* backed = "{\"bufferView\":1,\"componentType\":5126,\"count\":24";
+        auto bare = std::string("{\"componentType\":5126,\"count\":") + count;
+        auto text = boxWith(backed, bare);
         checkRefused(text, "invalid");
     }
 }
@@ -298,15 +298,15 @@ TEST_CASE("a normal, tangent or UV list shorter than the positions is refused") 
 
 
 TEST_CASE("an index past the last vertex is refused") {
-    checkRefused(overwrite<uint16_t>(box(), indices, 35, {24}), "invalid");
+    auto text = overwrite<uint16_t>(box(), indices, 35, {24});
+    checkRefused(text, "invalid");
 }
 
 
 TEST_CASE("indices that aren't single unsigned numbers are refused") {
     checkRefused(boxWith("\"componentType\":5123", "\"componentType\":5122"), "invalid");
-    checkRefused(
-        boxWith("\"count\":36,\"type\":\"SCALAR\"", "\"count\":18,\"type\":\"VEC2\""), "invalid"
-    );
+    const char* pairs = "\"count\":18,\"type\":\"VEC2\"";
+    checkRefused(boxWith("\"count\":36,\"type\":\"SCALAR\"", pairs), "invalid");
 }
 
 
@@ -332,11 +332,9 @@ TEST_CASE("a number that isn't finite is refused wherever it's baked") {
 
 
 TEST_CASE("a scale that overflows a vertex is refused") {
-    auto text = boxWith(
-        "\"nodes\": [\n    {\"mesh\":0}",
-        "\"nodes\": [\n    {\"scale\":[1e38,1e38,1e38],\"children\":[1]},\n"
-        "    {\"scale\":[1e38,1,1],\"mesh\":0}"
-    );
+    std::string huge = "\"nodes\": [\n    {\"scale\":[1e38,1e38,1e38],\"children\":[1]},\n";
+    huge += "    {\"scale\":[1e38,1,1],\"mesh\":0}";
+    auto text = boxWith("\"nodes\": [\n    {\"mesh\":0}", huge);
     checkRefused(text, "invalid");
 }
 
@@ -348,8 +346,8 @@ TEST_CASE("a number too big for a float in the file's text is refused") {
 
 
 TEST_CASE("a matrix that isn't only a move, turn and scale is refused") {
-    auto text =
-        boxWith("{\"mesh\":0}", "{\"mesh\":0,\"matrix\":[1,0,0,1,0,1,0,0,0,0,1,0,0,0,0,1]}");
+    const char* bent = "{\"mesh\":0,\"matrix\":[1,0,0,1,0,1,0,0,0,0,1,0,0,0,0,1]}";
+    auto text = boxWith("{\"mesh\":0}", bent);
     checkRefused(text, "invalid");
 }
 
@@ -357,19 +355,16 @@ TEST_CASE("a matrix that isn't only a move, turn and scale is refused") {
 TEST_CASE("a node a scene reaches twice is refused") {
     checkRefused(boxWith("{\"nodes\":[0]}", "{\"nodes\":[0,0]}"), "invalid");
 
-    auto child = change(
-        boxWith("{\"mesh\":0}", "{\"children\":[1]},\n    {\"mesh\":0}"), "{\"nodes\":[0]}",
-        "{\"nodes\":[0,1]}"
-    );
+    auto parent = boxWith("{\"mesh\":0}", "{\"children\":[1]},\n    {\"mesh\":0}");
+    auto child = change(parent, "{\"nodes\":[0]}", "{\"nodes\":[0,1]}");
     checkRefused(child, "invalid");
 }
 
 
 TEST_CASE("a lie about where something is in the file is refused") {
     checkRefused(boxWith("\"count\":36", "\"count\":39"), "invalid");
-    checkRefused(
-        boxWith("\"buffer\":4,\"byteLength\":72", "\"buffer\":4,\"byteLength\":74"), "invalid"
-    );
+    const char* longer = "\"buffer\":4,\"byteLength\":74";
+    checkRefused(boxWith("\"buffer\":4,\"byteLength\":72", longer), "invalid");
     checkRefused(boxWith("{\"mesh\":0}", "{\"mesh\":0,\"children\":[0]}"), "invalid");
     checkRefused(boxWith("\"scene\": 0", "\"scene\": 1"), "invalid");
 }
@@ -412,10 +407,8 @@ TEST_CASE("a sparse list moves the vertices it names") {
                   "\"indices\":{\"bufferView\":5,\"componentType\":5123},"
                   "\"values\":{\"bufferView\":0,\"byteOffset\":36}}}";
     auto text = boxWith("\"max\":[0.5,0.5,0.5]}", sparse);
-    text = change(
-        text, "{\"buffer\":4,\"byteLength\":72}",
-        "{\"buffer\":4,\"byteLength\":72},\n    {\"buffer\":4,\"byteLength\":2}"
-    );
+    std::string views = "{\"buffer\":4,\"byteLength\":72},\n    {\"buffer\":4,\"byteLength\":2}";
+    text = change(text, "{\"buffer\":4,\"byteLength\":72}", views);
     auto model = read(text);
     REQUIRE(model.ok());
 
@@ -474,10 +467,9 @@ TEST_CASE("a mirrored box still has every triangle facing outward") {
 
 TEST_CASE("a box stretched and turned has normals square to its faces") {
     // Stretched above the turn, so the faces lean and the positions' matrix gives wrong normals.
-    auto text = boxWith(
-        "{\"mesh\":0}", "{\"scale\":[1,2,1],\"children\":[1]},\n"
-                        "    {\"mesh\":0,\"rotation\":[0,0,0.3826834,0.9238795]}"
-    );
+    std::string leaning = "{\"scale\":[1,2,1],\"children\":[1]},\n";
+    leaning += "    {\"mesh\":0,\"rotation\":[0,0,0.3826834,0.9238795]}";
+    auto text = boxWith("{\"mesh\":0}", leaning);
     auto model = read(text);
     REQUIRE(model.ok());
 
@@ -529,7 +521,8 @@ TEST_CASE("a part that morphs comes in at rest and is named") {
 
 
 TEST_CASE("a model with no triangles left is refused") {
-    checkRefused(boxWith("\"indices\":4}", "\"indices\":4,\"mode\":1}"), "invalid");
+    auto text = boxWith("\"indices\":4}", "\"indices\":4,\"mode\":1}");
+    checkRefused(text, "invalid");
 }
 
 
