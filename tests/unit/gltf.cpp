@@ -512,6 +512,22 @@ TEST_CASE("a part that morphs comes in at rest and is named") {
 }
 
 
+TEST_CASE("vertex colours are named for each part that has them") {
+    std::string painted = boxWith("\"TEXCOORD_0\":3", "\"TEXCOORD_0\":3,\"COLOR_0\":2");
+    auto once = read(painted);
+    REQUIRE(once.ok());
+
+    CHECK(once.value().vertices.size() == 24);
+    CHECK(once.value().skipped == std::vector<std::string>{"1 set of vertex colours"});
+
+    auto text = change(painted, "{\"mesh\":0}", "{\"mesh\":0},{\"mesh\":0}");
+    auto twice = read(change(text, "{\"nodes\":[0]}", "{\"nodes\":[0,1]}"));
+    REQUIRE(twice.ok());
+
+    CHECK(twice.value().skipped == std::vector<std::string>{"2 sets of vertex colours"});
+}
+
+
 TEST_CASE("a model with no triangles left is refused") {
     auto text = boxWith("\"indices\":4}", "\"indices\":4,\"mode\":1}");
     checkRefused(text, "invalid");

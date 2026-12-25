@@ -65,7 +65,8 @@ struct Piece {
 // A mesh, looked over once however many nodes use it.
 struct Shape {
     std::vector<Piece> pieces;
-    size_t others = 0, morphs = 0; // primitives that aren't triangles, and ones that morph
+    // Primitives that aren't triangles, ones that morph and ones with vertex colours.
+    size_t others = 0, morphs = 0, painted = 0;
 };
 
 // A piece as one node places it, with where its stretch of the model starts.
@@ -80,7 +81,7 @@ struct Layout {
     std::vector<std::optional<Shape>> shapes; // by mesh, which the uses point into
     std::vector<Mat4> worlds;                 // by node
     std::vector<Use> uses;
-    size_t vertices = 0, indices = 0, others = 0, morphs = 0;
+    size_t vertices = 0, indices = 0, others = 0, morphs = 0, painted = 0;
 
     // A copy's uses would point into the shapes of the one it came from, which may be gone.
     Layout() = default;
@@ -272,6 +273,10 @@ static Result<Shape> look(const fg::Asset& asset, const fg::Mesh& mesh) {
             return &asset.accessors[found->accessorIndex];
         };
 
+        if (find("COLOR_0")) {
+            shape.painted++;
+        }
+
         Piece piece;
         piece.position = find("POSITION");
         piece.normal = find("NORMAL");
@@ -447,6 +452,7 @@ static Result<Layout> layOut(const fg::Asset& asset) {
 
         layout.others += shape->others;
         layout.morphs += shape->morphs;
+        layout.painted += shape->painted;
 
         for (const Piece& piece : shape->pieces) {
             // In 64 bits, and looked at after every piece, so it can't wrap round.
@@ -681,6 +687,7 @@ static Result<Model> bake(const fg::Asset& asset, const Notes& left, std::stop_t
     };
     say(layout.others, "part that isn't triangles", "parts that aren't triangles");
     say(layout.morphs, "part that morphs", "parts that morph");
+    say(layout.painted, "set of vertex colours", "sets of vertex colours");
 
     // From the baked positions, as the file's own min and max can say anything.
     const float* first = model.vertices.front().position;
