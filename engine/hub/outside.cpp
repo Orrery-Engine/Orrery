@@ -69,8 +69,8 @@ static std::vector<Command> difference(const Record& was, const Record& now, con
 
 // The commands that turn an instance the world has into what its file says, when it's still from the same prefab. An override
 // that has gone from the file goes back to what the prefab gives.
-static Result<std::vector<Command>> retuned(const World& world, const Record& instance, const Prefab& prefab,
-                                            const Migrations& migrations) {
+static Result<std::vector<Command>> overriding(const World& world, const Record& instance, const Prefab& prefab,
+                                               const Migrations& migrations) {
     std::vector<Command> commands;
 
     for (const auto& [inner, object] : prefab.objects) {
@@ -341,7 +341,7 @@ bool Hub::accept(const disk::path& path, const Entry& entry, std::set<disk::path
 
     std::vector<Command> wanted;
     if (same && record.prefab) {
-        auto found = retuned(*scenes.at(scene).world, record, prefabs.at(record.prefab), migrations);
+        auto found = overriding(*scenes.at(scene).world, record, prefabs.at(record.prefab), migrations);
         if (!found.ok()) return refused(found.error());
         wanted = std::move(found.value());
     } else if (same) {

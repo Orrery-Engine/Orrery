@@ -17,7 +17,7 @@ namespace {
 
 const std::string first = "e_222222222222", second = "e_333333333333", third = "e_666666666666";
 // The crate prefab, and the ID its lid has inside it.
-const std::string crated = "p_222222222222", top = "e_555555555555";
+const std::string crateId = "p_222222222222", top = "e_555555555555";
 
 // In seconds, the gap between two writes that spoils a go at rescanning a file while it's written. It's the pause between
 // rescan's two looks, and a writer held up that long can have both of them find the same bytes.
@@ -38,7 +38,7 @@ Json under(const std::string& parent) { return Json::Map{{"parent", parent}}; }
 Json lit(double lumens) { return Json::Map{{"light", Json::Map{{"lumens", lumens}}}}; }
 
 // What an instance's file holds beside its name, with the lid's lumens overridden when they're given.
-Json instanced(const std::string& prefab = crated, double lumens = 0) {
+Json instanced(const std::string& prefab = crateId, double lumens = 0) {
     Json extra = Json::Map{{"prefab", prefab}};
     if (lumens) extra["overrides"] = Json::Map{{top, lit(lumens)}};
     return extra;
@@ -71,7 +71,7 @@ struct Edited : Desk {
     }
 
     files::path sceneFile(Id in) const { return folder / "scenes" / in.text() / "scene.json"; }
-    files::path prefabFile(const std::string& id = crated) const { return folder / "prefabs" / (id + ".json"); }
+    files::path prefabFile(const std::string& id = crateId) const { return folder / "prefabs" / (id + ".json"); }
 
     // Makes a second scene on disk, as a git pull would bring it.
     Id pulled() {
@@ -512,7 +512,7 @@ TEST_CASE("a new prefab and its instances are taken in whatever order their file
         const std::vector<files::path> pulled = {desk.prefabFile(), desk.file(first), desk.file(second), desk.file(third)};
         spill(pulled[0], cratePrefab());
         spill(pulled[1], object(first, "One", instanced()));
-        spill(pulled[2], object(second, "Two", instanced(crated, 300)));
+        spill(pulled[2], object(second, "Two", instanced(crateId, 300)));
         spill(pulled[3], object(third, "Three", instanced()));
 
         CAPTURE(tried);
@@ -537,7 +537,7 @@ TEST_CASE_FIXTURE(Edited, "overrides changed, added and taken out by hand are ta
     const auto lid = crate(first);
     call("remy", "object.set", setting(lid, "light.lumens", "450"));
 
-    spill(file(first), object(first, "Crate", Json::Map{{"parent", room}, {"prefab", crated}, {"overrides", Json::Map{{top, lit(300)}}}}));
+    spill(file(first), object(first, "Crate", Json::Map{{"parent", room}, {"prefab", crateId}, {"overrides", Json::Map{{top, lit(300)}}}}));
     take({file(first)});
     CHECK(value(lid, "light", "lumens") == Json(300.0));
     const auto told = call("remy", "notices").value()["notices"].asList();
@@ -567,7 +567,7 @@ TEST_CASE_FIXTURE(Edited, "an override that says what the prefab says is taken i
         "e_555555555555": {"light": {"lumens": 7}, "name": "Lid", "parent": "e_444444444444"}},
         "root": "e_444444444444", "v": 1})");
     open();
-    spill(file(first), object(first, "Crate", instanced(crated, 7)));
+    spill(file(first), object(first, "Crate", instanced(crateId, 7)));
     take({file(first)});
     CHECK(has(Desk::lid(first)));
     const auto problems = hub->problems();
@@ -590,7 +590,7 @@ TEST_CASE_FIXTURE(Edited, "a pulled prefab is logged once, with no scene, ahead 
     REQUIRE(changes.size() == 3);
     CHECK(changes[0]["method"] == Json("prefab.create"));
     CHECK(changes[0]["maker"] == Json("outside"));
-    CHECK(changes[0]["params"] == Json(Json::Map{{"id", crated}, {"name", "Crate"}}));
+    CHECK(changes[0]["params"] == Json(Json::Map{{"id", crateId}, {"name", "Crate"}}));
     CHECK(changes[0]["scene"] == Json());
     CHECK(changes[1]["method"] == Json("object.create"));
     CHECK(changes[2]["method"] == Json("object.create"));
@@ -630,7 +630,7 @@ TEST_CASE_FIXTURE(Edited, "undoing an instance placed from a pulled prefab leave
     open();
     spill(prefabFile(), cratePrefab());
     take({prefabFile()});
-    const auto placing = "{\"name\": \"Crate\", \"id\": \"" + first + "\", \"scene\": \"Room\", \"prefab\": \"" + crated + "\"}";
+    const auto placing = "{\"name\": \"Crate\", \"id\": \"" + first + "\", \"scene\": \"Room\", \"prefab\": \"" + crateId + "\"}";
     REQUIRE(call("remy", "object.create", placing).ok());
 
     REQUIRE(call("remy", "undo").ok());
@@ -647,7 +647,7 @@ TEST_CASE_FIXTURE(Edited, "a lamp that becomes an instance can't be half undone"
     open();
     call("remy", "object.set", setting(lamp, "light.lumens", "450"));
 
-    spill(file(lamp), object(lamp, "Lamp", Json::Map{{"parent", room}, {"prefab", crated}}));
+    spill(file(lamp), object(lamp, "Lamp", Json::Map{{"parent", room}, {"prefab", crateId}}));
     take({file(lamp)});
     const auto told = call("remy", "notices").value()["notices"].asList();
     REQUIRE(told.size() == 1);
@@ -656,7 +656,7 @@ TEST_CASE_FIXTURE(Edited, "a lamp that becomes an instance can't be half undone"
     CHECK(told[0]["by"] == Json("outside"));
 
     CHECK(call("remy", "undo").error().code == "conflict");
-    CHECK(got(lamp)["prefab"] == Json(crated));
+    CHECK(got(lamp)["prefab"] == Json(crateId));
     CHECK(has(Desk::lid(lamp)));
     CHECK(listed().empty());
     CHECK(reloaded(scene) == hub->hash(scene));
@@ -672,7 +672,7 @@ TEST_CASE_FIXTURE(Edited, "objects under one that's made again come back under t
     call("remy", "object.set", setting(second, "light.lumens", "450"));
     const auto plain = slurp(file(lamp));
 
-    spill(file(lamp), object(lamp, "Lamp", Json::Map{{"parent", room}, {"prefab", crated}}));
+    spill(file(lamp), object(lamp, "Lamp", Json::Map{{"parent", room}, {"prefab", crateId}}));
     take({file(lamp)});
     CHECK(got(second)["parent"] == Json(lamp));
     CHECK(value(second, "light", "lumens") == Json(450.0));
@@ -740,7 +740,7 @@ TEST_CASE_FIXTURE(Edited, "writes to an instance are stale while its prefab's fi
     CHECK(detail.find("prefabs/p_222222222222.json") != std::string::npos);
 
     const auto before = snapshot(folder);
-    const auto fresh = "{\"name\": \"More\", \"scene\": \"Room\", \"prefab\": \"" + crated + "\"}";
+    const auto fresh = "{\"name\": \"More\", \"scene\": \"Room\", \"prefab\": \"" + crateId + "\"}";
     const std::vector<std::pair<std::string, std::string>> writes = {
         {"object.set", setting(box, "name", "\"Chest\"")},
         {"object.set", setting(lid, "light.lumens", "7")},
@@ -775,7 +775,7 @@ TEST_CASE_FIXTURE(Edited, "an instance's file changed or deleted while its prefa
     take({prefabFile()});
     const auto before = hub->hash(scene);
 
-    spill(file(box), object(box, "Chest", Json::Map{{"parent", room}, {"prefab", crated}}));
+    spill(file(box), object(box, "Chest", Json::Map{{"parent", room}, {"prefab", crateId}}));
     take({file(box)});
     CHECK(hub->hash(scene) == before);
     CHECK(listed().size() == 2);
@@ -798,7 +798,7 @@ TEST_CASE_FIXTURE(Edited, "a stale instance leaves with its deleted parent and r
     spill(prefabFile(), cratePrefab());
     open();
     const auto box = first, lid = Desk::lid(box);
-    const auto placing = "{\"name\": \"Crate\", \"id\": \"" + box + "\", \"prefab\": \"" + crated + "\", \"parent\": \"" + lamp + "\"}";
+    const auto placing = "{\"name\": \"Crate\", \"id\": \"" + box + "\", \"prefab\": \"" + crateId + "\", \"parent\": \"" + lamp + "\"}";
     REQUIRE(call("kit", "object.create", placing).ok());
     call("remy", "object.set", setting(lid, "light.lumens", "450"));
 
@@ -957,7 +957,7 @@ TEST_CASE_FIXTURE(Edited, "makers, edits by hand and rescans at once leave the w
         } else {
             const auto lumens = static_cast<double>(1 + random() % 700);
             // The box is mostly an instance, with its lid overridden or not, and now and then a plain object.
-            auto extra = id == box && kind != 3 ? instanced(crated, kind == 4 ? 0 : lumens) : lit(lumens);
+            auto extra = id == box && kind != 3 ? instanced(crateId, kind == 4 ? 0 : lumens) : lit(lumens);
             if (kind == 1) extra["parent"] = lamp;
             // Beside the target and swapped in, as Git and most editors do.
             auto beside = target;
