@@ -117,7 +117,7 @@ Id Scene::read(const World& world, Id object) {
     }
 
     suns.erase(object);
-    const Light* light = world.has(object) ? world.read<Light>(object) : nullptr;
+    const Light* light = world.read<Light>(object);
     if (light && light->kind == sunKind) {
         // A light shines along its own -Z, so the way to it is where its Z goes.
         Mat4 placed = pose(world, object);
