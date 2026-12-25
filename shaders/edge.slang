@@ -1,7 +1,8 @@
 // The view's light on the frame round it. The view is the only lamp in the window, so the side of a
 // panel that faces it catches what the nearest part of the picture gives off. The picture is shrunk
-// into a few squares of linear light, in two steps, the light is worked out at some places along the panel's edge,
-// and the face is drawn with those. The arithmetic is that of prototypes/editor/edges.js.
+// into a few squares of linear light, in two steps. The light is worked out at some places along the
+// panel's edge, and the face is drawn with those. The arithmetic is that of edges.js in
+// prototypes/editor.
 
 struct Push {
     float4 box;    // left, top, width and height in pixels, as all of them are

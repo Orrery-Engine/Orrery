@@ -13,12 +13,12 @@ namespace orrery::ui {
 
 namespace {
 
-// How many squares the view is shrunk into, which light.slang has too. A view of the page's shape
+// How many squares the view is shrunk into, which edge.slang has too. A view of the page's shape
 // is about as finely cut as the page's own table.
 constexpr int across = 16;
 constexpr int down = 9;
 
-// How many times as fine it is after the first of the two steps, which light.slang has too.
+// How many times as fine it is after the first of the two steps, which edge.slang has too.
 constexpr int finer = 16;
 
 // The squares hold linear light, and eight bits a colour would lose the dark end of it.
@@ -38,7 +38,7 @@ constexpr uint32_t square = 4;
 constexpr uint32_t triangle = 3;
 
 
-// light.slang's push constants.
+// edge.slang's push constants.
 struct Push {
     ImVec4 box, view;
     ImVec4 face, edge;
@@ -56,7 +56,7 @@ struct Push {
 
 Result<card::Light> light::make(nvrhi::IDevice& device, render::Shaders& shaders, nvrhi::ISampler* sampler) {
     card::Recipe recipe{
-        .file = "light.slang",
+        .file = "edge.slang",
         .vertex = "whole",
         .pixel = "shrink",
         .bindings =
