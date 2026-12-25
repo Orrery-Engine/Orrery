@@ -38,6 +38,7 @@ target_sources(orrery-run PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 file(GLOB_RECURSE testFiles CONFIGURE_DEPENDS tests/*.cpp)
 add_executable(tests ${testFiles})
 target_link_libraries(tests PRIVATE engine doctest::doctest)
+target_precompile_headers(tests PRIVATE tests/pch.h)
 # Every program that opens a project needs this one.
 target_sources(tests PRIVATE cmake/longPaths.manifest)
 # tests/together/runner.cpp starts it.
