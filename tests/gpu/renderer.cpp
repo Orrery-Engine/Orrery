@@ -172,7 +172,7 @@ static void checkCapture(int width, int height) {
     REQUIRE(renderer.ok());
     renderer.value()->refresh(level.world);
 
-    auto picture = renderer.value()->capture({}, width, height);
+    auto picture = renderer.value()->capture({}, width, height, Layer::colour);
 
     REQUIRE(picture.ok());
     CHECK(picture.value().width == width);
@@ -189,7 +189,7 @@ static void checkRefused(int width, int height) {
     auto renderer = opened(level);
     REQUIRE(renderer.ok());
 
-    auto picture = renderer.value()->capture({}, width, height);
+    auto picture = renderer.value()->capture({}, width, height, Layer::colour);
 
     REQUIRE_FALSE(picture.ok());
     CHECK(picture.error().code == "range");

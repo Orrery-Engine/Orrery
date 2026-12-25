@@ -1,5 +1,5 @@
-// What the renderer holds of a world: which objects have a model and where they are, and each of
-// those models' meshes on the card.
+// What the renderer holds of a world: which objects have a model and where they are, each of those
+// models' meshes on the card, and the suns.
 #pragma once
 
 #include "asset/models.h"
@@ -24,7 +24,37 @@ namespace orrery::render {
 struct SurfacePush {
     float colour[4];
     float projection[4];
+    float axes[3][4];
     uint32_t first;
+};
+
+
+// light.slang's push constants.
+struct LightPush {
+    float projection[4];
+    float axes[3][4];
+    float blank[4];
+    float size[2];
+    float exposure;
+    uint32_t suns;
+};
+
+
+// The camera as the passes need it. projection scales across and up, and its last two numbers give
+// the depth.
+struct Lens {
+    Vec3 axes[3]; // right, up and back
+    Vec3 position;
+    float projection[4];
+};
+
+// The lens that draws this view into a picture of this size.
+Lens lens(const View& view, int width, int height);
+
+
+// A sun as the world has it. toward is the way to it, and lux is red, green and blue.
+struct Sun {
+    Vec3 toward, lux;
 };
 
 
@@ -39,6 +69,7 @@ struct Placed {
 struct Shape {
     const Model* from = nullptr;           // what was copied to the card
     nvrhi::BufferHandle vertices, indices; // neither when there's nothing to draw
+    nvrhi::rt::AccelStructHandle traced;   // the same mesh as rays search it
     std::vector<Part> parts;
     std::vector<Surface> surfaces;
 };
@@ -51,6 +82,7 @@ struct Scene {
     // it. A shape is there for each model some object draws.
     std::map<Id, Placed> objects; // by the object's ID
     std::map<Id, Shape> shapes;   // by the model's ID
+    std::map<Id, Sun> suns;       // by the object's ID
 
     // Where each object of a frame is, which every draw writes again. It grows when there are more
     // objects, and bound is made again with it.
@@ -58,7 +90,14 @@ struct Scene {
     nvrhi::BindingSetHandle bound;
     size_t capacity = 0;
 
-    // Reads every object with a model out of the world, in place of all that was held.
+    // What a lit frame's rays search and the suns they go toward, both written again by every lit
+    // draw. Each grows as instances does.
+    nvrhi::rt::AccelStructHandle rays;
+    size_t rayCapacity = 0;
+    nvrhi::BufferHandle beams;
+    size_t beamCapacity = 0;
+
+    // Reads every object with a model or a sun out of the world, in place of all that was held.
     void refresh(nvrhi::IDevice& device, nvrhi::ICommandList& commands, const World& world);
 
     // Reads these objects and everything under them again. One that has gone is taken out.
@@ -76,11 +115,26 @@ struct Scene {
 };
 
 
-// Draws every mesh of the scene into the eye's surface buffers, as the view sees it. notFound with
-// path gpu when the card can't make room for the objects.
-Result<Ok> surfaces(nvrhi::IDevice& device,
-                    nvrhi::ICommandList& commands, // open, and left open
-                    Scene& scene,                  // what to draw
-                    const Pipelines::Made& pipeline, Buffers& eye, const View& view);
+// Where each object is, as the rays' list takes it.
+using Instances = std::vector<nvrhi::rt::InstanceDesc>;
+
+
+// Draws every mesh of the scene into the eye's surface buffers, as the view sees it. Gives back
+// where each one was drawn, in the camera's axes, for rays to be traced against. notFound with path
+// gpu when the card can't make room for the objects.
+Result<Instances> surfaces(nvrhi::IDevice& device,
+                           nvrhi::ICommandList& commands, // open, and left open
+                           Scene& scene,                  // what to draw
+                           const Pipelines::Made& pipeline, Buffers& eye, const View& view);
+
+
+// Lights the surfaces just drawn into the eye's picture, with a shadow where a sun can't be seen.
+// placed is what surfaces gave back, and mustn't be empty. notFound with path gpu when the card
+// can't make room.
+Result<Ok> light(nvrhi::IDevice& device,
+                 nvrhi::ICommandList& commands,                 // open, and left open
+                 Scene& scene,                                  // for its suns
+                 const Pipelines::Made& pipeline, Buffers& eye, // lit into its picture
+                 const View& view, const Instances& placed);
 
 } // namespace orrery::render
