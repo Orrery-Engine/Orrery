@@ -112,10 +112,126 @@ static void fit(const Project& project, Entry& object, const Prefabs& prefabs, c
             report("invalid", path, "That's the prefab's own value, so the next save takes this override out.");
 }
 
-// A scene's object files, and the ID each one claims.
+// One value in the project that points at a model: its file, its path in the file and the ID.
+struct Use {
+    std::string file, path;
+    Id model;
+};
+
+
+// The places in an object that point at a model, in its components and in its overrides. The schema
+// says which fields those are. before is what a path in this object starts with.
+static std::vector<Use> pointing(const Record& record, const std::string& file, const std::string& before, const Schema& schema) {
+    std::vector<Use> found;
+    auto search = [&](const std::map<std::string, Json>& components, const std::string& start) {
+        for (const auto& [name, values] : components) {
+            const Component* component = schema.find(name);
+            if (!component) {
+                continue;
+            }
+
+            for (const auto& field : component->fields) {
+                if (field.kind != Field::Kind::ref || field.target != Id::Kind::asset) {
+                    continue;
+                }
+                // A field with nothing chosen doesn't parse, and is fine.
+                if (auto id = Id::parse(values[field.name].asText()); id.ok()) {
+                    found.push_back({file, start + name + "." + field.name, id.value()});
+                }
+            }
+        }
+    };
+
+    search(record.components, before);
+    for (const auto& [inner, components] : record.overrides.asMap()) {
+        search(components.asMap(), before + "overrides." + inner + ".");
+    }
+
+    return found;
+}
+
+
+// What's wrong inside a model's small file, and whether its model is still beside it.
+static std::vector<Problem> checkAsset(const Project& project, const std::filesystem::path& path, const Json& held) {
+    auto file = platform::spell(path.generic_wstring());
+    std::vector<Problem> found;
+
+    if (!held.has("id")) {
+        found.push_back({file, 0, "invalid", "id", "The file has no id. Add it."});
+    } else if (!held["id"].isText()) {
+        found.push_back(problem(file, {"mismatch", "id", "That isn't the kind of value that goes here.", "text", ""}));
+    } else if (auto id = Id::parse(held["id"].asText()); !id.ok() || id.value().kind() != Id::Kind::asset) {
+        Error other{"invalid", "id", "That isn't a model's ID.", "an asset ID, which starts a_", held["id"].asText()};
+        found.push_back(problem(file, other));
+    }
+
+    auto model = path;
+    model.replace_extension();
+    std::error_code failed;
+    if (!std::filesystem::is_regular_file(project.root() / model, failed)) {
+        auto gone = "The model " + platform::spell(model.generic_wstring()) + " has gone. Bring it back or delete this file.";
+        found.push_back({file, 0, "notFound", "", gone});
+    }
+
+    return found;
+}
+
+
+// What's wrong between the models and what points at them: an ID that two carry, and a use of an ID
+// that doesn't lead to one model with its source.
+static std::vector<Problem> checkModels(const Project& project, const std::vector<Asset>& models, const std::vector<Use>& uses) {
+    std::vector<Problem> found;
+    auto spelled = [](const Asset& model) { return platform::spell(model.file.generic_wstring()); };
+
+    // models is by ID, so the ones that share one are side by side.
+    for (const auto& model : models) {
+        auto shared = std::ranges::equal_range(models, model.id, {}, &Asset::id);
+        if (shared.size() < 2) {
+            continue;
+        }
+
+        const Asset& other = shared.front().file == model.file ? shared[1] : shared.front();
+        auto detail = spelled(other) + ".json has the ID " + model.id.text() +
+                      " too. Delete the copy's small file and add the copy again, which gives it an ID of its own.";
+        found.push_back({spelled(model) + ".json", 0, "taken", "id", detail});
+    }
+
+    for (const auto& use : uses) {
+        auto carrying = std::ranges::equal_range(models, use.model, {}, &Asset::id);
+        std::error_code failed;
+
+        if (carrying.empty()) {
+            auto detail = "No model has the ID " + use.model.text() +
+                          ". Its small file may be gone or broken. Bring it back or fix it, or pick another model.";
+            found.push_back({use.file, 0, "notFound", use.path, detail});
+        } else if (carrying.size() > 1) {
+            // "a and b", or "a, b and c".
+            std::string names;
+            for (size_t index = 0; index < carrying.size(); index++) {
+                if (index > 0) {
+                    names += index + 1 == carrying.size() ? " and " : ", ";
+                }
+                names += spelled(carrying[index]);
+            }
+
+            auto together = carrying.size() == 2 ? " both" : " all";
+            auto detail = names + together + " have the ID " + use.model.text() + ". Choose which keeps it, and give the others new ones.";
+            found.push_back({use.file, 0, "taken", use.path, detail});
+        } else if (!std::filesystem::is_regular_file(project.root() / carrying.front().file, failed)) {
+            auto detail = "The model " + spelled(carrying.front()) + " has gone. Bring it back or pick another model.";
+            found.push_back({use.file, 0, "notFound", use.path, detail});
+        }
+    }
+
+    return found;
+}
+
+
+// A scene's object files, the ID each one claims and the models they point at.
 struct Scan {
     Loaded loaded;
     std::vector<std::pair<Id, std::string>> claims;
+    std::vector<Use> uses;
 };
 
 static Scan scan(const Project& project, Id scene, const Schema& schema, const Migrations& migrations, const Prefabs& prefabs) {
@@ -184,6 +300,11 @@ static Scan scan(const Project& project, Id scene, const Schema& schema, const M
         auto report = [&](const char* code, const char* path, std::string detail) {
             object.problems.push_back({object.file, 0, code, path, std::move(detail)});
         };
+
+        if (object.reading) {
+            auto uses = pointing(object.reading->record, object.file, "", schema);
+            found.uses.insert(found.uses.end(), uses.begin(), uses.end());
+        }
 
         auto id = object.reading ? object.reading->record.id : Id{};
         if (id && id != object.name) {
@@ -282,6 +403,9 @@ static void inspect(const Project& project, const Project::Document& document, c
     const Json& held = lifted;
     if (!current.ok()) {
         problems.push_back(problem(file, current.error()));
+    } else if (document.kind == "asset") {
+        auto found = checkAsset(project, document.file, held);
+        problems.insert(problems.end(), found.begin(), found.end());
     } else if (document.kind == "settings") {
         const auto known = fields(platform::spell(document.file.stem()));
         // A topic the engine doesn't know has no fields to hold its keys against.
@@ -357,6 +481,7 @@ std::vector<Problem> validate(const Project& project, const Schema& schema, cons
 
     // Every file that claims each ID, with its scene. The hub finds an object's scene from its ID alone.
     std::map<Id, std::vector<std::pair<Id, std::string>>> claimed;
+    std::vector<Use> uses;
     for (const auto& document : contents.documents) {
         if (document.kind == "prefab") {
             inspectPrefab(project, document.file, schema, migrations, problems);
@@ -368,7 +493,18 @@ std::vector<Problem> validate(const Project& project, const Schema& schema, cons
         auto found = scan(project, document.scene, schema, migrations, prefabs);
         problems.insert(problems.end(), found.loaded.problems.begin(), found.loaded.problems.end());
         for (auto& [id, file] : found.claims) claimed[id].emplace_back(document.scene, std::move(file));
+        uses.insert(uses.end(), found.uses.begin(), found.uses.end());
     }
+
+    for (const auto& [id, prefab] : prefabs) {
+        auto file = platform::spell(Project::prefabFile(id).generic_wstring());
+        for (const auto& [inner, object] : prefab.objects) {
+            auto pointed = pointing(object, file, "objects." + inner.text() + ".", schema);
+            uses.insert(uses.end(), pointed.begin(), pointed.end());
+        }
+    }
+    auto models = checkModels(project, project.assets(migrations), uses);
+    problems.insert(problems.end(), models.begin(), models.end());
 
     for (const auto& [id, claims] : claimed) {
         for (const auto& [scene, file] : claims) {
