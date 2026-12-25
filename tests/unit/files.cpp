@@ -492,7 +492,7 @@ struct Values {
             world.set(id, "sign", "lit", below(2) == 1);
             world.set(id, "sign", "count", static_cast<int>(random.next()));
             world.set(id, "sign", "label", text());
-            if (below(2)) world.set(id, "sign", "target", Id::make(Id::Kind::scene, random).text());
+            if (below(2)) world.set(id, "sign", "target", Id::make(Id::Kind::object, random).text());
         }
     }
 };

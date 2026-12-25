@@ -509,3 +509,21 @@ TEST_CASE_FIXTURE(House, "a file that can't be read or lifted stops a migration 
     CHECK(outcome.error().code == "busy");
     CHECK(contents(file(room)).find("\"v\": 1") != std::string::npos);
 }
+
+TEST_CASE("the sample project has no problems and its objects are rewritten byte for byte") {
+    auto sample = files::path(__FILE__).parent_path().parent_path().parent_path() / "samples" / "minimal";
+    orrery::Schema schema;
+    orrery::builtin(schema);
+    orrery::Migrations migrations;
+    CHECK(whole(orrery::validate(Project::open(sample).value(), schema, migrations)) == Lines{});
+
+    int objects = 0;
+    for (const auto& entry : files::recursive_directory_iterator(sample / "scenes")) {
+        if (entry.path().parent_path().filename() != "objects") continue;
+        CAPTURE(entry.path().filename().string());
+        auto file = contents(entry.path());
+        CHECK(orrery::writeObject(orrery::readObject(file, schema, migrations).value()) == file);
+        objects++;
+    }
+    CHECK(objects == 3);
+}

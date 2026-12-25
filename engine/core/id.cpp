@@ -3,7 +3,7 @@
 namespace orrery {
 
 // The kind letters, in the order of Id::Kind.
-constexpr std::string_view letters = "esp";
+constexpr std::string_view letters = "espa";
 // Crockford's base32 alphabet in lower case. Each character holds 5 bits, so 12 of them hold the 60 random ones.
 constexpr std::string_view digits = "0123456789abcdefghjkmnpqrstvwxyz";
 
@@ -17,7 +17,8 @@ Id Id::make(Kind kind, Random& random) {
 
 Result<Id> Id::parse(std::string_view text) {
     auto refuse = [&] {
-        return Error{"invalid", "", "That isn't an ID.", "e_, s_ or p_ and 12 characters from " + std::string(digits), std::string(text)};
+        return Error{"invalid", "", "That isn't an ID.", "e_, s_, p_ or a_ and 12 characters from " + std::string(digits),
+                     std::string(text)};
     };
     if (text.size() != 14 || text[1] != '_') return refuse();
     auto kind = letters.find(text[0]);
