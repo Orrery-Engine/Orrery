@@ -3,10 +3,12 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -46,12 +48,41 @@ static Bytes widePng() {
 }
 
 
+// A 4 by 3 PNG written by Microsoft Edge 159, from a canvas's toDataURL('image/png'), so that
+// one honest file comes from a writer that isn't ours.
+static Bytes edgePng() {
+    return {
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x04,
+        0x00, 0x00, 0x00, 0x03, 0x08, 0x06, 0x00, 0x00, 0x00, 0xb4, 0xf4, 0xae, 0xc6, 0x00, 0x00, 0x00, 0x3f, 0x49, 0x44, 0x41,
+        0x54, 0x78, 0x01, 0x00, 0x33, 0x00, 0xcc, 0xff, 0x02, 0xff, 0x00, 0x00, 0xff, 0x00, 0xff, 0x00, 0xff, 0x00, 0x00, 0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0x02, 0x01, 0x00, 0x00, 0x00, 0x0a, 0x15, 0x1e, 0x00, 0xc8, 0x64, 0x33, 0x00, 0x81, 0x81,
+        0x81, 0x00, 0x02, 0x01, 0x02, 0x03, 0x00, 0xf0, 0xe7, 0xde, 0x00, 0x92, 0x50, 0xfb, 0x00, 0x91, 0x80, 0x7f, 0x00, 0x00,
+        0x00, 0x00, 0xff, 0xff, 0xf7, 0xa1, 0x57, 0x9b, 0x00, 0x00, 0x00, 0x06, 0x49, 0x44, 0x41, 0x54, 0x03, 0x00, 0x0f, 0x8a,
+        0x13, 0x45, 0x65, 0xfa, 0x11, 0xe3, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    };
+}
+
+
 // A picture of one grey all over, opaque.
 static Picture flat(int width, int height, uint8_t grey) {
     Picture picture{width, height, Bytes(size_t(width) * height * 4, grey)};
 
     for (size_t alpha = 3; alpha < picture.pixels.size(); alpha += 4) {
         picture.pixels[alpha] = 255;
+    }
+
+    return picture;
+}
+
+
+// A picture of noise, the same every time, which compresses to plenty of data.
+static Picture noisy(int width, int height) {
+    Picture picture = flat(width, height, 0);
+    uint32_t noise = 1;
+
+    for (auto& channel : picture.pixels) {
+        noise = noise * 1103515245 + 12345;
+        channel = uint8_t(noise >> 16);
     }
 
     return picture;
@@ -102,12 +133,7 @@ TEST_CASE("a picture written as PNG reads back pixel for pixel") {
 
 TEST_CASE("one picture written twice gives the same bytes") {
     // Noise, so that there's plenty of compressed data for two writes to disagree about.
-    Picture picture = flat(256, 256, 0);
-    uint32_t noise = 1;
-    for (auto& channel : picture.pixels) {
-        noise = noise * 1103515245 + 12345;
-        channel = uint8_t(noise >> 16);
-    }
+    Picture picture = noisy(256, 256);
 
     Bytes first = written(picture);
     written(flat(64, 64, 200));
@@ -121,6 +147,78 @@ TEST_CASE("a PNG cut short is refused") {
 
     CHECK(refusal({file.data(), file.size() / 2}) == "invalid");
     refusedAtEveryCut(file);
+}
+
+
+// What a person reads when a PNG's checksums don't match.
+static const std::string damaged = "This PNG is damaged. Copy the file again from where it came, or save it again.";
+
+
+TEST_CASE("a PNG with a bit flipped in its picture data is refused as damaged") {
+    Bytes file = written(noisy(64, 64));
+    std::string_view name = "IDAT";
+
+    // The data follows the chunk's name, and its length sits in the four bytes before it.
+    size_t at = std::search(file.begin(), file.end(), name.begin(), name.end()) - file.begin();
+    REQUIRE(at < file.size());
+    size_t length = size_t(file[at - 4]) << 24 | size_t(file[at - 3]) << 16 | size_t(file[at - 2]) << 8 | file[at - 1];
+    file[at + name.size() + length / 2] ^= 1;
+
+    auto picture = platform::decode(file);
+
+    REQUIRE_FALSE(picture.ok());
+    CHECK(picture.error().code == "invalid");
+    CHECK(picture.error().detail == damaged);
+}
+
+
+TEST_CASE("a PNG with a bit flipped in a chunk nobody needs is refused as damaged") {
+    // A tEXt chunk saying "Comment: honest", with its right checksum.
+    Bytes text{
+        0x00, 0x00, 0x00, 0x0e, 't', 'E', 'X', 't', 'C', 'o',  'm',  'm',  'e',
+        'n',  't',  0x00, 'h',  'o', 'n', 'e', 's', 't', 0xb0, 0x90, 0xf7, 0x2f,
+    };
+    Bytes file = edgePng();
+    // After the signature and IHDR, which come to 33 bytes.
+    file.insert(file.begin() + 33, text.begin(), text.end());
+
+    CHECK(refusal(file) == "");
+
+    file[33 + 16] ^= 1; // the h of honest
+
+    auto picture = platform::decode(file);
+
+    REQUIRE_FALSE(picture.ok());
+    CHECK(picture.error().code == "invalid");
+    CHECK(picture.error().detail == damaged);
+}
+
+
+TEST_CASE("any one bit flipped in a PNG gets it refused") {
+    for (Bytes file : {edgePng(), written(flat(4, 4, 100))}) {
+        for (size_t bit = 0; bit < file.size() * 8; bit++) {
+            CAPTURE(bit);
+            file[bit / 8] ^= uint8_t(1 << bit % 8);
+            CHECK(refusal(file) == "invalid");
+            file[bit / 8] ^= uint8_t(1 << bit % 8);
+        }
+    }
+}
+
+
+TEST_CASE("a PNG written by another program reads with the pixels it was made with") {
+    Bytes pixels{
+        255, 0, 0, 255, 0,   255, 0,   255, 0,   0,   255, 255, 255, 255, 255, 255, // the top row
+        0,   0, 0, 255, 10,  20,  30,  255, 200, 100, 50,  255, 128, 128, 128, 255, // the middle one
+        1,   2, 3, 255, 250, 251, 252, 255, 90,  180, 45,  255, 17,  0,   255, 255, // the bottom one
+    };
+
+    auto picture = platform::decode(edgePng());
+
+    REQUIRE(picture.ok());
+    CHECK(picture.value().width == 4);
+    CHECK(picture.value().height == 3);
+    CHECK(picture.value().pixels == pixels);
 }
 
 
@@ -151,14 +249,14 @@ TEST_CASE("a JPEG with several scans is whole only at its end") {
 
     for (size_t length = 0; length < file.size(); length++) {
         CAPTURE(length);
-        CHECK_FALSE(orrery::whole({file.data(), length}));
+        CHECK_FALSE(orrery::whole({file.data(), length}).ok());
     }
-    CHECK(orrery::whole(file));
+    CHECK(orrery::whole(file).ok());
 }
 
 
 TEST_CASE("a JPEG segment too short to count its own length is refused") {
-    CHECK_FALSE(orrery::whole(Bytes{0xff, 0xd8, 0xff, 0xe0, 0x00, 0x01, 0xff, 0xd9}));
+    CHECK_FALSE(orrery::whole(Bytes{0xff, 0xd8, 0xff, 0xe0, 0x00, 0x01, 0xff, 0xd9}).ok());
 }
 
 
