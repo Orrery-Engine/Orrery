@@ -146,12 +146,18 @@ struct Level {
 
     // Writes a model into the project and waits until it's in.
     orrery::Id model(const std::string& name, const std::string& gltf) {
+        auto id = added(name, gltf);
+        REQUIRE(models.wait(id).ok());
+        return id;
+    }
+
+    // Writes a model into the project. Nobody has asked for it, so its import hasn't begun.
+    orrery::Id added(const std::string& name, const std::string& gltf) {
         std::ofstream(folder.path / "models" / name, std::ios::binary) << gltf;
 
         auto id = orrery::Id::make(orrery::Id::Kind::asset, random);
-        auto added = project.addAsset({id, "models/" + name});
-        REQUIRE(added.ok());
-        REQUIRE(models.wait(id).ok());
+        auto listed = project.addAsset({id, "models/" + name});
+        REQUIRE(listed.ok());
         return id;
     }
 

@@ -132,6 +132,18 @@ void Renderer::refresh(const World& world) {
 }
 
 
+void Renderer::changed(const World& world, std::span<const Id> objects) {
+    nvrhi::IDevice& device = *inside->device.nvrhi;
+
+    inside->commands->open();
+    inside->scene.changed(device, *inside->commands, world, objects);
+    run(device, *inside->commands);
+}
+
+
+std::vector<Error> Renderer::faults() const { return inside->scene.models.faults(); }
+
+
 // Why a side of an eye can't be that long, or nothing when it can.
 static std::optional<Error> refused(const char* side, int length) {
     if (length >= smallestSide && length <= largestSide) {

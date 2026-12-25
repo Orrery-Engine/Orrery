@@ -2,6 +2,7 @@
 #include "render/scene.h"
 
 #include <cmath>
+#include <utility>
 
 namespace orrery::render {
 namespace {
@@ -77,15 +78,20 @@ Result<Ok> surfaces(nvrhi::IDevice& device,
     camera.axes[1] = rotate(turn, {0, 1, 0});
     camera.axes[2] = rotate(turn, {0, 0, 1});
 
+    // The objects of each model, as each model is drawn once with all of them.
+    std::map<Id, std::vector<std::pair<Id, const Mat4*>>> groups;
+    for (const auto& [object, placed] : scene.objects) {
+        groups[placed.model].push_back({object, &placed.pose});
+    }
+    // One with no mesh on the card yet, or none at all, is left out of both loops below.
+    auto unready = [&](const auto& group) { return !scene.shapes.at(group.first).vertices; };
+    std::erase_if(groups, unready);
+
     std::vector<Instance> instances;
     eye.drawn.clear();
-    for (const auto& [asset, shape] : scene.shapes) {
-        if (!shape.vertices) {
-            continue;
-        }
-
-        for (const auto& [object, pose] : shape.objects) {
-            instances.push_back(place(pose, camera));
+    for (const auto& [asset, group] : groups) {
+        for (const auto& [object, pose] : group) {
+            instances.push_back(place(*pose, camera));
             eye.drawn.push_back(object);
         }
     }
@@ -134,11 +140,8 @@ Result<Ok> surfaces(nvrhi::IDevice& device,
     push.projection[3] = float(view.nearest * view.farthest / deep);
 
     auto whole = eye.surfaces->getFramebufferInfo().getViewport();
-    for (const auto& [asset, shape] : scene.shapes) {
-        if (!shape.vertices || shape.objects.empty()) {
-            continue;
-        }
-
+    for (const auto& [asset, group] : groups) {
+        const Shape& shape = scene.shapes.at(asset);
         auto indices = nvrhi::IndexBufferBinding().setBuffer(shape.indices);
         indices.setFormat(nvrhi::Format::R32_UINT);
         auto drawing = nvrhi::GraphicsState()
@@ -152,7 +155,7 @@ Result<Ok> surfaces(nvrhi::IDevice& device,
 
         // Every object of the model is drawn at once. SV_InstanceID starts at 0 in each draw, so
         // where the model's objects start goes in the push constants.
-        auto count = uint32_t(shape.objects.size());
+        auto count = uint32_t(group.size());
         for (const auto& part : shape.parts) {
             const Surface& surface = shape.surfaces[part.surface];
             for (int channel = 0; channel < 4; channel++) {

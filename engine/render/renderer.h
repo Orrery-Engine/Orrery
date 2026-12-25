@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -67,9 +68,15 @@ public:
 
     const Gpu& gpu() const;
 
-    // Reads every object with a mesh out of the world. A model that isn't in yet draws nothing and
-    // is asked for again at the next refresh.
+    // Reads every object with a mesh out of the world. A model that's still importing draws
+    // nothing, and is asked for again at the next refresh or changed. One that won't import draws
+    // as a magenta box a metre each way, scaled and turned as the object is.
     void refresh(const World& world);
+
+    // Reads these objects again, and everything under them, and no others. A deleted object's
+    // children can't be found from it, so pass every ID that went, as Commands::apply gives them in
+    // touched. It asks for each model in use, even when no object is given.
+    void changed(const World& world, std::span<const Id> objects);
 
     // Buffers to draw a view into, blank until drawn. Null when the card can't make them or a side
     // is under 16 or over 8,192.
@@ -88,6 +95,10 @@ public:
     // A fresh eye, drawn and read. range for a side under 16 or over 8,192, and notFound with path
     // gpu when the card can't make it.
     Result<Picture> capture(const View& view, int width, int height, Layer layer = Layer::lit);
+
+    // The models that wouldn't import or came in with something left out, as Models::faults has
+    // them.
+    std::vector<Error> faults() const;
 
     // Makes again the pipelines whose shaders have changed on disk, and gives back whether any had.
     // One that fails keeps drawing as it was and its error comes back, with every failure's words

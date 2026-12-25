@@ -3,10 +3,13 @@
 // high, unless a test says otherwise.
 #include "gpu.h"
 
+#include "command/command.h"
 #include "render/renderer.h"
+#include "render/scene.h"
 #include "world/view.h"
 
 #include <cmath>
+#include <random>
 #include <set>
 #include <string>
 #include <vector>
@@ -37,6 +40,11 @@ struct Drawing {
     // Refreshes from the world, draws one layer and reads it.
     Picture picture(Layer layer = Layer::colour, const View& view = {}) {
         renderer->refresh(level.world);
+        return drawn(layer, view);
+    }
+
+    // Draws what the renderer holds as it is, with nothing read from the world first.
+    Picture drawn(Layer layer = Layer::colour, const View& view = {}) {
         REQUIRE(renderer->draw(*eye, view, layer).ok());
 
         auto read = renderer->read(*eye);
@@ -49,6 +57,33 @@ struct Drawing {
         auto found = renderer->ids(*eye);
         REQUIRE(found.ok());
         return found.value();
+    }
+
+    // Does a command to the world, and gives back the objects it says were touched.
+    std::vector<Id> apply(const std::string& method, Json params) {
+        Commands commands(level.schema, level.migrations);
+        Command command{method, std::move(params), "remy"};
+        auto outcome = commands.apply(level.world, command, level.random);
+        REQUIRE(outcome.ok());
+
+        std::vector<Id> touched;
+        for (const auto& touch : outcome.value().touched) {
+            touched.push_back(touch.object);
+        }
+
+        return touched;
+    }
+
+    // Sets one value of an object by command, and tells the renderer what was touched.
+    void set(Id object, const char* path, Json value) {
+        Json::Map params{{"id", object.text()}, {"path", path}, {"value", std::move(value)}};
+        renderer->changed(level.world, apply("object.set", std::move(params)));
+    }
+
+    // Deletes an object by command, and tells the renderer what was touched.
+    void remove(Id object) {
+        Json::Map params{{"id", object.text()}};
+        renderer->changed(level.world, apply("object.delete", std::move(params)));
     }
 };
 
@@ -378,6 +413,299 @@ TEST_CASE_FIXTURE(Drawing, "a model exported again is drawn "
     REQUIRE(level.models.wait(model).ok());
 
     CHECK(colour(picture(), 32, 18) == std::vector<int>{231, 231, 231});
+}
+
+
+// A position or a scale as a command takes it.
+static Json three(double x, double y, double z) { return Json::List{x, y, z}; }
+
+
+// With the camera as it is, a box 4 m ahead at -1.5 across is over pixel 20 and one at 1.5 is over
+// pixel 44, both at row 18.
+TEST_CASE_FIXTURE(Drawing, "a box moved by a command "
+                           "is drawn where it went" *
+                               doctest::skip(!gpu())) {
+    Id box = level.box(level.red(), {{-1.5, 0, -4}});
+    open();
+    picture();
+
+    set(box, "transform.position", three(1.5, 0, -4));
+    Picture seen = drawn();
+
+    CHECK(colour(seen, 44, 18) == std::vector<int>{255, 0, 0});
+    CHECK(colour(seen, 20, 18) == std::vector<int>{13, 13, 15});
+}
+
+
+TEST_CASE_FIXTURE(Drawing, "a box under a moved "
+                           "parent goes with it" *
+                               doctest::skip(!gpu())) {
+    Id parent = level.box(Id{}, {{0, 0, -4}});
+    level.box(level.red(), {{-1.5, 0, 0}}, parent);
+    open();
+    picture();
+
+    set(parent, "transform.position", three(3, 0, -4));
+    Picture seen = drawn();
+
+    CHECK(colour(seen, 44, 18) == std::vector<int>{255, 0, 0});
+    CHECK(colour(seen, 20, 18) == std::vector<int>{13, 13, 15});
+}
+
+
+TEST_CASE_FIXTURE(Drawing, "an object put under another "
+                           "parent is drawn at its new place" *
+                               doctest::skip(!gpu())) {
+    Id left = level.box(Id{}, {{-1.5, 0, -4}});
+    Id right = level.box(Id{}, {{1.5, 0, -4}});
+    Id box = level.box(level.red(), {}, left);
+    open();
+    picture();
+
+    set(box, "parent", right.text());
+    Picture seen = drawn();
+
+    CHECK(colour(seen, 44, 18) == std::vector<int>{255, 0, 0});
+    CHECK(colour(seen, 20, 18) == std::vector<int>{13, 13, 15});
+}
+
+
+TEST_CASE_FIXTURE(Drawing, "an object given another model "
+                           "stops drawing the old one" *
+                               doctest::skip(!gpu())) {
+    Id box = level.box(level.red(), {{0, 0, -3}});
+    Id grey = level.grey();
+    open();
+    picture();
+
+    set(box, "mesh.model", grey.text());
+
+    CHECK(colour(drawn(), 32, 18) == std::vector<int>{231, 231, 231});
+    CHECK(ids()[18 * 64 + 32] == box);
+}
+
+
+TEST_CASE_FIXTURE(Drawing, "a deleted object is "
+                           "gone from the next picture" *
+                               doctest::skip(!gpu())) {
+    Id box = level.box(level.red(), {{0, 0, -3}});
+    open();
+    picture();
+
+    remove(box);
+
+    CHECK(blank(drawn()));
+    CHECK(ids() == std::vector<Id>(64 * 36));
+}
+
+
+TEST_CASE_FIXTURE(Drawing, "a deleted parent takes "
+                           "its children's boxes with it" *
+                               doctest::skip(!gpu())) {
+    Id red = level.red();
+    Id parent = level.box(Id{}, {{0, 0, -4}});
+    Id child = level.box(red, {{-1.5, 0, 0}}, parent);
+    level.box(red, {{3, 0, 0}}, child);
+    open();
+    picture();
+
+    remove(parent);
+
+    CHECK(blank(drawn()));
+}
+
+
+// The first time a model is asked for there's nothing to give, whatever the importer's thread does
+// next. So the model is one nobody has asked for.
+TEST_CASE_FIXTURE(Drawing, "an object whose model is still "
+                           "importing draws nothing and then draws" *
+                               doctest::skip(!gpu())) {
+    std::string text = slurp(repository() / "tests/gpu/models/red.gltf");
+    Id model = level.added("late.gltf", text);
+    level.box(model, {{0, 0, -3}});
+    open();
+
+    CHECK(blank(picture()));
+
+    REQUIRE(level.models.wait(model).ok());
+    renderer->changed(level.world, {});
+
+    CHECK(colour(drawn(), 32, 18) == std::vector<int>{255, 0, 0});
+}
+
+
+TEST_CASE_FIXTURE(Drawing, "a model that won't import "
+                           "draws a stand-in and is listed" *
+                               doctest::skip(!gpu())) {
+    Id model = level.added("broken.gltf", "not a model");
+    level.box(model, {{0, 0, -3}});
+    open();
+    picture();
+    REQUIRE_FALSE(level.models.wait(model).ok());
+
+    auto faults = renderer->faults();
+
+    REQUIRE(faults.size() == 1);
+    CHECK(faults[0].path == "models/broken.gltf");
+    CHECK(colour(picture(), 32, 18) == std::vector<int>{255, 0, 255});
+    checkNear(picture(Layer::normal), 32, 18, {128, 128, 255});
+}
+
+
+// The near face is 3.5 m ahead. A metre box there is 9 pixels wide, and three times as wide it
+// runs from pixel 19 to 45.
+TEST_CASE_FIXTURE(Drawing, "a stand-in is a metre box "
+                           "with the object's scale on it" *
+                               doctest::skip(!gpu())) {
+    Id model = level.added("broken.gltf", "not a model");
+    level.box(model, {{0, 0, -4}, {0, 0, 0, 1}, {3, 1, 1}});
+    REQUIRE_FALSE(level.models.wait(model).ok());
+    open();
+
+    Picture seen = picture();
+
+    CHECK(colour(seen, 21, 18) == std::vector<int>{255, 0, 255});
+    CHECK(colour(seen, 43, 18) == std::vector<int>{255, 0, 255});
+    CHECK(colour(seen, 16, 18) == std::vector<int>{13, 13, 15});
+    CHECK(colour(seen, 48, 18) == std::vector<int>{13, 13, 15});
+    CHECK(colour(seen, 32, 11) == std::vector<int>{13, 13, 15});
+    CHECK(colour(seen, 32, 25) == std::vector<int>{13, 13, 15});
+}
+
+
+TEST_CASE_FIXTURE(Drawing, "a mended model takes "
+                           "its stand-in's place" *
+                               doctest::skip(!gpu())) {
+    Id model = level.added("mended.gltf", "not a model");
+    level.box(model, {{0, 0, -3}});
+    REQUIRE_FALSE(level.models.wait(model).ok());
+    open();
+    picture();
+
+    std::string text = slurp(repository() / "tests/gpu/models/red.gltf");
+    std::ofstream(level.folder.path / "models/mended.gltf", std::ios::binary) << text;
+    level.models.changed(model);
+    REQUIRE(level.models.wait(model).ok());
+    renderer->changed(level.world, {});
+
+    CHECK(colour(drawn(), 32, 18) == std::vector<int>{255, 0, 0});
+}
+
+
+TEST_CASE_FIXTURE(Drawing, "a model whose new export "
+                           "is broken draws as it was" *
+                               doctest::skip(!gpu())) {
+    Id model = level.red();
+    level.box(model, {{0, 0, -3}});
+    open();
+    picture();
+
+    std::ofstream(level.folder.path / "models/red.gltf", std::ios::binary) << "not a model";
+    level.models.changed(model);
+    REQUIRE_FALSE(level.models.wait(model).ok());
+
+    CHECK(colour(picture(), 32, 18) == std::vector<int>{255, 0, 0});
+    CHECK(renderer->faults().size() == 1);
+}
+
+
+// Seen from inside the renderer, as a shape that's kept shows in no picture.
+TEST_CASE("a shape no object uses is let go" * doctest::skip(!gpu())) {
+    Quiet quiet;
+    Level level;
+    Id red = level.red();
+    Id grey = level.grey();
+    Id one = level.box(red, {});
+    Id other = level.box(red, {});
+
+    auto device = direct3d::open(false);
+    REQUIRE(device.ok());
+    nvrhi::IDevice& card = *device.value().nvrhi;
+    auto commands = card.createCommandList();
+    render::Scene scene{level.models};
+    commands->open();
+    scene.refresh(card, *commands, level.world);
+
+    level.world.destroy(one);
+    scene.changed(card, *commands, level.world, std::vector<Id>{one});
+    CHECK(scene.shapes.count(red) == 1);
+
+    level.world.edit<Mesh>(other)->model = grey;
+    scene.changed(card, *commands, level.world, std::vector<Id>{other});
+    CHECK(scene.shapes.count(red) == 0);
+    CHECK(scene.shapes.count(grey) == 1);
+
+    level.world.destroy(other);
+    scene.refresh(card, *commands, level.world);
+    CHECK(scene.shapes.empty());
+
+    commands->close();
+    card.executeCommandList(commands);
+    card.waitForIdle();
+}
+
+
+// Three hundred commands of every kind that changes what's drawn, in an order fixed by the seed,
+// each passed to changed. A second renderer then reads the same world whole.
+TEST_CASE_FIXTURE(Drawing, "after many changes in a mixed order "
+                           "the picture is what a refresh gives" *
+                               doctest::skip(!gpu())) {
+    const Id models[]{level.red(), level.grey()};
+    std::vector<Id> objects;
+    open(320, 180);
+    picture();
+
+    std::mt19937 dice(21);
+    auto roll = [&](int sides) { return int(dice() % sides); };
+    auto spot = [&] { return three(roll(9) - 4, roll(5) - 2, -8 - roll(3)); };
+
+    for (int step = 0; step < 300; step++) {
+        int action = objects.empty() ? 0 : roll(6);
+
+        if (action == 0) {
+            Id parent = objects.empty() || roll(2) ? Id{} : objects[roll(int(objects.size()))];
+            Id object = level.box(models[roll(2)], {{double(roll(5) - 2), 0, -8}}, parent);
+            objects.push_back(object);
+            renderer->changed(level.world, std::vector<Id>{object});
+            continue;
+        }
+
+        Id object = objects[roll(int(objects.size()))];
+        if (action == 1) {
+            remove(object);
+            std::erase_if(objects, [&](Id each) { return !level.world.has(each); });
+        } else if (action == 2) {
+            set(object, "transform.position", spot());
+        } else if (action == 3) {
+            set(object, "mesh.model", models[roll(2)].text());
+        } else if (action == 4) {
+            // To the top, as a parent picked at random could be under the object.
+            set(object, "parent", nullptr);
+        } else {
+            Id parent = objects[roll(int(objects.size()))];
+            if (parent != object && !level.world.parent(parent)) {
+                set(object, "parent", nullptr);
+                if (level.world.children(object).empty()) {
+                    set(object, "parent", parent.text());
+                }
+            }
+        }
+    }
+
+    Picture kept = drawn();
+    std::vector<Id> keptIds = ids();
+
+    auto fresh = opened(level);
+    REQUIRE(fresh.ok());
+    // An eye has to go before the renderer that made it.
+    eye.reset();
+    renderer = std::move(fresh.value());
+    eye = renderer->eye(320, 180);
+    Picture whole = picture();
+
+    CHECK_FALSE(blank(whole));
+    CHECK(keptIds == ids());
+    CHECK(differ(kept, whole).value().worst == 0);
 }
 
 
