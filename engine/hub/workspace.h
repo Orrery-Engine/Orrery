@@ -12,10 +12,12 @@
 namespace orrery {
 
 // Whoever writes to a project holds this first, a hub for as long as it runs, and lets go of it last. busy when somebody
-// else has it.
+// else has it, and invalid when there's a link or a junction on the way to the lock.
 Result<platform::Lock> claim(const std::filesystem::path& workspace);
 
 // hub.json. The token lets its holder change the project, so it goes nowhere else: not to a log or into an Error.
+// read, write and remove are invalid when there's a link or a junction on the way to it, and write also when hub.json.tmp
+// is a link or has a second name.
 struct Address {
     uint32_t pid = 0;
     int port = 0;
