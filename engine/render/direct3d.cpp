@@ -427,6 +427,13 @@ std::optional<Error> direct3d::removed(nvrhi::IDevice& device) {
 
 
 void direct3d::lose(Renderer& renderer) {
+    // The software card is threads in this program. Direct3D calls a removed card's work finished
+    // while they're still at it, and they go on writing into whatever is freed next. A real card
+    // has stopped by then, so it's taken in the middle of its work, which is worth testing.
+    if (renderer.gpu().software) {
+        device(renderer).waitForIdle();
+    }
+
     ID3D12Device* card = device(renderer).getNativeObject(nvrhi::ObjectTypes::D3D12_Device);
 
     // Every card that traces rays has this interface.
