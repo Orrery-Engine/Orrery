@@ -96,3 +96,5 @@ std::vector<Row> rows(const World& world, const std::set<Id>& shut, std::string_
 }
 
 } // namespace orrery::editor
+
+// A line for timing CI. It never merges.
