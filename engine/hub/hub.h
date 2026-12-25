@@ -20,9 +20,6 @@
 
 namespace orrery {
 
-// The maker under which edits made to the files are applied. The hub refuses a command that claims it.
-inline const std::string outsideMaker = "outside";
-
 // The one holder of a project while it's being changed. It puts every maker's commands in one order, and each is on disk
 // before run returns.
 class Hub {
