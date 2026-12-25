@@ -27,9 +27,18 @@ struct Asset {
 };
 
 
+// A scene's object files by name, each from the root. A link among them isn't to be read, so it's a
+// refusal here, made when the folder was listed.
+struct Objects {
+    std::vector<std::filesystem::path> files;
+    std::vector<Error> links;
+};
+
+
 // A project on disk, as a folder of small files. Every file is written beside its target and swapped in, so a program killed
 // partway leaves the old file or the new one. The path in an Error is relative to the root, with forward slashes. Opening
-// and reading never change the disk.
+// and reading never change the disk. Nothing is read, written or deleted through a link or a junction below the root: that's
+// refused as invalid with the link in path, and what gives back no Result acts as though nothing were there.
 class Project {
 public:
     // Refuses with taken when a file it would write is there already.
@@ -77,10 +86,15 @@ public:
         std::vector<Document> documents;
         // Folders that couldn't be listed, and ones with a scene.json that aren't named by a scene ID. Each path is the folder.
         std::vector<Error> faults;
+        // Every link among the project's files, by path, which is the link.
+        std::vector<Error> links;
     };
     Contents contents() const;
-    // The object files of a scene, by name. None when there's no folder for them, as Git drops empty ones.
-    Result<std::vector<std::filesystem::path>> objects(Id scene) const;
+    // The object files of a scene. None when there's no folder for them, as Git drops empty ones.
+    Result<Objects> objects(Id scene) const;
+    // The text of one of those files. Its folders and itself were asked about links as they were
+    // listed, so they aren't again, which a big scene would feel.
+    Result<std::string> object(const std::filesystem::path& file) const;
     static std::filesystem::path sceneFile(Id scene);                  // from the root
     static std::filesystem::path prefabFile(Id prefab);                // from the root
     Result<std::string> text(const std::filesystem::path& file) const; // notFound when it isn't there
