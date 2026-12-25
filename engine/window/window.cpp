@@ -211,6 +211,12 @@ static bool SDLCALL hear(void* data, SDL_Event* event) {
     }
     State& state = *found->second;
 
+    // SDL lets go of held keys when the front goes to nobody, and not when it goes straight to
+    // another of our windows. Each key let go comes back through hear, so this is before the lock.
+    if (event->type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+        SDL_ResetKeyboard();
+    }
+
     // SDL has two events for one change of size, so what counts is whether the size differs.
     std::optional<Shape> now;
     if (event->type >= SDL_EVENT_WINDOW_FIRST && event->type <= SDL_EVENT_WINDOW_LAST) {
