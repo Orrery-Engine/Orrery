@@ -356,20 +356,40 @@ TEST_CASE_FIXTURE(Lit, "a scene with no light is black" * doctest::skip(!gpu()))
     level.box(level.red(), {{0, 0.5, 0}});
     open();
 
-    for (Layer layer : {Layer::light, Layer::lit}) {
-        Picture seen = picture(above(0), layer);
-        auto objects = ids();
+    Picture seen = picture(above(0));
+    auto objects = ids();
 
-        int wrong = 0;
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                wrong += colour(seen, x, y) != (objects[y * width + x] ? black : blank);
-            }
+    int wrong = 0;
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            wrong += colour(seen, x, y) != (objects[y * width + x] ? black : blank);
         }
-        CHECK(wrong == 0);
-        CHECK(objects[0] == Id{});
-        CHECK(objects[centre * width + middle]);
     }
+    CHECK(wrong == 0);
+    CHECK(objects[0] == Id{});
+    CHECK(objects[centre * width + middle]);
+}
+
+
+// The room has a lamp and no sun, and lamps don't light anything until job 49.
+TEST_CASE("the sample room shows its flat colours while it has no sun" * doctest::skip(!gpu())) {
+    Quiet quiet;
+    Level level(repository() / "samples/room");
+    auto looking = view(level.world, level.load());
+    REQUIRE(looking.ok());
+
+    auto renderer = opened(level);
+    REQUIRE(renderer.ok());
+    renderer.value()->refresh(level.world);
+
+    auto lit = renderer.value()->capture(looking.value(), width, height, Layer::lit);
+    auto flat = renderer.value()->capture(looking.value(), width, height, Layer::colour);
+    REQUIRE(lit.ok());
+    REQUIRE(flat.ok());
+
+    CHECK(differ(lit.value(), flat.value()).value().worst == 0);
+    CHECK(colour(lit.value(), middle, centre) != black);
+    CHECK(colour(lit.value(), middle, centre) != blank);
 }
 
 

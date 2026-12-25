@@ -31,7 +31,8 @@ struct Gpu {
 std::vector<Gpu> gpus();
 
 
-// What a picture shows. lit and light show the same, the light of the suns, until a later job.
+// What a picture shows. light is the light of the suns alone. lit is the same, except that a level
+// with no sun shows its flat colours, until lamps light it.
 enum class Layer { lit, light, colour, normal };
 
 // An eye's buffers, with NVRHI's types, which stay out of this header.

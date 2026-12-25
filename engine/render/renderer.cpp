@@ -257,9 +257,13 @@ Result<Ok> Renderer::draw(Eye& eye, const View& view, Layer layer) {
         return direct3d::removed(device).value_or(filled.error());
     }
 
+    // Lamps light nothing until job 49, so until then a level with no sun shows its flat colours as
+    // lit, or a room with only lamps would be black. Job 49 takes this out.
+    bool flat = layer == Layer::lit && inside->scene.suns.empty();
+
     // With nothing drawn there's nothing to light or to trace, and the layer pass leaves the
     // picture blank.
-    bool lit = (layer == Layer::lit || layer == Layer::light) && !filled.value().empty();
+    bool lit = (layer == Layer::lit || layer == Layer::light) && !flat && !filled.value().empty();
     if (lit) {
         const auto& lighting = inside->pipelines.find("light");
         const auto& placed = filled.value();
