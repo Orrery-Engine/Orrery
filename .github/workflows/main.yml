@@ -4,7 +4,7 @@ name: main
 # wrongly shows here, with the merge that caused it. To stop this or make it nightly, change this file alone.
 on:
     push:
-        branches: [main]
+        branches: [3-trial-landing]
 
 # No concurrency group: cancelling a run for the next merge would hide which merge broke main.
 
@@ -77,7 +77,7 @@ jobs:
         permissions:
             contents: read
             # The only job in the repo's CI that can write an issue.
-            issues: write
+            issues: read
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -96,8 +96,8 @@ jobs:
                   $open = gh issue list --state open --limit 1000 --json number,title | ConvertFrom-Json |
                       Where-Object title -CEQ $red.title | Select-Object -First 1
                   if ($open) {
-                      gh issue comment $open.number --body $red.body
+                      "would comment on $($open.number)"; $red.body
                   } else {
-                      gh issue create --title $red.title --body $red.body
+                      "would open: $($red.title)"; $red.body
                   }
                   exit $LASTEXITCODE
