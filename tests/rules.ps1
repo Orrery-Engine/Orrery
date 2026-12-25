@@ -603,14 +603,23 @@ renderer.cpp(84): MESSAGE: gpu() says yes
         hubTests    = 'core', 'hub'
         editorTests = 'core', 'editor'
         cli         = 'core', 'hub'
-        gpu         = 'core', 'render'
-        links       = 'core', 'hub', 'editor', 'render'
+        gpu         = 'core', 'render', 'ui'
+        links       = 'core', 'hub', 'editor', 'render', 'ui'
     }
     $listed = @($labelled.Keys | ForEach-Object {
             @{ name = $_; properties = @(@{ name = 'LABELS'; value = @($labelled[$_]) }) }
         })
     $ctest = @{ tests = $listed } | ConvertTo-Json -Depth 5
+    # editor/ui is a library inside editor's folder, and editor doesn't link it.
     $ninja = @(
+        'CMakeFiles/hub.dir/engine/hub/hub.cpp.obj: CXX'
+        'CMakeFiles/render.dir/engine/render/scene.cpp.obj: CXX'
+        'CMakeFiles/editor.dir/editor/tree.cpp.obj: CXX'
+        'CMakeFiles\ui.dir\editor\ui\draw.cpp.obj: CXX'
+        'CMakeFiles\ui.dir\editor\ui\sample\room.cpp.obj: CXX'
+        'CMakeFiles/deep.dir/editor/deep/inside/x.cpp.obj: CXX'
+        'CMakeFiles/unlabelled.dir/editor/unlabelled/x.cpp.obj: CXX'
+        'CMakeFiles/orrery.dir/apps/cli/main.cpp.obj: CXX'
         'tests/CMakeFiles/hubTests.dir/unit/hub.cpp.obj: CXX'
         'tests/CMakeFiles/editorTests.dir/unit/tree.cpp.obj: CXX'
         'tests/CMakeFiles/gpuTests.dir/gpu/renderer.cpp.obj: CXX'
@@ -630,7 +639,12 @@ renderer.cpp(84): MESSAGE: gpu() says yes
     }
 
     Confirm-Reach 'one library runs its tests' 'engine/hub/hub.cpp' 'hubReach' 'hubTests cli links'
-    Confirm-Reach 'two libraries run both lots' 'engine/hub/hub.cpp', 'editor/ui/draw.h' 'hubReach editorReach' 'hubTests editorTests cli links'
+    foreach ($path in 'editor/ui/draw.cpp', 'editor/ui/draw.h', 'editor/ui/sample/room.cpp', 'editor/ui/icons/lamp.h') {
+        Confirm-Reach "$path runs its own library's tests" $path 'uiReach' 'gpu links'
+    }
+    Confirm-Reach 'a folder in a library that is not one itself' 'editor/panels/tree.h' 'editorReach' 'editorTests links'
+    Confirm-Reach 'a library and the one inside its folder' 'editor/tree.cpp', 'editor/ui/draw.cpp' 'editorReach uiReach' 'editorTests gpu links'
+    Confirm-Reach 'two libraries run both lots' 'engine/hub/hub.cpp', 'editor/tree.h' 'hubReach editorReach' 'hubTests editorTests cli links'
     Confirm-Reach 'a library and a test file' 'engine/render/scene.cpp', 'tests/unit/tree.cpp' 'renderReach editorTests' 'editorTests gpu links'
     Confirm-Reach 'a test file alone runs its program' 'tests/unit/hub.cpp' 'hubTests' 'hubTests'
     Confirm-Reach 'a graphics test file runs gpu' 'tests/gpu/renderer.cpp' 'gpuTests' 'gpu'
@@ -647,6 +661,8 @@ renderer.cpp(84): MESSAGE: gpu() says yes
             'engine/physics/body.cpp', 'tests/unit/main.cpp', 'tests/unit/gone.cpp') {
         Confirm-Everything "$path runs everything" $path "this changes $path"
     }
+    Confirm-Everything 'headers above the code they go with run everything' 'editor/deep/x.h' 'this changes editor/deep/x.h'
+    Confirm-Everything 'a library with no test runs everything' 'editor/unlabelled/x.cpp' 'no test is labelled unlabelled'
     Confirm-Everything 'one unknown path beside a known one runs everything' 'engine/hub/hub.cpp', 'tools/dev.ps1' 'tools/dev.ps1'
     Confirm-Everything 'no path left runs everything' 'README.md' 'no changed file'
     Confirm-Everything 'text from ctest that can''t be read runs everything' 'engine/hub/hub.cpp' "couldn't be worked out" 'not json'
