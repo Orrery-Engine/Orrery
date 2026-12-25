@@ -13,6 +13,15 @@ TEST_CASE("an object ID reads as e, an underscore and twelve characters") {
     CHECK(text.find_first_not_of("0123456789abcdefghjkmnpqrstvwxyz", 2) == std::string::npos);
 }
 
+TEST_CASE("an asset ID reads as a, an underscore and twelve characters") {
+    orrery::Random random(3);
+    auto id = orrery::Id::make(orrery::Id::Kind::asset, random);
+    CHECK(id.text().size() == 14);
+    CHECK(id.text().substr(0, 2) == "a_");
+    CHECK(orrery::Id::parse(id.text()).value() == id);
+    CHECK(id.kind() == orrery::Id::Kind::asset);
+}
+
 TEST_CASE("an ID survives being written and read back") {
     orrery::Random random(2);
     auto id = orrery::Id::make(orrery::Id::Kind::scene, random);
@@ -26,8 +35,8 @@ TEST_CASE("a malformed ID is refused as invalid") {
         CHECK(orrery::Id::parse(text).error().code == "invalid");
 }
 
-TEST_CASE("a scene or prefab ID of twelve zeros is a real ID") {
-    for (auto text : {"s_000000000000", "p_000000000000"}) {
+TEST_CASE("a scene, prefab or asset ID of twelve zeros is a real ID") {
+    for (auto text : {"s_000000000000", "p_000000000000", "a_000000000000"}) {
         auto id = orrery::Id::parse(text).value();
         CHECK(static_cast<bool>(id));
         CHECK(id.text() == text);

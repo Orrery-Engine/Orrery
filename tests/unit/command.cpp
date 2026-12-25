@@ -324,7 +324,7 @@ TEST_CASE_FIXTURE(Desk, "a command without a maker is refused") {
 TEST_CASE_FIXTURE(Desk, "describing with no params lists every method and component") {
     auto all = commands.describe(orrery::parse("{}").value());
     CHECK(all["methods"].asMap().size() == 8);
-    CHECK(all["components"].asList().size() == 2);
+    CHECK(all["components"].asList().size() == 4);
     CHECK(commands.describe(orrery::parse(R"({"component": "light"})").value()) == orrery::describe(*schema.find("light")));
 }
 
@@ -568,4 +568,34 @@ TEST_CASE_FIXTURE(Desk, "setting text a file can't hold is refused and the objec
         }
     }
     CHECK(run("object.get", idOnly(id)).ok());
+}
+
+TEST_CASE_FIXTURE(Desk, "an asset's ID is refused where a command wants an object or a prefab") {
+    auto id = lamp();
+    std::string asset = "\"a_7f3k2m9q4d1x\"";
+    struct Refusal {
+        const char* method;
+        std::string text;
+        const char* code;
+        const char* path;
+    };
+    std::vector<Refusal> refusals{
+        {"object.create", "{\"name\": \"X\", \"id\": " + asset + "}", "invalid", "id"},
+        {"object.create", "{\"name\": \"X\", \"parent\": " + asset + "}", "invalid", "parent"},
+        {"object.set", "{\"id\": " + asset + ", \"path\": \"name\", \"value\": \"X\"}", "notFound", "id"},
+        {"object.set", params(id, "parent", asset), "notFound", "parent"},
+        {"object.delete", "{\"id\": " + asset + "}", "notFound", "id"},
+        {"prefab.create", "{\"from\": " + quoted(id) + ", \"id\": " + asset + "}", "invalid", "id"},
+    };
+
+    auto before = orrery::hash(world);
+    for (const auto& [method, text, code, path] : refusals) {
+        CAPTURE(method);
+        CAPTURE(text);
+        auto done = run(method, text);
+        REQUIRE_FALSE(done.ok());
+        CHECK(done.error().code == code);
+        CHECK(done.error().path == path);
+        CHECK(orrery::hash(world) == before);
+    }
 }
