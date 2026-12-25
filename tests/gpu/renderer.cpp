@@ -81,6 +81,8 @@ TEST_CASE("every GPU here is listed with whether it traces rays") {
 
     std::string answer = gpu() ? "yes" : "no";
     MESSAGE("open would choose ", choice);
+    // CI's summary reads this line, in .github/scripts/summary.ps1. A build that never prints
+    // "gpu() says yes" fails, so change the two together.
     MESSAGE("gpu() says ", answer);
 }
 
