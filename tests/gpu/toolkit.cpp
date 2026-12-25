@@ -379,6 +379,25 @@ TEST_CASE("a script saved as UTF-16 is refused as a whole") {
 }
 
 
+// PowerShell 5.1's Set-Content writes ANSI, where é is the one byte E9.
+TEST_CASE("a script saved as ANSI is refused and types no broken letter") {
+    auto steps = ui::script::read("type caf\xE9", 1, "");
+
+    REQUIRE_FALSE(steps.ok());
+    CHECK(steps.error().detail.starts_with("The script isn't saved as UTF-8."));
+
+    CHECK(ui::script::read("type caf\xC3\xA9", 1, "").ok());
+}
+
+
+TEST_CASE("a refused step with a # in it says a comment needs its own line") {
+    auto steps = ui::script::read("key Space # go", 1, "");
+
+    REQUIRE_FALSE(steps.ok());
+    CHECK(steps.error().detail.ends_with("Left Shift. A comment needs a line of its own."));
+}
+
+
 TEST_CASE("Esc is read as Escape") {
     auto inputs = heard("key Esc, rush Esc");
 

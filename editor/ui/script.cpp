@@ -1,6 +1,7 @@
 // Reading a script's text into what a window would have heard.
 #include "ui/script.h"
 
+#include "core/json.h"
 #include "core/platform.h"
 #include "ui/input.h"
 
@@ -25,10 +26,6 @@ constexpr std::string_view blank = " \t\r";
 
 // What some editors on Windows put ahead of a file's first character.
 constexpr std::string_view mark = "\xEF\xBB\xBF";
-
-// And what starts a file of UTF-16, in either byte order.
-constexpr std::string_view little = "\xFF\xFE";
-constexpr std::string_view big = "\xFE\xFF";
 
 
 // Where the script has left the pointer and the keys that go with others.
@@ -332,9 +329,9 @@ Result<std::vector<Step>> script::read(
     float scale,
     const std::filesystem::path& folder
 ) {
-    // Its letters have a zero byte beside each, and would be refused one by one as junk.
-    if (text.starts_with(little) || text.starts_with(big) ||
-        text.find('\0') != std::string_view::npos) {
+    // UTF-16 has a zero byte beside each plain letter, which UTF-8 would let by. ANSI, and UTF-16
+    // with its mark, have bytes that no UTF-8 reader takes. Commands::apply asks the same way.
+    if (text.find('\0') != std::string_view::npos || !orrery::parse(write(std::string(text))).ok()) {
         std::string detail = "The script isn't saved as UTF-8. Save it again as UTF-8. In "
                              "PowerShell that's Out-File -Encoding utf8.";
         return Error{"invalid", "", detail, "", ""};
@@ -372,6 +369,9 @@ Result<std::vector<Step>> script::read(
                 // What follows type after a comma was most likely meant to be typed.
                 if (typing) {
                     error.detail += " A comma ends a step, inside type too.";
+                }
+                if (each.find('#') != std::string_view::npos) {
+                    error.detail += " A comment needs a line of its own.";
                 }
                 return error;
             }
