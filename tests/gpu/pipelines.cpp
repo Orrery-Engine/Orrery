@@ -25,7 +25,7 @@ static void checkBox(int width, int height) {
     REQUIRE(renderer.ok());
     renderer.value()->refresh(level.world);
 
-    auto picture = renderer.value()->capture({}, width, height);
+    auto picture = renderer.value()->capture({}, width, height, Layer::colour);
     REQUIRE(picture.ok());
 
     CHECK(colour(picture.value(), width / 2, height / 2) == std::vector<int>{255, 0, 0});
@@ -66,7 +66,7 @@ TEST_CASE("a capture works after the shaders and the cache have gone" * doctest:
     disk::remove_all(kept.path);
 
     renderer.value()->refresh(level.world);
-    auto picture = renderer.value()->capture({}, 64, 36);
+    auto picture = renderer.value()->capture({}, 64, 36, Layer::colour);
     REQUIRE(picture.ok());
     CHECK(colour(picture.value(), 32, 18) == std::vector<int>{255, 0, 0});
     CHECK_FALSE(disk::exists(kept.path));
@@ -152,7 +152,7 @@ struct Edited {
 
     // The colour in the middle of the box.
     std::vector<int> middle() const {
-        auto picture = renderer->capture({}, 64, 36);
+        auto picture = renderer->capture({}, 64, 36, Layer::colour);
         REQUIRE(picture.ok());
         return colour(picture.value(), 32, 18);
     }
