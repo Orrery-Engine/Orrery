@@ -1,5 +1,5 @@
-// The Windows side of the renderer, with no Windows types: which card to use, a device on it, and
-// what the debug layers said. And where the shaders are.
+// The Windows side of the renderer, with no Windows types: which card to use, a device on it, a
+// window's swap chain, and what the debug layers said. And where the shaders are.
 #pragma once
 
 #include "render/renderer.h"
@@ -39,6 +39,45 @@ std::filesystem::path shaders();
 
 // Opens the chosen card. The errors are Renderer::open's.
 Result<Device> open(bool software);
+
+
+// One window's swap chain: the two buffers that take turns on screen.
+struct Chain;
+
+
+// A swap chain for a window, with buffers of this size in pixels. notFound with path window when
+// Windows won't make one, as for a window that has one already. Before it goes, call finish and
+// let go of every texture on its buffers.
+Result<std::shared_ptr<Chain>> chain(nvrhi::IDevice& device, void* window, int width, int height);
+
+
+// Waits until the card has done everything on the chain's queue, presents included.
+void finish(Chain& chain);
+
+
+// One of a chain's two buffers, as Direct3D's own resource. It's good until the next resize.
+void* buffer(Chain& chain, int index);
+
+
+// Which buffer the next frame is drawn into.
+int current(const Chain& chain);
+
+
+// Makes the buffers again at this size. It fails while anything holds one of the old ones.
+bool resize(Chain& chain, int width, int height);
+
+
+// Puts the current buffer on screen at its next refresh, and waits until the chain can take
+// another frame.
+bool present(Chain& chain);
+
+
+// Whether Windows still has a window by this handle.
+bool alive(void* window);
+
+
+// How many swap chains there are. For a test, as nothing else shows one that's never let go.
+int chains();
 
 
 // Whether ORRERY_GRAPHICS_DEBUG=1 asks for the debug layer.

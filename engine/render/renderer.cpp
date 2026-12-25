@@ -5,12 +5,15 @@
 #include "render/eye.h"
 #include "render/pipeline.h"
 #include "render/scene.h"
+#include "render/screen.h"
 #include "render/shader.h"
 
 #include <nvrhi/nvrhi.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstring>
+#include <map>
 #include <optional>
 #include <utility>
 
@@ -62,6 +65,8 @@ struct Renderer::Inside {
     Pipelines pipelines;
     Scene scene;
     nvrhi::CommandListHandle commands;
+    // Each window shown in, by its handle. Last, so that they go while the device is there.
+    std::map<void*, std::unique_ptr<Screen>> screens;
 };
 
 
@@ -293,6 +298,74 @@ Result<Picture> Renderer::capture(const View& view, int width, int height, Layer
     }
 
     return read(*fresh);
+}
+
+
+// The device everything is drawn with.
+nvrhi::IDevice& device(Renderer& renderer) { return *renderer.inside->device.nvrhi; }
+
+
+nvrhi::ITexture* picture(Eye& eye) { return eye.buffers->picture; }
+
+
+// The window's next frame. A window that has gone has its swap chain let go here, as ~Window says
+// nothing to the renderer.
+Result<Frame> begin(Renderer& renderer, window::Window& window) {
+    auto& screens = renderer.inside->screens;
+    std::erase_if(screens, [](const auto& each) { return !direct3d::alive(each.first); });
+
+    // Read once, as a drag can change them while this runs.
+    int width = window.width();
+    int height = window.height();
+    if (width < 1 || height < 1) {
+        return Error{"busy", "window", "A window of no size has no frame to draw.", "", ""};
+    }
+
+    auto found = screens.find(window.handle());
+    if (found == screens.end()) {
+        auto made = Screen::open(device(renderer), window.handle(), width, height);
+        if (!made.ok()) {
+            return made.error();
+        }
+        found = screens.emplace(window.handle(), std::move(made.value())).first;
+    }
+
+    return found->second->begin(width, height);
+}
+
+
+// Puts the window's frame on screen.
+Result<Ok> present(Renderer& renderer, window::Window& window) {
+    auto found = renderer.inside->screens.find(window.handle());
+    if (found == renderer.inside->screens.end()) {
+        return Error{"invalid", "window", "begin hasn't given this window a frame.", "", ""};
+    }
+
+    return found->second->present();
+}
+
+
+Result<Ok> Renderer::show(window::Window& window, Eye& eye) {
+    auto frame = begin(*this, window);
+    if (!frame.ok()) {
+        // busy is a window of no size, and there's nothing to show it.
+        if (frame.error().code == "busy") {
+            return Ok{};
+        }
+        return frame.error();
+    }
+
+    // The window can have changed size since the eye was made, so only what both have is copied.
+    // begin left the rest as background.
+    nvrhi::TextureSlice part;
+    part.width = uint32_t(std::min(eye.buffers->width, frame.value().width));
+    part.height = uint32_t(std::min(eye.buffers->height, frame.value().height));
+    part.depth = 1;
+
+    auto target = frame.value().target->getDesc().colorAttachments[0].texture;
+    frame.value().list->copyTexture(target, part, picture(eye), part);
+
+    return present(*this, window);
 }
 
 } // namespace orrery::render
