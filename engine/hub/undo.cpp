@@ -1,6 +1,7 @@
 #include "hub/undo.h"
 
 #include <algorithm>
+#include <ranges>
 
 namespace orrery {
 
@@ -26,15 +27,23 @@ static Id under(const Command& command) {
 }
 
 // The objects that would be in a loop if child went under parent: parent and each one above it, as
-// far as child. None when parent isn't child's descendant.
-static std::vector<Id> loop(const World& world, Id parent, Id child) {
+// far as child. None when parent isn't child's descendant. moves says where objects are when that
+// isn't where the world has them.
+static std::vector<Id> loop(const World& world, const std::map<Id, Id>& moves, Id parent, Id child) {
     std::vector<Id> links;
     Id above = parent;
 
-    // The parent may be gone or not made yet, and world.parent can't be asked about it.
-    while (above && above != child && world.has(above)) {
+    // Stepping back can leave two other objects under each other, as an edit from outside has no
+    // commands to step back through, so the walk stops where it has been.
+    while (above && above != child && std::ranges::find(links, above) == links.end()) {
+        auto moved = moves.find(above);
+        // The parent may be gone or not made yet, and world.parent can't be asked about it.
+        if (moved == moves.end() && !world.has(above)) {
+            break;
+        }
+
         links.push_back(above);
-        above = world.parent(above);
+        above = moved == moves.end() ? world.parent(above) : moved->second;
     }
 
     if (above != child) {
@@ -66,11 +75,13 @@ Result<Id> Undo::allows(const std::string& maker, const Entry& entry, const Worl
     // What the entry would put something under, the links of any loop that would close, and what its
     // deletes would take as the world is now, each with the maker's own object it concerns.
     std::map<Id, Id> parents, links, going;
+    std::vector<std::pair<Id, Id>> puts; // every parent with what would go under it
     for (const auto& command : entry.commands) {
         if (auto parent = under(command)) {
             const auto child = Id::parse(command.params["id"].asText()).value();
             parents.emplace(parent, child);
-            for (auto each : loop(world, parent, child)) {
+            puts.emplace_back(parent, child);
+            for (auto each : loop(world, {}, parent, child)) {
                 links.emplace(each, child);
             }
         }
@@ -83,6 +94,8 @@ Result<Id> Undo::allows(const std::string& maker, const Entry& entry, const Worl
     }
 
     Id skipping; // the maker's object an edit from outside is in the way of. Another maker's conflict wins over it.
+    // The others' later entries, newest first whoever made them.
+    std::map<uint64_t, std::pair<std::string, const Entry*>, std::greater<>> since;
     for (const auto& [name, theirs] : stacks) {
         if (name == maker) continue;
         // A stack's seqs only go up, so the later entries are all at the top.
@@ -109,13 +122,49 @@ Result<Id> Undo::allows(const std::string& maker, const Entry& entry, const Worl
                 if (name != outsideMaker) return conflict(name, touch.object, touch.path, what);
                 skipping = own;
             }
+            since.emplace(later->seq, std::pair{name, &*later});
+
             // Their own undo would have nowhere to put it back.
             for (const auto& command : later->commands)
                 if (auto parent = under(command); going.contains(parent))
                     return conflict(name, parent, "parent", "needs this object as a parent to undo a later change.");
         }
     }
-    return skipping;
+
+    // A skipped undo puts nothing anywhere.
+    if (skipping || puts.empty()) {
+        return skipping;
+    }
+
+    // The others can still undo back to each moment since, so none of those may close a loop.
+    std::map<Id, Id> moves; // where objects were then, where an entry says
+    for (const auto& [name, later] : since | std::views::values) {
+        Id moved; // the first object this entry moves
+        for (const auto& command : later->commands) {
+            const Json& params = command.params;
+            // A delete counts, as an object that's gone is under nothing.
+            if (command.method == "object.create" || command.method == "object.delete" ||
+                (command.method == "object.set" && params["path"].asText() == "parent")) {
+                const auto id = Id::parse(params["id"].asText()).value();
+                moves[id] = under(command);
+                if (!moved) {
+                    moved = id;
+                }
+            }
+        }
+
+        if (!moved) {
+            continue;
+        }
+
+        for (const auto& [parent, child] : puts) {
+            if (!loop(world, moves, parent, child).empty()) {
+                return conflict(name, moved, "parent", "can still undo a move that this would turn into a loop.");
+            }
+        }
+    }
+
+    return Id{};
 }
 
 
