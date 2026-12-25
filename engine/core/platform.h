@@ -9,6 +9,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // What the engine asks the operating system for. Each system gets one file that answers, and windows.cpp is the first.
@@ -21,6 +22,10 @@ std::string spell(const std::filesystem::path& path);
 // Moves from over to in one step, so that whoever reads to finds the old file or the new one. path in a refusal is to,
 // and the code is notFound when from isn't there, busy when to is open elsewhere or read-only, and invalid otherwise.
 Result<Ok> replace(const std::filesystem::path& from, const std::filesystem::path& to);
+
+// Writes the whole of a file, making it when it isn't there. invalid, with nothing written, when it
+// is a link or has a second name, as the bytes would land somewhere else. path in a refusal is file.
+Result<Ok> overwrite(const std::filesystem::path& file, std::string_view text);
 
 uint32_t pid();
 bool alive(uint32_t pid); // true too for a process this one isn't allowed to open

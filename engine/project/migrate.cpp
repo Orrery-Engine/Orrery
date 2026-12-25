@@ -97,7 +97,9 @@ Result<int> migrate(Project& project, const Schema& schema, const Migrations& mi
         if (document.kind != "scene") continue;
         auto objects = project.objects(document.scene);
         if (!objects.ok()) return objects.error();
-        for (auto& file : objects.value()) files.emplace_back(std::move(file), "object");
+        const auto& links = objects.value().links;
+        if (!links.empty()) return project.text(links.front()).error();
+        for (auto& file : objects.value().files) files.emplace_back(std::move(file), "object");
     }
 
     // Every file is read before the first one is written.
