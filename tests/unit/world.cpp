@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -147,6 +148,7 @@ TEST_CASE_FIXTURE(Fixture, "asking about an object that isn't there throws where
     CHECK_THROWS_AS(world.components(nobody), std::out_of_range);
     CHECK_THROWS_AS(world.children(nobody), std::out_of_range);
     CHECK_THROWS_AS(world.destroy(nobody), std::out_of_range);
+    CHECK_THROWS_AS(world.copy(nobody), std::out_of_range);
 }
 
 TEST_CASE_FIXTURE(Fixture, "typed access gives nothing when the object or component is absent") {
@@ -169,6 +171,7 @@ struct Note {
     static inline int made = 0, gone = 0;
     std::string text = "longer than fifteen characters, so it is on the heap";
     Note() { made++; }
+    Note(const Note& other) : text(other.text) { made++; }
     Note(Note&& other) noexcept : text(std::move(other.text)) { made++; }
     Note& operator=(Note&&) noexcept = default;
     ~Note() { gone++; }
@@ -388,4 +391,76 @@ TEST_CASE_FIXTURE(Fixture, "a world with awkward values hashes to the number it 
     orrery::World world(schema);
     awkward(world);
     CHECK(orrery::hash(world) == awkwardHash);
+    CHECK(orrery::hash(world.copy()) == awkwardHash);
+}
+
+TEST_CASE_FIXTURE(Fixture, "a copy keeps what it had while its world changes and goes") {
+    std::optional<orrery::World> world(std::in_place, schema);
+    awkward(*world);
+    auto room = orrery::Id::parse("e_2b8d1x0c9k3m").value();
+    auto lamp = orrery::Id::parse("e_7f3k2m9q4d1x").value();
+    auto copy = world->copy();
+
+    world->set(lamp, "light", "lumens", orrery::Json(12.0));
+    CHECK(orrery::hash(copy) == awkwardHash);
+
+    REQUIRE(world->remove(lamp, "mesh").ok());
+    CHECK(orrery::hash(copy) == awkwardHash);
+
+    world->destroy(room);
+    CHECK(orrery::hash(copy) == awkwardHash);
+
+    world.reset();
+    CHECK(orrery::hash(copy) == awkwardHash);
+}
+
+TEST_CASE_FIXTURE(Fixture, "a copied text component holds its text and is destroyed once") {
+    schema.add<Note>("note", "", {orrery::field("text", &Note::text)});
+    Note::made = Note::gone = 0;
+    {
+        std::vector<orrery::Copy> copy;
+        {
+            orrery::World world(schema);
+            auto sign = fresh();
+            world.create(sign, "Sign");
+            world.add(sign, "note");
+            copy = world.copy();
+        }
+
+        auto moved = std::move(copy);
+        REQUIRE(moved.front().components.size() == 1);
+        auto note = static_cast<const Note*>(moved.front().components.front().values.get());
+        CHECK(note->text == Note{}.text);
+    }
+    CHECK(Note::made == Note::gone);
+}
+
+// Refuses to be copied once it has been copied as often as it's allowed.
+struct Brittle {
+    static inline int allowed = 0, alive = 0;
+    Brittle() { alive++; }
+    Brittle(const Brittle&) {
+        if (allowed-- == 0) {
+            throw std::runtime_error("no more copies");
+        }
+        alive++;
+    }
+    Brittle(Brittle&&) noexcept { alive++; }
+    Brittle& operator=(Brittle&&) noexcept = default;
+    ~Brittle() { alive--; }
+};
+
+TEST_CASE_FIXTURE(Fixture, "a copy that fails halfway frees what it had already copied") {
+    schema.add<Brittle>("brittle", "", {});
+    orrery::World world(schema);
+    for (int each = 0; each < 3; each++) {
+        auto id = fresh();
+        world.create(id, "Glass");
+        world.add(id, "brittle");
+    }
+    const int inWorld = Brittle::alive;
+
+    Brittle::allowed = 2;
+    CHECK_THROWS_AS(world.copy(), std::runtime_error);
+    CHECK(Brittle::alive == inWorld);
 }

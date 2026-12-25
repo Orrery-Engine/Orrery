@@ -655,4 +655,8 @@ TEST_CASE_FIXTURE(Files, "an object's awkward values are written in the bytes th
     world.set(id, "sign", "label", Json("Mind the \"step\"\n\xC3\xBC"));
 
     CHECK(orrery::writeObject(orrery::plain(world, id, migrations).value()) == awkwardFile);
+
+    const auto copy = world.copy(id);
+    world.destroy(room);
+    CHECK(orrery::writeObject(orrery::plain(copy, schema, migrations).value()) == awkwardFile);
 }

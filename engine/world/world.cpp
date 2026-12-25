@@ -48,13 +48,43 @@ struct Object {
     std::optional<Origin> origin;
 };
 
+// A component flecs has been told about.
+struct Registered {
+    const Component* component;
+    ecs_entity_t handle;
+};
+
+
+// Copies a component's struct into memory of its own, which what comes back frees.
+static std::unique_ptr<void, Copy::Discard> duplicate(const Component& component, const void* from) {
+    const auto align = std::align_val_t{component.align};
+    void* values = ::operator new(component.size, align);
+
+    // Nothing owns the memory until the copy is made, so a copy that throws frees it here.
+    try {
+        component.lifetime.copy(values, from);
+    } catch (...) {
+        ::operator delete(values, align);
+        throw;
+    }
+
+    return {values, Copy::Discard{&component}};
+}
+
+
+void Copy::Discard::operator()(void* values) const {
+    component->lifetime.destroy(values);
+    ::operator delete(values, std::align_val_t{component->align});
+}
+
+
 struct World::Store {
     ecs_world_t* ecs = ecs_mini();
     // Every entity carries its own ID in this component, to get from a flecs parent or child back to ours.
     ecs_entity_t identity = 0;
     std::map<Id, Object> objects;
     // The components flecs has been told about, by name. Each is added when first used.
-    std::map<std::string, ecs_entity_t, std::less<>> registered;
+    std::map<std::string, Registered, std::less<>> registered;
 
     Store() {
         ecs_component_desc_t wanted{};
@@ -66,7 +96,7 @@ struct World::Store {
 
     ecs_entity_t handle(const Component& component) {
         auto found = registered.find(component.name);
-        if (found != registered.end()) return found->second;
+        if (found != registered.end()) return found->second.handle;
 
         ecs_component_desc_t wanted{};
         wanted.type.size = static_cast<ecs_size_t>(component.size);
@@ -77,17 +107,38 @@ struct World::Store {
         wanted.type.hooks.dtor = destruct;
         wanted.type.hooks.ctx = const_cast<Component*>(&component);
         auto made = ecs_component_init(ecs, &wanted);
-        registered.emplace(component.name, made);
+        registered.emplace(component.name, Registered{&component, made});
         return made;
     }
 
     // 0 when the object hasn't got the component.
     ecs_entity_t held(ecs_entity_t entity, std::string_view component) const {
         auto found = registered.find(component);
-        return found != registered.end() && ecs_has_id(ecs, entity, found->second) ? found->second : 0;
+        return found != registered.end() && ecs_has_id(ecs, entity, found->second.handle) ? found->second.handle : 0;
     }
 
     Id id(ecs_entity_t entity) const { return *static_cast<const Id*>(ecs_get_id(ecs, entity, identity)); }
+
+    // The ID of what the entity is under, or the empty one at the top.
+    Id parent(ecs_entity_t entity) const {
+        auto above = ecs_get_target(ecs, entity, EcsChildOf, 0);
+        return above ? id(above) : Id{};
+    }
+
+    // The object as it is now, with its components in memory of their own.
+    Copy copy(Id id, const Object& object) const {
+        Copy copied{id, parent(object.entity), object.name, {}};
+        copied.components.reserve(registered.size());
+
+        for (const auto& [name, known] : registered) {
+            // Null when the object hasn't got the component.
+            if (const void* held = ecs_get_id(ecs, object.entity, known.handle)) {
+                copied.components.push_back({known.component, duplicate(*known.component, held)});
+            }
+        }
+
+        return copied;
+    }
 };
 
 // What's wrong, as every refusal here words it.
@@ -168,10 +219,7 @@ std::string World::name(Id id) const { return store->objects.at(id).name; }
 
 void World::rename(Id id, std::string name) { store->objects.at(id).name = std::move(name); }
 
-Id World::parent(Id id) const {
-    auto above = ecs_get_target(store->ecs, store->objects.at(id).entity, EcsChildOf, 0);
-    return above ? store->id(above) : Id{};
-}
+Id World::parent(Id id) const { return store->parent(store->objects.at(id).entity); }
 
 Result<Ok> World::reparent(Id id, Id parent) {
     if (!has(id)) return noObject(id);
@@ -215,8 +263,8 @@ Result<Ok> World::remove(Id id, std::string_view component) {
 std::vector<std::string> World::components(Id id) const {
     auto entity = store->objects.at(id).entity;
     std::vector<std::string> names;
-    for (const auto& [name, handle] : store->registered)
-        if (ecs_has_id(store->ecs, entity, handle)) names.push_back(name);
+    for (const auto& [name, known] : store->registered)
+        if (ecs_has_id(store->ecs, entity, known.handle)) names.push_back(name);
     return names;
 }
 
@@ -269,6 +317,24 @@ std::vector<Id> World::children(Id id) const {
 
 size_t World::count() const { return store->objects.size(); }
 
+
+// One object's values, taken apart from the world.
+Copy World::copy(Id id) const { return store->copy(id, store->objects.at(id)); }
+
+
+// Every object's values, in ID order.
+std::vector<Copy> World::copy() const {
+    std::vector<Copy> every;
+    every.reserve(store->objects.size());
+
+    for (const auto& [id, object] : store->objects) {
+        every.push_back(store->copy(id, object));
+    }
+
+    return every;
+}
+
+
 void World::attach(Id id, Origin origin) { store->objects.at(id).origin = std::move(origin); }
 
 const Origin* World::origin(Id id) const {
@@ -293,21 +359,32 @@ static Json writable(const Json& value) {
     return value.asNumber() > 0 ? "inf" : "-inf";
 }
 
-uint64_t hash(const World& world) {
+uint64_t hash(const World& world) { return hash(world.copy()); }
+
+
+// Gives the number for these objects, which have to be in ID order.
+uint64_t hash(const std::vector<Copy>& objects) {
     std::string every;
-    for (auto id : world.all()) {
+
+    for (const auto& object : objects) {
         // The map an object's file would hold, except that defaults are written too.
-        Json object;
-        object["id"] = id.text();
-        object["name"] = world.name(id);
-        if (auto parent = world.parent(id)) object["parent"] = parent.text();
-        for (const auto& name : world.components(id)) {
-            auto& values = object[name] = Json::Map();
-            for (const auto& field : world.schema.find(name)->fields)
-                values[field.name] = writable(world.get(id, name, field.name).value());
+        Json file;
+        file["id"] = object.id.text();
+        file["name"] = object.name;
+        if (object.parent) {
+            file["parent"] = object.parent.text();
         }
-        every += write(object);
+
+        for (const auto& [component, held] : object.components) {
+            auto& values = file[component->name] = Json::Map();
+            for (const auto& field : component->fields) {
+                values[field.name] = writable(field.read(held.get()));
+            }
+        }
+
+        every += write(file);
     }
+
     return fnv(every);
 }
 

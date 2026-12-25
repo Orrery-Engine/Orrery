@@ -152,6 +152,7 @@ struct Lifetime {
     void (*relocate)(void* to, void* from); // move-constructs into bare memory
     void (*assign)(void* to, void* from);   // move-assigns onto a live value
     void (*destroy)(void* at);
+    void (*copy)(void* to, const void* from); // copy-constructs into bare memory
 };
 
 // The one description of a component.
@@ -175,6 +176,7 @@ public:
         component.lifetime.relocate = [](void* to, void* from) { ::new (to) T(std::move(*static_cast<T*>(from))); };
         component.lifetime.assign = [](void* to, void* from) { *static_cast<T*>(to) = std::move(*static_cast<T*>(from)); };
         component.lifetime.destroy = [](void* at) { static_cast<T*>(at)->~T(); };
+        component.lifetime.copy = [](void* to, const void* from) { ::new (to) T(*static_cast<const T*>(from)); };
         add(std::move(component));
     }
     const Component* find(std::string_view name) const;
