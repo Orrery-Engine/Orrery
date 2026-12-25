@@ -74,7 +74,7 @@ TEST_CASE("a panel's edge is warmer and brighter beside the candles than beside 
     auto lit = mean(picture, candles);
     auto unlit = mean(picture, dark);
 
-    // Steps of a channel. The command box dims both alike.
+    // Steps of a channel.
     CHECK(lit[0] > unlit[0] + 5);
     CHECK(lit[0] - lit[2] > unlit[0] - unlit[2] + 5);
 }
@@ -119,7 +119,7 @@ TEST_CASE("a panel's edge follows the picture beside it" * doctest::skip(!gpu())
 
 TEST_CASE("a panel's face is its plain colour past the light's reach" * doctest::skip(!gpu())) {
     Temporary folder{L"orrery light"};
-    auto picture = played(folder, "wait 100\n");
+    auto picture = played(folder, "key Ctrl+K\n");
 
     // #212123 under the 26% of black that the command box dims everything with.
     auto plain = std::vector<int>{24, 24, 26};

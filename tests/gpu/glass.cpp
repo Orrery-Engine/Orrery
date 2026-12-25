@@ -74,9 +74,9 @@ TEST_CASE("the glass follows what moves under it" * doctest::skip(!gpu())) {
 
 TEST_CASE("Esc shuts the command box, and a second Esc leaves it shut" * doctest::skip(!gpu())) {
     Temporary folder{L"orrery glass"};
-    auto open = played(folder, "wait 100\n");
-    auto shut = played(folder, "key Escape\n");
-    auto still = played(folder, "key Escape\nkey Escape\n");
+    auto open = played(folder, "key Ctrl+K\n");
+    auto shut = played(folder, "key Ctrl+K\nkey Escape\n");
+    auto still = played(folder, "key Ctrl+K\nkey Escape\nkey Escape\n");
 
     CHECK(changed(open, shut) > 1000);
     CHECK(changed(shut, still) == 0);
@@ -85,11 +85,13 @@ TEST_CASE("Esc shuts the command box, and a second Esc leaves it shut" * doctest
 
 TEST_CASE("Ctrl+K opens the command box, shuts it and opens it again" * doctest::skip(!gpu())) {
     Temporary folder{L"orrery glass"};
-    auto open = played(folder, "wait 100\n");
-    auto shut = played(folder, "key Ctrl+K\n");
-    auto again = played(folder, "key Ctrl+K\nkey Ctrl+K\n");
+    auto first = played(folder, "wait 100\n");
+    auto open = played(folder, "key Ctrl+K\n");
+    auto shut = played(folder, "key Ctrl+K\nkey Ctrl+K\n");
+    auto again = played(folder, "key Ctrl+K\nkey Ctrl+K\nkey Ctrl+K\n");
 
-    CHECK(changed(open, shut) > 1000);
+    CHECK(changed(first, open) > 1000);
+    CHECK(changed(first, shut) == 0);
     CHECK(changed(open, again) == 0);
 }
 
