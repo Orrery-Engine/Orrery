@@ -10,7 +10,7 @@ import { add, due, flush, start } from './cutting.mjs';
 import { level, write } from './objects.mjs';
 import { pusher } from './push.mjs';
 import { commit, count, create, hub } from './repository.mjs';
-import { busy, makers, script } from './script.mjs';
+import { busy, script } from './script.mjs';
 
 // "A short pause" in milliseconds, a guess, and how long a pending commit stays open.
 const pause = 1000;

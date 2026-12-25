@@ -38,11 +38,12 @@ test('each maker has a commit that closes five seconds after its first change', 
 
 
 test('a change to a file the other maker has pending closes their commit first', () => {
-    const changes = [change(0, 'Wren', 'a'), change(10, 'Tarn', 'a')];
+    // Tarn's commit is the older one, so only the guard can put Wren's ahead of it.
+    const changes = [change(0, 'Tarn', 'b'), change(5, 'Wren', 'a'), change(10, 'Tarn', 'a')];
     const commits = cut(changes, seconds(true));
 
     assert.equal(commits[0].maker, 'Wren');
-    assert.equal(commits[0].files.get('a'), 'Wren 0');
+    assert.equal(commits[0].files.get('a'), 'Wren 5');
 });
 
 
