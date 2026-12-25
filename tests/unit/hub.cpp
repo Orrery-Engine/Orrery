@@ -27,6 +27,11 @@ std::string child(const std::string& id, const std::string& parent) {
     return "{\n  \"id\": \"" + id + "\",\n  \"name\": \"Lid\",\n  \"parent\": \"" + parent + "\",\n  \"v\": 1\n}\n";
 }
 
+// The params that put an object under another, or at the top when no parent is given.
+std::string moving(const std::string& object, const std::string& parent = "") {
+    return setting(object, "parent", parent.empty() ? "null" : "\"" + parent + "\"");
+}
+
 } // namespace
 
 TEST_CASE_FIXTURE(Desk, "each applied change takes the next number and reaches the disk before the call returns") {
@@ -964,6 +969,130 @@ TEST_CASE_FIXTURE(Desk, "a move can't be undone into a loop that another maker h
     CHECK(call("kit", "object.get", idOnly(lamp)).value()["parent"] == Json(room));
 }
 
+TEST_CASE_FIXTURE(Desk, "an undo is refused when it would leave another maker's undo making a loop") {
+    open();
+    REQUIRE(call("remy", "object.set", moving(lamp)).ok());
+    REQUIRE(call("remy", "object.set", moving(room, lamp)).ok());
+    REQUIRE(call("kit", "object.set", moving(room)).ok());
+    REQUIRE(call("otis", "object.set", moving(lamp, room)).ok());
+    REQUIRE(call("otis", "object.set", moving(lamp)).ok());
+
+    auto refused = call("kit", "undo");
+    CHECK(refused.error().code == "conflict");
+    CHECK(refused.error().path == "parent");
+    CHECK(refused.error().got == lamp);
+    CHECK(refused.error().detail.find("otis") == 0);
+
+    REQUIRE(call("otis", "undo").ok());
+    REQUIRE(call("otis", "undo").ok());
+    REQUIRE(call("kit", "undo").ok());
+    CHECK(call("kit", "object.get", idOnly(room)).value()["parent"] == Json(lamp));
+}
+
+TEST_CASE_FIXTURE(Desk, "a loop through an object further up also refuses the undo") {
+    open();
+    auto hall = call("remy", "object.create", R"({"name": "Hall", "scene": "Room"})").value()["id"].asText();
+    REQUIRE(call("remy", "object.set", moving(lamp, hall)).ok());
+    REQUIRE(call("remy", "object.set", moving(room, lamp)).ok());
+    REQUIRE(call("kit", "object.set", moving(room)).ok());
+    REQUIRE(call("otis", "object.set", moving(hall, room)).ok());
+    REQUIRE(call("otis", "object.set", moving(hall)).ok());
+
+    auto refused = call("kit", "undo");
+    CHECK(refused.error().code == "conflict");
+    CHECK(refused.error().got == hall);
+    CHECK(refused.error().detail.find("otis") == 0);
+
+    REQUIRE(call("otis", "undo").ok());
+    REQUIRE(call("otis", "undo").ok());
+    CHECK(call("kit", "undo").ok());
+}
+
+TEST_CASE_FIXTURE(Desk, "a loop two makers made between them names whoever's link closes it") {
+    open();
+    auto hall = call("remy", "object.create", R"({"name": "Hall", "scene": "Room"})").value()["id"].asText();
+    REQUIRE(call("remy", "object.set", moving(lamp)).ok());
+    REQUIRE(call("remy", "object.set", moving(room, lamp)).ok());
+    REQUIRE(call("remy", "object.set", moving(hall, room)).ok());
+    REQUIRE(call("kit", "object.set", moving(room)).ok());
+    REQUIRE(call("otis", "object.set", moving(lamp, hall)).ok());
+    REQUIRE(call("remy", "object.set", moving(hall)).ok());
+    REQUIRE(call("otis", "object.set", moving(lamp)).ok());
+
+    // Only two steps back is the lamp under the hall while the hall is under the room.
+    auto refused = call("kit", "undo");
+    CHECK(refused.error().code == "conflict");
+    CHECK(refused.error().got == hall);
+    CHECK(refused.error().detail.find("remy") == 0);
+
+    REQUIRE(call("remy", "undo").ok());
+    CHECK(call("kit", "undo").error().detail.find("otis") == 0);
+    REQUIRE(call("otis", "undo").ok());
+    REQUIRE(call("otis", "undo").ok());
+    CHECK(call("kit", "undo").ok());
+}
+
+TEST_CASE_FIXTURE(Desk, "a loop through an object another maker has since deleted refuses the undo") {
+    open();
+    auto hall = call("remy", "object.create", R"({"name": "Hall", "scene": "Room"})").value()["id"].asText();
+    REQUIRE(call("remy", "object.set", moving(lamp)).ok());
+    REQUIRE(call("remy", "object.set", moving(room, lamp)).ok());
+    REQUIRE(call("kit", "object.set", moving(room)).ok());
+    REQUIRE(call("otis", "object.set", moving(lamp, hall)).ok());
+    REQUIRE(call("otis", "object.set", moving(hall, room)).ok());
+    REQUIRE(call("otis", "object.set", moving(lamp)).ok());
+    REQUIRE(call("otis", "object.delete", idOnly(hall)).ok());
+
+    auto refused = call("kit", "undo");
+    CHECK(refused.error().code == "conflict");
+    CHECK(refused.error().detail.find("otis") == 0);
+
+    for (int step = 0; step < 4; step++) {
+        REQUIRE(call("otis", "undo").ok());
+    }
+    CHECK(call("kit", "undo").ok());
+}
+
+TEST_CASE_FIXTURE(Desk, "a later move that closes no loop leaves the undo free") {
+    open();
+    auto hall = call("remy", "object.create", R"({"name": "Hall", "scene": "Room"})").value()["id"].asText();
+    REQUIRE(call("remy", "object.set", moving(lamp)).ok());
+    REQUIRE(call("remy", "object.set", moving(room, lamp)).ok());
+    REQUIRE(call("kit", "object.set", moving(room)).ok());
+    REQUIRE(call("otis", "object.set", moving(lamp, hall)).ok());
+    CHECK(call("kit", "undo").ok());
+}
+
+TEST_CASE_FIXTURE(Desk, "a redo is refused when it would leave another maker's undo making a loop") {
+    open();
+    REQUIRE(call("remy", "object.set", moving(lamp)).ok());
+    REQUIRE(call("kit", "object.set", moving(room, lamp)).ok());
+    REQUIRE(call("kit", "undo").ok());
+    REQUIRE(call("otis", "object.set", moving(lamp, room)).ok());
+    REQUIRE(call("otis", "object.set", moving(lamp)).ok());
+
+    auto refused = call("kit", "redo");
+    CHECK(refused.error().code == "conflict");
+    CHECK(refused.error().detail.find("otis") == 0);
+
+    REQUIRE(call("otis", "undo").ok());
+    REQUIRE(call("otis", "undo").ok());
+    CHECK(call("kit", "redo").ok());
+}
+
+TEST_CASE_FIXTURE(Desk, "a loop between other objects, seen only by stepping back, lets the undo in") {
+    open();
+    auto hall = call("remy", "object.create", R"({"name": "Hall", "scene": "Room"})").value()["id"].asText();
+    REQUIRE(call("remy", "object.set", moving(lamp, hall)).ok());
+    REQUIRE(call("remy", "object.set", moving(door, lamp)).ok());
+    REQUIRE(call("kit", "object.set", moving(door)).ok());
+    REQUIRE(call("otis", "object.set", moving(lamp)).ok());
+    // By hand, so no undo entry steps the hall back out from under the lamp.
+    spill(file(hall), child(hall, lamp));
+    hub->rescan();
+    CHECK(call("kit", "undo").ok());
+}
+
 TEST_CASE_FIXTURE(Desk, "a move can be undone after another maker deleted something under what moved") {
     open();
     auto hall = call("remy", "object.create", R"({"name": "Hall", "scene": "Room"})").value()["id"].asText();
@@ -1288,7 +1417,6 @@ TEST_CASE_FIXTURE(Desk, "an instance's file that can't be put back is listed as 
 TEST_CASE_FIXTURE(Desk, "several makers undoing and redoing at once keep the disk and the log right") {
     bool moves = false;
     SUBCASE("with parents moving") { moves = true; }
-    // Moving can leave a loop for an undo to run into, so only this half is undone all the way back.
     SUBCASE("with nothing moving") {}
 
     spill(folder / "prefabs" / "p_222222222222.json", cratePrefab());
@@ -1366,7 +1494,6 @@ TEST_CASE_FIXTURE(Desk, "several makers undoing and redoing at once keep the dis
 
     CHECK(reloaded(scene) == hub->hash(scene));
     CHECK(replayed() == hub->hash(scene));
-    if (moves) return;
 
     for (bool undid = true; undid;) {
         undid = false;
@@ -1375,6 +1502,7 @@ TEST_CASE_FIXTURE(Desk, "several makers undoing and redoing at once keep the dis
     for (int maker = 0; maker < makers; maker++) {
         auto left = call("maker" + std::to_string(maker), "undo");
         REQUIRE_FALSE(left.ok());
+        CAPTURE(maker);
         CAPTURE(left.error().code);
         CAPTURE(left.error().path);
         CAPTURE(left.error().detail);
