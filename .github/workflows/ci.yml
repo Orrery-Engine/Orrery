@@ -30,7 +30,7 @@ jobs:
     # A draft isn't built, since Windows minutes are paid for.
     build:
         needs: rules
-        if: needs.rules.outputs.build == 'true'
+        if: needs.rules.outputs.build == 'true' && !github.event.pull_request.draft
         uses: ./.github/workflows/ci-build.yml
 
     gate:

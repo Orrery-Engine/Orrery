@@ -32,7 +32,7 @@ On 25 December 2026 (run 51739896985, Windows 10.0.26100.34034) a renderer opene
 
 Every picture so far was blank. No shape, light or shadow has been drawn there, and no ray has been traced. The software renderer says it traces rays, and that's only its own word until job 21 traces one.
 
-It costs little so far. The graphics tests took about 0.1 seconds without the debug layer and 0.8 with it. The whole build job took 15:36 with the software renderer alone, against 14:38, 15:20 and 16:23 in three runs without it, so the difference is lost in how much a build varies. That run didn't have the debug layer on for the main test step, so the build's time with both settings hasn't been measured.
+It costs little so far. The graphics tests took about 0.1 seconds without the debug layer and 0.8 with it. The whole build job took 15:36 with the software renderer alone, against 14:38, 15:20 and 16:23 in three runs without it, so the difference is lost in how much a build varies. With both settings on, it has taken 11:52 and 14:29.
 
 A run that checks no picture fails, and the job summary says so. That's any run where `gpuTests.exe` doesn't print `gpu() says yes`. Look first for `ORRERY_SOFTWARE=1` on the test step in `ci-build.yml`. If it's still there, the runner's image may have changed.
 

@@ -5,7 +5,7 @@
       "name": "dev",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/dev",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "CMAKE_C_COMPILER_LAUNCHER": "${sourceDir}/build/sccache/sccache.exe", "CMAKE_CXX_COMPILER_LAUNCHER": "${sourceDir}/build/sccache/sccache.exe", "CMAKE_MSVC_DEBUG_INFORMATION_FORMAT": "Embedded", "CMAKE_DISABLE_PRECOMPILE_HEADERS": "ON" }
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
     }
   ],
   "buildPresets": [{ "name": "dev", "configurePreset": "dev" }],

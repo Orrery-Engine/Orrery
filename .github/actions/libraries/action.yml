@@ -50,10 +50,11 @@ runs:
 
         # A fallback key is safe here. sccache looks an object up by the preprocessed source, the flags and the compiler,
         # so an older cache holds fewer answers and no wrong ones. The compiler is in the key as well, or a new one would
-        # find this key taken and nothing it compiled would be saved.
+        # find this key taken and nothing it compiled would be saved. build is left out of the hash, as the libraries' own
+        # CMake files may be there by now.
         - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
           if: steps.sccache.outputs.compiler
           with:
               path: build/compiled
-              key: compiled-all-${{ steps.sccache.outputs.compiler }}-${{ hashFiles('**/CMakeLists.txt', '**/*.cmake', '!prototypes/**') }}
-              restore-keys: compiled-all-${{ steps.sccache.outputs.compiler }}-
+              key: compiled-${{ steps.sccache.outputs.compiler }}-${{ hashFiles('**/CMakeLists.txt', '**/*.cmake', '!prototypes/**', '!build/**') }}
+              restore-keys: compiled-${{ steps.sccache.outputs.compiler }}-
