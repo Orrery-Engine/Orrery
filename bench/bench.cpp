@@ -68,11 +68,8 @@ int run(std::string_view wanted, int (*refuse)(const Error&)) {
     }
 
     std::error_code failed;
-    if (!std::filesystem::is_regular_file("CMakePresets.json", failed) ||
-        !std::filesystem::is_directory(built, failed)) {
-        return refuse({"notFound", "build/dev",
-                       "Run this from the repository's root, as tools/dev.ps1 bench does.",
-                       "", ""});
+    if (!std::filesystem::is_regular_file("CMakePresets.json", failed) || !std::filesystem::is_directory(built, failed)) {
+        return refuse({"notFound", "build/dev", "Run this from the repository's root, as tools/dev.ps1 bench does.", "", ""});
     }
 
     int code = 0;

@@ -23,18 +23,11 @@ constexpr int share = 500;
 
 // Sets the lumens of one object after another, and gives back the ms each answer took. number
 // counts across the whole benchmark, so that no value is one the object has and each one writes.
-static Result<std::vector<double>> send(
-    const Address& address,
-    const std::vector<Id>& targets,
-    int first,
-    int count
-) {
+static Result<std::vector<double>> send(const Address& address, const std::vector<Id>& targets, int first, int count) {
     std::vector<double> times;
 
     for (int number = first; number < first + count; number++) {
-        Json params = Json::Map{{"id", targets[number % targets.size()].text()},
-                                {"path", "light.lumens"},
-                                {"value", 1000.0 + number}};
+        Json params = Json::Map{{"id", targets[number % targets.size()].text()}, {"path", "light.lumens"}, {"value", 1000.0 + number}};
         Command command{"object.set", std::move(params), "bench"};
 
         double started = platform::now();

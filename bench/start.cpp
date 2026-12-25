@@ -22,8 +22,7 @@ static Result<double> launch(const std::filesystem::path& project, Id scene) {
     const auto runner = std::filesystem::absolute(built / "orrery-run.exe");
 
     double started = platform::now();
-    auto program = platform::Program::start(
-        runner, {platform::spell(project), "scene=" + scene.text(), "ticks=1"});
+    auto program = platform::Program::start(runner, {platform::spell(project), "scene=" + scene.text(), "ticks=1"});
     if (!program.ok()) {
         return program.error();
     }
@@ -40,11 +39,10 @@ static Result<double> launch(const std::filesystem::path& project, Id scene) {
 
     auto code = program.value().wait(lineLimit);
     auto read = parse(said);
-    bool ran = code == 0 && read.ok() && read.value()["ticks"].asInt() == 1 &&
-               read.value()["problems"].isList() && read.value()["problems"].asList().empty();
+    bool ran = code == 0 && read.ok() && read.value()["ticks"].asInt() == 1 && read.value()["problems"].isList() &&
+               read.value()["problems"].asList().empty();
     if (!ran) {
-        return Error{"invalid", "orrery-run", "The runner didn't run a tick of a sound scene.", "",
-                     said};
+        return Error{"invalid", "orrery-run", "The runner didn't run a tick of a sound scene.", "", said};
     }
 
     return (printed - started) * 1000;

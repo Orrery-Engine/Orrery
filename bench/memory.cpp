@@ -38,8 +38,7 @@ Result<Figures> hubMemory() {
 
     auto held = listed.value()["scenes"][0]["objects"].asInt();
     if (held != objects) {
-        return Error{"invalid", "orrery-hub", "The hub didn't load the whole scene.",
-                     std::to_string(objects), std::to_string(held)};
+        return Error{"invalid", "orrery-hub", "The hub didn't load the whole scene.", std::to_string(objects), std::to_string(held)};
     }
 
     auto status = ask(address.port, address.token, {"status", Json::Map(), "bench"});

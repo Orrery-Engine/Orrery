@@ -20,8 +20,7 @@ constexpr int builds = 5;
 // Builds what has changed. Its output goes to stderr, as stdout holds only the figures.
 static Result<Ok> build() {
     if (std::system("cmake --build --preset dev 1>&2") != 0) {
-        return Error{"invalid", "build", "The build failed. Run it through tools/dev.ps1 bench.",
-                     "", ""};
+        return Error{"invalid", "build", "The build failed. Run it through tools/dev.ps1 bench.", "", ""};
     }
 
     return Ok{};
@@ -32,11 +31,9 @@ static Result<Ok> build() {
 // put back as it was afterwards.
 static Result<std::vector<double>> timed() {
     std::ifstream in(source, std::ios::binary);
-    const std::string original{std::istreambuf_iterator<char>(in),
-                               std::istreambuf_iterator<char>()};
+    const std::string original{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     if (!in || original.empty()) {
-        return Error{"notFound", platform::spell(source), "The file to change couldn't be read.",
-                     "", ""};
+        return Error{"notFound", platform::spell(source), "The file to change couldn't be read.", "", ""};
     }
     in.close();
 
@@ -76,9 +73,7 @@ Result<Figures> rebuild() {
     disk::remove(aside, failed);
     disk::rename(program, aside, failed);
     if (failed) {
-        return Error{"busy", platform::spell(program),
-                     "It couldn't be moved out of the build's way.", "",
-                     failed.message()};
+        return Error{"busy", platform::spell(program), "It couldn't be moved out of the build's way.", "", failed.message()};
     }
 
     // Untimed. It puts a new program in place and brings the folder up to date.

@@ -24,8 +24,7 @@ void End::operator()(platform::Program* program) const {
 
 // Gives back the hub and its address.
 Result<Served> serve(const std::filesystem::path& project) {
-    auto started = platform::Program::start(std::filesystem::absolute(built / "orrery-hub.exe"),
-                                            {platform::spell(project)});
+    auto started = platform::Program::start(std::filesystem::absolute(built / "orrery-hub.exe"), {platform::spell(project)});
     if (!started.ok()) {
         return started.error();
     }
