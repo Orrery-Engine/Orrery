@@ -19,6 +19,9 @@ namespace disk = std::filesystem;
 constexpr size_t logLimit = 100'000;
 // In ms. The most a call to changes holds on for, so that a client that has gone frees its thread.
 constexpr int64_t waitLimit = 30'000;
+// In bytes, out of textLimit. scene.read leaves it for the rest of the JSON-RPC reply and for the
+// notices run puts on it.
+constexpr size_t replyRoom = 64 * 1024;
 
 // A method the hub adds to the ones in Commands.
 struct Own {
@@ -29,8 +32,11 @@ struct Own {
 
 static const std::map<std::string, Own, std::less<>> own = {
     {"changes",
-     {"Lists what has been applied after since. A client that starts from the seq in status hasn't been shown anything older, and "
-      "may be sent a notice about a value it already knew. Ask from 0 to avoid that.",
+     {"Lists what has been applied after since. Each has at, in seconds since 1970 UTC. One that took another maker's value "
+      "has replaced, a list with a map for each value: by (that maker), object, path and value. A client "
+      "that holds a scene goes on from the seq scene.read gave it. One that "
+      "starts from the seq in status hasn't been shown anything older, and may be sent a notice about a value it already knew. "
+      "Ask from 0 to avoid that.",
       {{"since", "A seq, 0 or more."}, {"wait", "Optional. Milliseconds to wait for a change, 30000 at most."}},
       false}},
     {"notices",
@@ -41,6 +47,10 @@ static const std::map<std::string, Own, std::less<>> own = {
     {"redo", {"Puts back what your last undo took away.", {}, true}},
     {"scene.create", {"Makes a scene.", {{"name", "Text."}}, true}},
     {"scene.list", {"Lists the scenes, each with its ID, name and number of objects.", {}, false}},
+    {"scene.read",
+     {"Gives a scene whole, with its hash and the seq that's true at. Follow changes from that seq to miss none and apply none twice.",
+      {{"scene", "A scene's ID or name."}},
+      false}},
     {"status", {"Gives the seq, the makers, the problems in the files and the memory in use.", {}, false}},
     {"undo", {"Takes back your last change.", {}, true}},
 };
@@ -174,8 +184,10 @@ Result<Json> Hub::run(const Command& command) {
         Json::List listed;
         for (const auto& change : found) {
             const Json scene = change->scene ? Json(change->scene.text()) : Json();
-            listed.push_back(Json::Map{
-                {"seq", change->seq}, {"maker", change->maker}, {"method", change->method}, {"params", change->params}, {"scene", scene}});
+            Json entry = Json::Map{{"seq", change->seq},       {"maker", change->maker}, {"method", change->method},
+                                   {"params", change->params}, {"scene", scene},         {"at", change->at}};
+            if (!change->replaced.isNull()) entry["replaced"] = change->replaced;
+            listed.push_back(std::move(entry));
         }
         result.value()["changes"] = std::move(listed);
     }
@@ -193,6 +205,7 @@ Result<Json> Hub::answer(const Command& command, std::unique_lock<std::mutex>& l
     if (command.method == "notices") return Json(Json::Map());
     if (command.method == "scene.create") return createScene(command);
     if (command.method == "scene.list") return listScenes();
+    if (command.method == "scene.read") return readScene(command);
     if (command.method == "status") return status();
     if (command.method == "undo" || command.method == "redo") return revert(command);
     return object(command);
@@ -264,7 +277,7 @@ Result<Json> Hub::object(const Command& command) {
     }
 
     auto lost = losses(*scenes.at(scene).world, sent);
-    auto done = commit(scene, {sent});
+    auto done = commit(scene, {sent}, replaced(lost));
     if (!done.ok()) return done.error();
     stacks.did(sent.maker, std::move(done.value().reverse));
     tell(scene, lost, sent.maker);
@@ -308,6 +321,22 @@ void Hub::tell(Id scene, const std::vector<Loss>& lost, const std::string& by) {
     }
 }
 
+// What a command took from other makers, as a list by object and then path, which is the order losses
+// finds them in. Null when it took nothing.
+Json Hub::replaced(const std::vector<Loss>& lost) {
+    if (lost.empty()) {
+        return {};
+    }
+
+    Json::List every;
+
+    for (const auto& loss : lost) {
+        every.push_back(Json::Map{{"by", loss.maker}, {"object", loss.object.text()}, {"path", loss.path}, {"value", loss.yours}});
+    }
+
+    return every;
+}
+
 Result<Json> Hub::listAll(const Command& command) {
     // Against an empty world first, so that a bad param is refused when there are no scenes too.
     auto checked = commands.apply(nowhere, command, ids);
@@ -331,14 +360,14 @@ Result<Json> Hub::revert(const Command& command) {
     if (!allowed.ok()) return allowed.error();
 
     // A refusal from here leaves the entry where it is, to be tried again.
-    auto done = commit(entry->scene, entry->commands);
+    auto done = commit(entry->scene, entry->commands, {});
     if (!done.ok()) return done.error();
     notices.restore(entry->held, latest);
     stacks.moved(command.maker, redo, std::move(done.value().reverse));
     return Json(Json::Map{{"seq", latest}});
 }
 
-Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted) {
+Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted, const Json& took) {
     World& world = *scenes.at(scene).world;
     std::vector<Applied> done;
     auto back = [&] { unapply(world, done); };
@@ -475,7 +504,7 @@ Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted)
     for (const auto& step : done) reverse.touched.insert(reverse.touched.end(), step.touched.begin(), step.touched.end());
     reverse.held = notices.holders(reverse.touched);
 
-    for (size_t each = 0; each < wanted.size(); each++) record(scene, wanted[each], done[each]);
+    for (size_t each = 0; each < wanted.size(); each++) record(scene, wanted[each], done[each], took);
     reverse.seq = latest;
     return made;
 }
@@ -513,8 +542,8 @@ void Hub::unapply(World& world, const std::vector<Applied>& done) {
         for (const auto& inverse : step->inverse) commands.apply(world, inverse, ids).value();
 }
 
-void Hub::record(Id scene, const Command& command, const Applied& applied) {
-    append(command, scene);
+void Hub::record(Id scene, const Command& command, const Applied& applied, const Json& took) {
+    append(command, scene, took);
     notices.wrote(applied.touched, command.maker, latest);
     for (auto object : applied.erased) notices.forget(object);
     for (auto object : applied.unfiled) notices.forget(object);
@@ -563,8 +592,10 @@ std::string Hub::place(Id scene, Id object) const {
     return platform::spell(project.file(scene, object).lexically_relative(project.root()).generic_wstring());
 }
 
-void Hub::append(const Command& command, Id scene) {
-    log.push_back(std::make_shared<const Change>(Change{++latest, command.maker, command.method, command.params, scene}));
+void Hub::append(const Command& command, Id scene, const Json& took) {
+    const auto since1970 = std::chrono::system_clock::now().time_since_epoch();
+    const double at = std::chrono::duration<double>(since1970).count();
+    log.push_back(std::make_shared<const Change>(Change{++latest, command.maker, command.method, command.params, scene, at, took}));
     if (log.size() > logLimit) log.pop_front();
     arrived.notify_all();
 }
@@ -577,7 +608,7 @@ Result<Json> Hub::createScene(const Command& command) {
 
     scenes.emplace(id.value(), Opened{name, std::make_unique<World>(schema)});
     folders.push_back(id.value());
-    append({command.method, Json::Map{{"id", id.value().text()}, {"name", name}}, command.maker}, id.value());
+    append({command.method, Json::Map{{"id", id.value().text()}, {"name", name}}, command.maker}, id.value(), {});
     return Json(Json::Map{{"id", id.value().text()}, {"seq", latest}});
 }
 
@@ -586,6 +617,59 @@ Result<Json> Hub::listScenes() const {
     for (const auto& [id, scene] : scenes)
         listed.push_back(Json::Map{{"id", id.text()}, {"name", scene.name}, {"objects", scene.world->count()}});
     return Json(Json::Map{{"scenes", std::move(listed)}});
+}
+
+// A scene as the hub holds it, with the seq and the hash that's true at. It looks at no file.
+Result<Json> Hub::readScene(const Command& command) {
+    auto scene = named(command.params["scene"]);
+    if (!scene.ok()) {
+        return scene.error();
+    }
+
+    const Opened& opened = scenes.at(scene.value());
+    const World& world = *opened.world;
+    const auto every = world.all();
+
+    // Each object is laid out as its file would be, with its values and no prefab, as a reader has no
+    // prefabs to look in.
+    Json::Map objects;
+
+    for (auto id : every) {
+        auto record = plain(world, id, migrations);
+        if (!record.ok()) {
+            return record.error();
+        }
+
+        auto file = parse(writeObject(record.value()));
+        if (!file.ok()) {
+            return file.error();
+        }
+
+        file.value().erase("id");
+        objects.emplace(id.text(), std::move(file.value()));
+    }
+
+    // Measured inside a map under result, as it's sent, since indenting makes every line longer
+    // there.
+    Json reply;
+    reply["result"] = Json::Map{{"id", scene.value().text()},
+                                {"name", opened.name},
+                                {"seq", latest},
+                                {"hash", hex(orrery::hash(world))},
+                                {"objects", std::move(objects)}};
+
+    const size_t size = write(reply).size();
+    if (size > textLimit - replyRoom) {
+        return Error{"range", "scene", "The scene is too big to give in one answer. Split it into smaller scenes.",
+                     "at most " + std::to_string(textLimit - replyRoom) + " bytes", std::to_string(size) + " bytes"};
+    }
+
+    // Every value has been shown. After the size check, as a refused read shows nothing.
+    for (auto id : every) {
+        notices.saw(command.maker, id, latest);
+    }
+
+    return std::move(reply["result"]);
 }
 
 Result<Json> Hub::status() const {

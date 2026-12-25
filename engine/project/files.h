@@ -44,6 +44,9 @@ Reading examine(std::string_view text, const Schema& schema, const Migrations& m
 // What a file holds, with every value checked, or the first fault in it. An old file is brought up to date in memory.
 Result<Record> readObject(std::string_view text, const Schema& schema, const Migrations& migrations);
 std::string writeObject(const Record& record);
+// Puts what scene.read gives as objects into an empty world, parents first. A refusal names the
+// object. It can leave the world part filled, so the caller throws that world away.
+Result<Ok> fill(World& world, const Json& objects, const Migrations& migrations);
 
 // What the object's file holds. The record is at the latest version for "object", as a world only holds objects in today's
 // shape. An instance's own object gives prefab and overrides in place of components. Refuses with invalid whatever a file

@@ -2,7 +2,7 @@
 name: researcher
 description: "Finds out one thing for the chief engineer from sources outside the repo, such as how another engine or tool does something, and writes up what it found with where each fact came from. Give it a notes file with the questions, and the one path its notes go to."
 model: sonnet
-disallowedTools: Agent
+tools: WebSearch, WebFetch, Read, Write, Glob, Grep
 skills:
     - how-we-write
     - team-messages

@@ -106,7 +106,11 @@ void Notices::saw(const std::string& maker, uint64_t since, uint64_t seq) {
     if (shown.from == 0) shown.objects.clear();
 }
 
-void Notices::saw(const std::string& maker, Id object, uint64_t seq) { seen[maker].objects[object] = seq; }
+void Notices::saw(const std::string& maker, Id object, uint64_t seq) {
+    // A later write has a higher seq than the mark, so an object nobody has written needs none. A
+    // scene read shows thousands.
+    if (writes.contains(object)) seen[maker].objects[object] = seq;
+}
 
 void Notices::tell(const std::string& maker, Json notice) { waiting[maker].push_back(std::move(notice)); }
 
