@@ -5,6 +5,8 @@
 #include "bench/served.h"
 #include "link/ask.h"
 
+#include <string>
+
 namespace orrery::bench {
 
 // The objects in the scene the hub loads.
@@ -27,6 +29,19 @@ Result<Figures> hubMemory() {
     }
 
     const auto& address = hub.value().address;
+
+    // A hub that left objects out would be small for the wrong reason.
+    auto listed = ask(address.port, address.token, {"scene.list", Json::Map(), "bench"});
+    if (!listed.ok()) {
+        return listed.error();
+    }
+
+    auto held = listed.value()["scenes"][0]["objects"].asInt();
+    if (held != objects) {
+        return Error{"invalid", "orrery-hub", "The hub didn't load the whole scene.",
+                     std::to_string(objects), std::to_string(held)};
+    }
+
     auto status = ask(address.port, address.token, {"status", Json::Map(), "bench"});
     if (!status.ok()) {
         return status.error();
