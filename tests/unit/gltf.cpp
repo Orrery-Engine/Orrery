@@ -716,6 +716,9 @@ TEST_CASE("a name that could lead out of the folder is refused, though a good fi
 
         file = folders.write("model/box.gltf", picturing(name));
         checkRefusedNaming(file, "invalid", "");
+
+        // A name is as long as the file cares to make it, and this goes to whoever reads faults.
+        CHECK(orrery::import(file).error().detail.size() < 1000);
     }
 }
 

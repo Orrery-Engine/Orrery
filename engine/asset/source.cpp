@@ -124,7 +124,8 @@ bool inside(std::string_view name) {
 static Result<Found> follow(const disk::path& folder, const std::string& written) {
     Error outside{"invalid", "", "A name has to stay in the model's folder.", "", ""};
     if (written.size() > nameLimit) {
-        return outside;
+        const char* detail = "The model names a file by a name too long to read. Shorten it.";
+        return Error{"invalid", "", detail, "", ""};
     }
 
     // Judged after the percents are undone, as %2e%2e%2f is ../ and only shows it then.
@@ -208,8 +209,12 @@ Result<Spans> gather(const disk::path& folder, Names names, Bytes& bytes) {
     std::vector<Found> files;
     uint64_t total = bytes.size();
 
+    // A name past the limit is left out, as it can be as long as the whole file.
     auto naming = [](Error error, const std::string& name) {
-        error.detail += " The model names " + name + ".";
+        if (name.size() <= nameLimit) {
+            error.detail += " The model names " + name + ".";
+        }
+
         return error;
     };
 
