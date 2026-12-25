@@ -26,6 +26,7 @@ set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,RelWithDebInfo>:Embedd
 function(addLibrary name parent)
     file(GLOB_RECURSE files CONFIGURE_DEPENDS ${parent}/${name}/*.h ${parent}/${name}/*.cpp)
     add_library(${name} STATIC ${files})
+    set_property(GLOBAL APPEND PROPERTY orreryLibraries ${name})
 
     set(folder ${CMAKE_BINARY_DIR}/include/${name})
     list(FILTER files INCLUDE REGEX "\\.h$")

@@ -36,6 +36,20 @@ function Get-Import($file) {
 }
 
 try {
+    # A build of part of the tree, such as hubReach, leaves some programs out. A change can't alter
+    # what a program without it loads, so those are named and passed over. A name the build doesn't
+    # know at all is a mistake here.
+    $check = 'the programs to read'
+    $missing = @(foreach ($each in $plain + $drawing) {
+            $null = ninja -C $build -t query "$each.exe"
+            Confirm-That ($LASTEXITCODE -eq 0) "the build has no program called $each"
+            if (-not (Test-Path "$build\$each.exe")) { $each }
+        })
+    $plain = @($plain | Where-Object { $_ -notin $missing })
+    $drawing = @($drawing | Where-Object { $_ -notin $missing })
+    Confirm-That ($plain + $drawing) 'none of them is built'
+    if ($missing) { Write-Host "links: not built, so not read: $($missing -join ', ')" }
+
     $check = 'orrery-hub and orrery load no graphics'
     foreach ($each in $plain) {
         $found = @(Get-Import "$build\$each.exe" | Where-Object { $_ -in $graphics })
@@ -50,6 +64,8 @@ try {
     }
 
     $check = 'every DLL a program needs is beside it'
+    # render's build copies these, so they're wanted once it has been built.
+    if (-not (Test-Path "$build\render.lib")) { $compilers = @() }
     foreach ($each in $compilers) {
         Confirm-That (Test-Path "$build\$each") "$each isn't in build\dev"
     }
@@ -61,7 +77,7 @@ try {
     }
     $files.AddRange([string[]]$compilers)
 
-    for ($index = 0; $index -lt $files.Count; $index++) {
+    for($index = 0; $index -lt $files.Count; $index++) {
         foreach ($name in Get-Import "$build\$($files[$index])") {
             if (Test-Path "$build\$name") {
                 if ($name -notin $files) { $files.Add($name) }

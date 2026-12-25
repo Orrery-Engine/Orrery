@@ -60,3 +60,97 @@ foreach(script IN LISTS scripts)
     add_test(NAME ${name} COMMAND ${powershell} -NoProfile -File ${script}
         WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
 endforeach()
+
+
+# Each test is labelled with every library of ours it can reach, so that ctest -L hub runs what a
+# change in hub could break. A label that's missing is a test skipped with nobody knowing, so they
+# come from the links themselves.
+
+get_property(libraries GLOBAL PROPERTY orreryLibraries)
+get_property(rootTargets DIRECTORY ${CMAKE_SOURCE_DIR} PROPERTY BUILDSYSTEM_TARGETS)
+get_property(testTargets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+set(programs)
+foreach(target IN LISTS rootTargets testTargets)
+    get_target_property(type ${target} TYPE)
+    if(type STREQUAL "EXECUTABLE")
+        list(APPEND programs ${target})
+    endif()
+endforeach()
+
+# Gives back in out every library of ours that a program can reach, through what it links and what
+# it's made to wait for, such as orrery-run for the tests that start it.
+function(findReach program out)
+    set(waiting ${program})
+    set(seen)
+    set(reached)
+    while(waiting)
+        list(POP_FRONT waiting each)
+        if(each IN_LIST seen OR NOT TARGET ${each})
+            continue()
+        endif()
+        list(APPEND seen ${each})
+        if(each IN_LIST libraries)
+            list(APPEND reached ${each})
+        endif()
+
+        foreach(property IN ITEMS LINK_LIBRARIES MANUALLY_ADDED_DEPENDENCIES)
+            get_target_property(next ${each} ${property})
+            if(NOT next)
+                continue()
+            endif()
+            # A generator expression would be passed over, and its labels lost.
+            if(next MATCHES "\\$<" AND (each IN_LIST libraries OR each IN_LIST programs))
+                message(FATAL_ERROR "The test labels can't follow what ${each} links: ${next}")
+            endif()
+            list(APPEND waiting ${next})
+        endforeach()
+    endwhile()
+    set(${out} ${reached} PARENT_SCOPE)
+endfunction()
+
+get_property(tests DIRECTORY PROPERTY TESTS)
+foreach(test IN LISTS tests)
+    # What the test starts, and so what has to be built for it.
+    if(test IN_LIST programs)
+        set(starts ${test})
+    elseif(test STREQUAL "cli")
+        set(starts orrery orrery-hub)
+    elseif(test STREQUAL "gpu")
+        set(starts gpuTests)
+    elseif(test STREQUAL "links")
+        # It reads whichever programs are built, and a change's reach builds every one with it.
+        set(starts)
+    else()
+        set(starts ${programs})
+    endif()
+
+    set(labels)
+    foreach(program IN LISTS starts)
+        findReach(${program} reached)
+        list(APPEND labels ${reached})
+    endforeach()
+    # links.ps1 reads every program, and a script nobody has described here could read anything.
+    if(NOT test IN_LIST programs AND NOT test MATCHES "^(cli|gpu)$")
+        set(labels ${libraries})
+    endif()
+    list(REMOVE_DUPLICATES labels)
+    set_tests_properties(${test} PROPERTIES LABELS "${labels}")
+
+    foreach(label IN LISTS labels)
+        list(APPEND ${label}Needs ${starts})
+    endforeach()
+endforeach()
+
+# Building hubReach builds what ctest -L hub needs, and so on for each library. That's what its
+# tests start, and every program that has the library in it.
+foreach(program IN LISTS programs)
+    findReach(${program} reached)
+    foreach(library IN LISTS reached)
+        list(APPEND ${library}Needs ${program})
+    endforeach()
+endforeach()
+foreach(library IN LISTS libraries)
+    add_custom_target(${library}Reach)
+    list(REMOVE_DUPLICATES ${library}Needs)
+    add_dependencies(${library}Reach ${${library}Needs})
+endforeach()
