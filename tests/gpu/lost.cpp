@@ -137,13 +137,13 @@ TEST_CASE("a renderer with an eye and a window closes after its GPU has gone" * 
 
 TEST_CASE("a renderer opened after one lost its GPU draws a picture" * doctest::skip(!gpu())) {
     Doomed doomed;
-    auto before = doomed.renderer->capture({}, 330, 200);
+    auto before = doomed.renderer->capture({}, 330, 200, Layer::colour);
     REQUIRE(before.ok());
 
     doomed.lose();
     doomed.reopen();
 
-    auto after = doomed.renderer->capture({}, 330, 200);
+    auto after = doomed.renderer->capture({}, 330, 200, Layer::colour);
     REQUIRE(after.ok());
     CHECK(after.value().pixels == before.value().pixels);
 }

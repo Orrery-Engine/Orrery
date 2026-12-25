@@ -1,0 +1,9 @@
+point 1700 187
+press, release
+wheel -1
+hold Alt, press middle, release middle, let Alt
+key Shift+Home
+type 12.5
+rush 7 Tab 8 Enter
+wait 80
+drop ../gpu/models/red.gltf

@@ -357,3 +357,34 @@ TEST_CASE_FIXTURE(Fixture, "a component can be read from a world that can't be c
     CHECK_FALSE(unchanging.read<orrery::Light>(bare));
     CHECK_FALSE(unchanging.read<orrery::Light>(fresh()));
 }
+
+
+TEST_CASE_FIXTURE(Fixture, "a world lists the objects that hold a component, in ID order") {
+    orrery::World world(schema);
+    CHECK(world.holding<orrery::Light>().empty());
+
+    auto bare = fresh(), lost = fresh(), gone = fresh();
+    for (auto id : {bare, lost, gone}) {
+        world.create(id, "Thing");
+    }
+    world.add(lost, "light");
+    world.add(gone, "light");
+
+    std::vector<orrery::Id> lamps;
+    for (int each = 0; each < 6; each++) {
+        auto lamp = fresh();
+        world.create(lamp, "Lamp");
+        // Objects with other components are stored apart, and they have to come out in one order.
+        if (each % 2) {
+            world.add(lamp, "transform");
+        }
+        world.add(lamp, "light");
+        lamps.push_back(lamp);
+    }
+    std::ranges::sort(lamps);
+
+    REQUIRE(world.remove(lost, "light").ok());
+    world.destroy(gone);
+
+    CHECK(world.holding<orrery::Light>() == lamps);
+}
