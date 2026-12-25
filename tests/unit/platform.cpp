@@ -879,3 +879,6 @@ TEST_CASE_FIXTURE(Folder, "stopping ends a program, and one that ends by itself 
     auto ending = started(playing("childStops"));
     CHECK(ending.wait(1e300) == 259);
 }
+
+
+TEST_CASE("the running program's path is the test program's own") { CHECK(platform::executable() == self()); }

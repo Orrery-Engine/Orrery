@@ -171,6 +171,21 @@ Result<std::filesystem::path> cache() {
     return std::filesystem::path(local) / "Orrery" / "cache";
 }
 
+// The running program's own path. A path that fills the buffer was cut short, and can be far longer
+// than MAX_PATH.
+std::filesystem::path executable() {
+    std::wstring program(MAX_PATH, L'\0');
+    DWORD length = GetModuleFileNameW(nullptr, program.data(), DWORD(program.size()));
+    while (length == program.size()) {
+        program.resize(program.size() * 2);
+        length = GetModuleFileNameW(nullptr, program.data(), DWORD(program.size()));
+    }
+    program.resize(length);
+
+    return program;
+}
+
+
 uint32_t pid() { return GetCurrentProcessId(); }
 
 bool alive(uint32_t pid) {
