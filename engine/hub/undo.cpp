@@ -94,7 +94,8 @@ Result<Id> Undo::allows(const std::string& maker, const Entry& entry, const Worl
     }
 
     Id skipping; // the maker's object an edit from outside is in the way of. Another maker's conflict wins over it.
-    // The others' later entries, newest first whoever made them.
+    // The others' later entries, newest first whoever made them. None are kept for
+    // an undo that puts nothing under a parent.
     std::map<uint64_t, std::pair<std::string, const Entry*>, std::greater<>> since;
     for (const auto& [name, theirs] : stacks) {
         if (name == maker) continue;
@@ -122,7 +123,9 @@ Result<Id> Undo::allows(const std::string& maker, const Entry& entry, const Worl
                 if (name != outsideMaker) return conflict(name, touch.object, touch.path, what);
                 skipping = own;
             }
-            since.emplace(later->seq, std::pair{name, &*later});
+            if (!puts.empty()) {
+                since.emplace(later->seq, std::pair{name, &*later});
+            }
 
             // Their own undo would have nowhere to put it back.
             for (const auto& command : later->commands)
