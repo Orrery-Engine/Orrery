@@ -1,0 +1,16 @@
+name: main
+
+# Everything, built from nothing and tested, on every push to main. A pull request runs only what its changes reach,
+# and whatever that skipped wrongly shows here. To stop this or make it nightly, change this file alone.
+on:
+    push:
+        branches: [main]
+
+# No concurrency group: cancelling a run for the next merge would hide which merge broke main.
+
+permissions:
+    contents: read
+
+jobs:
+    build:
+        uses: ./.github/workflows/ci-build.yml
