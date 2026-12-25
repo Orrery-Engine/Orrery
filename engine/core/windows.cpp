@@ -119,16 +119,13 @@ struct Calls {
         return FAILED(answer);
     }
 
-    std::string said() const {
-        return "Windows status " + std::to_string(status);
-    }
+    std::string said() const { return "Windows status " + std::to_string(status); }
 };
 
 
 // The refusal for a picture with a side over the limit, for reading and for writing.
 static Error oversize(uint32_t width, uint32_t height) {
-    return {"range", "", "The picture is too large. Make it smaller, then try again.",
-            "at most " + std::to_string(sideLimit) + " a side",
+    return {"range", "", "The picture is too large. Make it smaller, then try again.", "at most " + std::to_string(sideLimit) + " a side",
             std::to_string(width) + " by " + std::to_string(height)};
 }
 
@@ -141,8 +138,7 @@ Result<Picture> decode(std::span<const uint8_t> file) {
     }
 
     if (!whole(file)) {
-        return Error{"invalid", "", "This isn't a whole PNG or JPEG. Copy or save the file again.",
-                     "", ""};
+        return Error{"invalid", "", "This isn't a whole PNG or JPEG. Copy or save the file again.", "", ""};
     }
 
     Com com;
@@ -154,23 +150,16 @@ Result<Picture> decode(std::span<const uint8_t> file) {
     UINT width = 0;
     UINT height = 0;
 
-    auto unreadable = [&] {
-        return Error{"invalid", "", "Windows couldn't read the picture. Save the file again.", "",
-                     calls.said()};
-    };
+    auto unreadable = [&] { return Error{"invalid", "", "Windows couldn't read the picture. Save the file again.", "", calls.said()}; };
 
     // Windows only reads through the pointer, though it asks for one it could write to.
     auto bytes = const_cast<BYTE*>(file.data());
     auto length = static_cast<DWORD>(file.size());
 
-    if (calls.failed(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
-                                      IID_PPV_ARGS(&factory)))
-        || calls.failed(factory->CreateStream(&stream))
-        || calls.failed(stream->InitializeFromMemory(bytes, length))
-        || calls.failed(factory->CreateDecoderFromStream(stream.Get(), nullptr,
-                                                         WICDecodeMetadataCacheOnDemand, &decoder))
-        || calls.failed(decoder->GetFrame(0, &frame))
-        || calls.failed(frame->GetSize(&width, &height))) {
+    if (calls.failed(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))) ||
+        calls.failed(factory->CreateStream(&stream)) || calls.failed(stream->InitializeFromMemory(bytes, length)) ||
+        calls.failed(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &decoder)) ||
+        calls.failed(decoder->GetFrame(0, &frame)) || calls.failed(frame->GetSize(&width, &height))) {
         return unreadable();
     }
 
@@ -187,11 +176,10 @@ Result<Picture> decode(std::span<const uint8_t> file) {
     UINT stride = width * 4;
     auto size = static_cast<UINT>(picture.pixels.size());
 
-    if (calls.failed(factory->CreateFormatConverter(&converter))
-        || calls.failed(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA,
-                                              WICBitmapDitherTypeNone, nullptr, 0.0,
-                                              WICBitmapPaletteTypeCustom))
-        || calls.failed(converter->CopyPixels(nullptr, stride, size, picture.pixels.data()))) {
+    if (calls.failed(factory->CreateFormatConverter(&converter)) ||
+        calls.failed(converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0.0,
+                                           WICBitmapPaletteTypeCustom)) ||
+        calls.failed(converter->CopyPixels(nullptr, stride, size, picture.pixels.data()))) {
         return unreadable();
     }
 
@@ -202,8 +190,10 @@ Result<Picture> decode(std::span<const uint8_t> file) {
 // Writes a picture as a PNG.
 Result<std::vector<uint8_t>> encode(const Picture& picture) {
     if (!filled(picture) || picture.pixels.empty()) {
-        return Error{"invalid", "", "There are no pixels to write, or not as many as the size "
-                                    "says. Fill the picture first.", "", ""};
+        return Error{"invalid", "",
+                     "There are no pixels to write, or not as many as the size "
+                     "says. Fill the picture first.",
+                     "", ""};
     }
 
     if (picture.width > sideLimit || picture.height > sideLimit) {
@@ -226,22 +216,21 @@ Result<std::vector<uint8_t>> encode(const Picture& picture) {
     WICPixelFormatGUID format = GUID_WICPixelFormat32bppBGRA;
 
     auto unwritten = [&] {
-        return Error{"invalid", "", "Windows couldn't write the picture. Free some memory, then "
-                                    "try again.", "", calls.said()};
+        return Error{"invalid", "",
+                     "Windows couldn't write the picture. Free some memory, then "
+                     "try again.",
+                     "", calls.said()};
     };
 
     auto width = static_cast<UINT>(picture.width);
     auto height = static_cast<UINT>(picture.height);
 
-    if (calls.failed(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
-                                      IID_PPV_ARGS(&factory)))
-        || calls.failed(CreateStreamOnHGlobal(nullptr, TRUE, &stream))
-        || calls.failed(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder))
-        || calls.failed(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache))
-        || calls.failed(encoder->CreateNewFrame(&frame, nullptr))
-        || calls.failed(frame->Initialize(nullptr))
-        || calls.failed(frame->SetSize(width, height))
-        || calls.failed(frame->SetPixelFormat(&format))) {
+    if (calls.failed(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))) ||
+        calls.failed(CreateStreamOnHGlobal(nullptr, TRUE, &stream)) ||
+        calls.failed(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) ||
+        calls.failed(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)) ||
+        calls.failed(encoder->CreateNewFrame(&frame, nullptr)) || calls.failed(frame->Initialize(nullptr)) ||
+        calls.failed(frame->SetSize(width, height)) || calls.failed(frame->SetPixelFormat(&format))) {
         return unwritten();
     }
 
@@ -253,19 +242,16 @@ Result<std::vector<uint8_t>> encode(const Picture& picture) {
     auto size = static_cast<UINT>(pixels.size());
     STATSTG written{};
 
-    if (calls.failed(frame->WritePixels(height, width * 4, size, pixels.data()))
-        || calls.failed(frame->Commit())
-        || calls.failed(encoder->Commit())
-        || calls.failed(stream->Stat(&written, STATFLAG_NONAME))
-        || calls.failed(stream->Seek({}, STREAM_SEEK_SET, nullptr))) {
+    if (calls.failed(frame->WritePixels(height, width * 4, size, pixels.data())) || calls.failed(frame->Commit()) ||
+        calls.failed(encoder->Commit()) || calls.failed(stream->Stat(&written, STATFLAG_NONAME)) ||
+        calls.failed(stream->Seek({}, STREAM_SEEK_SET, nullptr))) {
         return unwritten();
     }
 
     std::vector<uint8_t> file(written.cbSize.LowPart);
     ULONG read = 0;
 
-    if (calls.failed(stream->Read(file.data(), static_cast<ULONG>(file.size()), &read))
-        || read != file.size()) {
+    if (calls.failed(stream->Read(file.data(), static_cast<ULONG>(file.size()), &read)) || read != file.size()) {
         return unwritten();
     }
 

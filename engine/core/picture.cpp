@@ -38,8 +38,7 @@ bool filled(const Picture& picture) {
 // Whether the chunks after a PNG's signature reach the end of the last one, IEND.
 static bool wholeChunks(std::span<const uint8_t> rest) {
     while (rest.size() >= chunkFrame) {
-        uint32_t length = uint32_t(rest[0]) << 24 | uint32_t(rest[1]) << 16
-                        | uint32_t(rest[2]) << 8 | uint32_t(rest[3]);
+        uint32_t length = uint32_t(rest[0]) << 24 | uint32_t(rest[1]) << 16 | uint32_t(rest[2]) << 8 | uint32_t(rest[3]);
 
         // Compared with what's left, as a length can claim anything.
         if (length > rest.size() - chunkFrame) {
@@ -116,8 +115,7 @@ static bool wholeSegments(std::span<const uint8_t> rest) {
 
 // Whether the bytes are a PNG or a JPEG with nothing missing. Anything after the end is left alone.
 bool whole(std::span<const uint8_t> file) {
-    if (file.size() >= pngSignature.size()
-        && std::equal(pngSignature.begin(), pngSignature.end(), file.begin())) {
+    if (file.size() >= pngSignature.size() && std::equal(pngSignature.begin(), pngSignature.end(), file.begin())) {
         return wholeChunks(file.subspan(pngSignature.size()));
     }
 
@@ -132,17 +130,19 @@ bool whole(std::span<const uint8_t> file) {
 // Why two pictures can't be compared, if they can't.
 static std::optional<Error> refusal(const Picture& one, const Picture& other) {
     if (!filled(one) || !filled(other)) {
-        return Error{"invalid", "", "A picture's pixels don't match its size. Fill it again, four "
-                                    "bytes for each pixel.", "", ""};
+        return Error{"invalid", "",
+                     "A picture's pixels don't match its size. Fill it again, four "
+                     "bytes for each pixel.",
+                     "", ""};
     }
 
     if (one.width != other.width || one.height != other.height) {
-        auto size = [](const Picture& picture) {
-            return std::to_string(picture.width) + " by " + std::to_string(picture.height);
-        };
+        auto size = [](const Picture& picture) { return std::to_string(picture.width) + " by " + std::to_string(picture.height); };
 
-        return Error{"mismatch", "", "The two pictures are different sizes. Make both at one size, "
-                                     "then compare them again.", size(one), size(other)};
+        return Error{"mismatch", "",
+                     "The two pictures are different sizes. Make both at one size, "
+                     "then compare them again.",
+                     size(one), size(other)};
     }
 
     return std::nullopt;
@@ -219,8 +219,7 @@ Picture marked(const Picture& one, const Picture& other) {
         uint8_t* colour = &drawn.pixels[pixel * 4];
 
         // Half the whole weight is added so that the division rounds to the nearest step.
-        int grey = (colour[0] * redWeight + colour[1] * greenWeight + colour[2] * blueWeight
-                    + wholeWeight / 2) / wholeWeight;
+        int grey = (colour[0] * redWeight + colour[1] * greenWeight + colour[2] * blueWeight + wholeWeight / 2) / wholeWeight;
 
         colour[0] = uint8_t(marks[pixel] ? 255 : grey);
         colour[1] = uint8_t(marks[pixel] ? 0 : grey);
