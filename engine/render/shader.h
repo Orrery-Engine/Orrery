@@ -31,6 +31,11 @@ using Files = std::map<std::string, std::optional<std::string>>;
 using Asked = std::pair<std::string, std::string>;
 
 
+// Whether a name, going from the shaders folder, ends up inside it. The name is judged as text, as
+// Windows would read it, so it can be refused without being opened.
+bool inside(std::string_view name);
+
+
 // One thread at a time uses it, as Slang's session isn't thread safe.
 class Shaders {
 public:
@@ -38,7 +43,7 @@ public:
 
     // The DXIL for an entry point of a file, compiled only when the cache has none. notFound when
     // the file isn't there. invalid when it doesn't compile or has no such entry point, with the
-    // compiler's words in detail.
+    // compiler's words in detail, and when it includes a file from outside the folder.
     Result<std::vector<uint8_t>> find(std::string_view file, std::string_view entry);
 
     // The files find was asked for that would now compile from something else than when they were

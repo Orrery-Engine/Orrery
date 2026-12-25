@@ -2,119 +2,100 @@
 #include "render/renderer.h"
 
 #include "render/direct3d.h"
+#include "render/eye.h"
+#include "render/pipeline.h"
+#include "render/scene.h"
 #include "render/shader.h"
 
 #include <nvrhi/nvrhi.h>
 
-#include <algorithm>
+#include <cstddef>
 #include <cstring>
-#include <format>
-#include <iterator>
 #include <optional>
 #include <utility>
 
 namespace orrery::render {
 
-// What shows where nothing is drawn, which is 13, 13, 15 in a picture's bytes.
-const nvrhi::Color background(13 / 255.0f, 13 / 255.0f, 15 / 255.0f, 1);
-
-// The format of a capture's target and of every pipeline that draws into it, which have to match.
-// It isn't an sRGB one, so that no curve touches the bytes.
-constexpr nvrhi::Format format = nvrhi::Format::RGBA8_UNORM;
-
-using Pipeline = nvrhi::GraphicsPipelineHandle;
-
-// The fewest and the most pixels a side of a capture has.
+// The fewest and the most pixels a side of an eye has.
 constexpr int smallestSide = 16;
 constexpr int largestSide = 8192;
 
 
-// What a pipeline is made from: a shader file and its two entry points.
-struct Listed {
-    const char* file;
-    const char* vertex;
-    const char* pixel;
-};
+// Every pipeline the renderer draws with.
+static std::vector<Listed> listed() {
+    auto attribute = [](const char* name, size_t offset) {
+        return nvrhi::VertexAttributeDesc()
+            .setName(name)
+            .setFormat(nvrhi::Format::RGB32_FLOAT)
+            .setOffset(uint32_t(offset))
+            .setElementStride(sizeof(Vertex));
+    };
 
-// Every pipeline the renderer draws with. All are made when it opens, so that no frame waits.
-constexpr Listed listed[] = {{"triangle.slang", "vertex", "pixel"}};
+    Listed surface{"surface", "surface.slang", "vertex", "pixel"};
+    surface.colours = {colourFormat, normalFormat, objectFormat};
+    surface.depth = depthFormat;
+    surface.attributes = {
+        attribute("POSITION", offsetof(Vertex, position)),
+        attribute("NORMAL", offsetof(Vertex, normal)),
+    };
+    surface.bindings = {
+        nvrhi::BindingLayoutItem::PushConstants(0, sizeof(SurfacePush)),
+        nvrhi::BindingLayoutItem::StructuredBuffer_SRV(0),
+    };
+
+    Listed layer{"layer", "layer.slang", "vertex", "pixel"};
+    layer.colours = {pictureFormat};
+    layer.bindings = {
+        nvrhi::BindingLayoutItem::PushConstants(0, sizeof(LayerPush)),
+        nvrhi::BindingLayoutItem::Texture_SRV(0),
+        nvrhi::BindingLayoutItem::Texture_SRV(1),
+        nvrhi::BindingLayoutItem::Texture_SRV(2),
+    };
+
+    return {surface, layer};
+}
 
 
 struct Renderer::Inside {
+    // First, so that everything else is let go before it.
     direct3d::Device device;
-    Shaders shaders;
-    // In the list's order. They're declared after the device, so that they're let go before it.
-    std::vector<Pipeline> pipelines;
+    Pipelines pipelines;
+    Scene scene;
+    nvrhi::CommandListHandle commands;
 };
 
 
-// What's said when the card gives back nothing for a shader, as a lost card does.
-static Error unusable(const char* file) {
-    auto advice = std::format("The graphics card couldn't use the shader {}. Restart the program, "
-                              "or update its driver.",
-                              file);
+// What's said when the card can't make a picture or give it back.
+static Error lost() {
+    const char* advice = "The graphics card couldn't make the picture. Restart the program, or "
+                         "update its driver.";
     return {"notFound", "gpu", advice, "", ""};
 }
 
 
-// Makes one pipeline on the list. open and reload both do it here, on one thread, as NVRHI keeps
-// the root signatures that pipelines share in a cache with no lock.
-static Result<Pipeline> make(nvrhi::IDevice& device, Shaders& shaders, const Listed& entry) {
-    // Both are asked for before either answer is looked at. Shaders notes what it read for each
-    // entry point, so one left unasked would stay stale and be compiled again at every reload.
-    auto vertexCode = shaders.find(entry.file, entry.vertex);
-    auto pixelCode = shaders.find(entry.file, entry.pixel);
-    if (!vertexCode.ok()) {
-        return vertexCode.error();
-    }
-    if (!pixelCode.ok()) {
-        return pixelCode.error();
-    }
+Eye::Eye(std::unique_ptr<Buffers> buffers) : buffers(std::move(buffers)) {}
 
-    auto load = [&](nvrhi::ShaderType type, const std::vector<uint8_t>& code) {
-        auto description = nvrhi::ShaderDesc().setShaderType(type).setDebugName(entry.file);
-        return device.createShader(description, code.data(), code.size());
-    };
-    auto vertex = load(nvrhi::ShaderType::Vertex, vertexCode.value());
-    auto pixel = load(nvrhi::ShaderType::Pixel, pixelCode.value());
-    if (!vertex || !pixel) {
-        return unusable(entry.file);
-    }
 
-    // A triangle hides nothing yet, and there's no depth buffer to test against.
-    nvrhi::RenderState state;
-    state.depthStencilState.disableDepthTest();
-
-    auto description = nvrhi::GraphicsPipelineDesc().setVertexShader(vertex).setPixelShader(pixel);
-    description.setRenderState(state);
-    auto target = nvrhi::FramebufferInfo().addColorFormat(format);
-    auto pipeline = device.createGraphicsPipeline(description, target);
-    if (!pipeline) {
-        return unusable(entry.file);
-    }
-
-    return pipeline;
-}
+Eye::~Eye() = default;
 
 
 // Opens a renderer on the card direct3d chooses, with every pipeline made.
-Result<std::unique_ptr<Renderer>> Renderer::open(Cache& cache, bool software) {
+Result<std::unique_ptr<Renderer>> Renderer::open(Models& models, Cache& cache, bool software) {
     auto device = direct3d::open(software);
     if (!device.ok()) {
         return device.error();
     }
 
-    Shaders shaders(direct3d::shaders(), cache);
-    auto inside = std::make_unique<Inside>(std::move(device.value()), std::move(shaders));
-
-    for (const auto& entry : listed) {
-        auto pipeline = make(*inside->device.nvrhi, inside->shaders, entry);
-        if (!pipeline.ok()) {
-            return pipeline.error();
-        }
-
-        inside->pipelines.push_back(std::move(pipeline.value()));
+    nvrhi::IDevice& card = *device.value().nvrhi;
+    Pipelines pipelines(card, Shaders(direct3d::shaders(), cache), listed());
+    auto made = pipelines.make();
+    if (!made.ok()) {
+        return made.error();
     }
+
+    auto commands = card.createCommandList();
+    Inside parts{std::move(device.value()), std::move(pipelines), {models}, commands};
+    auto inside = std::make_unique<Inside>(std::move(parts));
 
     return std::unique_ptr<Renderer>(new Renderer(std::move(inside)));
 }
@@ -123,41 +104,47 @@ Result<std::unique_ptr<Renderer>> Renderer::open(Cache& cache, bool software) {
 Renderer::Renderer(std::unique_ptr<Inside> inside) : inside(std::move(inside)) {}
 
 
-Renderer::~Renderer() = default;
+// The card may still be drawing with what's about to be let go.
+Renderer::~Renderer() { inside->device.nvrhi->waitForIdle(); }
 
 
 // The card this renderer is open on.
 const Gpu& Renderer::gpu() const { return inside->device.gpu; }
 
 
-// Makes again what has changed. A pipeline that fails is left as it was, and the others still get
-// their turn. The first failure is the one given back.
-Result<bool> Renderer::reload() {
-    auto changed = inside->shaders.stale();
-    std::optional<Error> failed;
+Result<bool> Renderer::reload() { return inside->pipelines.reload(); }
 
-    for (size_t index = 0; index < std::size(listed); index++) {
-        if (std::ranges::find(changed, listed[index].file) == changed.end()) {
-            continue;
-        }
 
-        auto pipeline = make(*inside->device.nvrhi, inside->shaders, listed[index]);
-        if (pipeline.ok()) {
-            inside->pipelines[index] = std::move(pipeline.value());
-        } else if (!failed) {
-            failed = pipeline.error();
-        }
-    }
-
-    if (failed) {
-        return *failed;
-    }
-
-    return !changed.empty();
+// Sends what's on the command list to the card, and lets go of what finished lists were holding.
+static void run(nvrhi::IDevice& device, nvrhi::ICommandList& commands) {
+    commands.close();
+    device.executeCommandList(&commands);
+    device.runGarbageCollection();
 }
 
 
-// Why a side of a capture can't be that long, or nothing when it can.
+void Renderer::refresh(const World& world) {
+    nvrhi::IDevice& device = *inside->device.nvrhi;
+
+    inside->commands->open();
+    inside->scene.refresh(device, *inside->commands, world);
+    run(device, *inside->commands);
+}
+
+
+void Renderer::changed(const World& world, std::span<const Id> objects) {
+    nvrhi::IDevice& device = *inside->device.nvrhi;
+
+    inside->commands->open();
+    inside->scene.changed(device, *inside->commands, world, objects);
+    run(device, *inside->commands);
+}
+
+
+std::vector<Error> Renderer::faults() const { return inside->scene.models.faults(); }
+
+
+// Why a side of an eye can't be that long, or nothing when it can.
 static std::optional<Error> refused(const char* side, int length) {
     if (length >= smallestSide && length <= largestSide) {
         return std::nullopt;
@@ -169,9 +156,125 @@ static std::optional<Error> refused(const char* side, int length) {
 }
 
 
-// Draws a picture of the size asked for and reads it back from the card. It uses only what open
-// made, so that nothing is compiled while a frame is drawn.
-Result<Picture> Renderer::capture(int width, int height) {
+std::unique_ptr<Eye> Renderer::eye(int width, int height) {
+    if (refused("width", width) || refused("height", height)) {
+        return nullptr;
+    }
+
+    nvrhi::IDevice& device = *inside->device.nvrhi;
+    nvrhi::ICommandList& commands = *inside->commands;
+    auto layer = inside->pipelines.find("layer").layout;
+
+    commands.open();
+    auto buffers = allocate(device, commands, layer, width, height);
+    run(device, commands);
+
+    if (!buffers) {
+        return nullptr;
+    }
+
+    return std::unique_ptr<Eye>(new Eye(std::move(buffers)));
+}
+
+
+// Draws the surfaces, then puts the layer asked for in the picture. It uses only what open made, so
+// that nothing is compiled while a frame is drawn.
+Result<Ok> Renderer::draw(Eye& eye, const View& view, Layer layer) {
+    nvrhi::IDevice& device = *inside->device.nvrhi;
+    nvrhi::ICommandList& commands = *inside->commands;
+    Buffers& buffers = *eye.buffers;
+
+    commands.open();
+    const auto& pipeline = inside->pipelines.find("surface");
+    auto filled = surfaces(device, commands, inside->scene, pipeline, buffers, view);
+    if (!filled.ok()) {
+        run(device, commands);
+        return filled.error();
+    }
+
+    // The viewport and the scissor are no part of a pipeline, so every draw sets them.
+    auto whole = buffers.finished->getFramebufferInfo().getViewport();
+    auto drawing = nvrhi::GraphicsState()
+                       .setPipeline(inside->pipelines.find("layer").pipeline)
+                       .setFramebuffer(buffers.finished)
+                       .setViewport(nvrhi::ViewportState().addViewportAndScissorRect(whole))
+                       .addBindingSet(buffers.layer);
+    commands.setGraphicsState(drawing);
+
+    LayerPush push{{background.r, background.g, background.b, background.a}, 0};
+    push.normal = layer == Layer::normal;
+    commands.setPushConstants(&push, sizeof(push));
+    commands.draw(nvrhi::DrawArguments().setVertexCount(3));
+    run(device, commands);
+
+    return Ok{};
+}
+
+
+// Copies a texture with 4 bytes a pixel back from the card, with no padding between its rows.
+static Result<std::vector<uint8_t>> pull(nvrhi::IDevice& device,
+                                         nvrhi::ICommandList& commands, // closed, and left so
+                                         nvrhi::ITexture* from, nvrhi::IStagingTexture* to) {
+    commands.open();
+    commands.copyTexture(to, nvrhi::TextureSlice(), from, nvrhi::TextureSlice());
+    run(device, commands);
+
+    // Waits for the card to finish the copy.
+    size_t pitch = 0;
+    auto readable = nvrhi::CpuAccessMode::Read;
+    void* mapped = device.mapStagingTexture(to, nvrhi::TextureSlice(), readable, &pitch);
+    if (!mapped) {
+        return lost();
+    }
+
+    size_t row = size_t(from->getDesc().width) * 4;
+    size_t height = from->getDesc().height;
+    std::vector<uint8_t> bytes(row * height);
+
+    // The card pads each row out, so they're copied one at a time.
+    auto start = static_cast<const uint8_t*>(mapped);
+    for (size_t line = 0; line < height; line++) {
+        std::memcpy(&bytes[line * row], start + line * pitch, row);
+    }
+
+    device.unmapStagingTexture(to);
+    return bytes;
+}
+
+
+Result<Picture> Renderer::read(Eye& eye) {
+    Buffers& buffers = *eye.buffers;
+    nvrhi::IDevice& device = *inside->device.nvrhi;
+    auto bytes = pull(device, *inside->commands, buffers.picture, buffers.pictureCopy);
+    if (!bytes.ok()) {
+        return bytes.error();
+    }
+
+    return Picture{buffers.width, buffers.height, std::move(bytes.value())};
+}
+
+
+Result<std::vector<Id>> Renderer::ids(Eye& eye) {
+    Buffers& buffers = *eye.buffers;
+    auto bytes = pull(*inside->device.nvrhi, *inside->commands, buffers.object, buffers.objectCopy);
+    if (!bytes.ok()) {
+        return bytes.error();
+    }
+
+    std::vector<Id> found(bytes.value().size() / sizeof(uint32_t));
+    for (size_t pixel = 0; pixel < found.size(); pixel++) {
+        uint32_t number = 0;
+        std::memcpy(&number, &bytes.value()[pixel * sizeof(number)], sizeof(number));
+        if (number > 0) {
+            found[pixel] = buffers.drawn[number - 1];
+        }
+    }
+
+    return found;
+}
+
+
+Result<Picture> Renderer::capture(const View& view, int width, int height, Layer layer) {
     if (auto error = refused("width", width)) {
         return *error;
     }
@@ -179,76 +282,17 @@ Result<Picture> Renderer::capture(int width, int height) {
         return *error;
     }
 
-    nvrhi::IDevice& device = *inside->device.nvrhi;
-    Error failed{"notFound", "gpu",
-                 "The graphics card couldn't make the picture. Restart the program, or update its "
-                 "driver.",
-                 "", ""};
-
-    // A texture is cleared fastest, and without a warning, to the colour it was made with.
-    auto description = nvrhi::TextureDesc()
-                           .setWidth(width)
-                           .setHeight(height)
-                           .setFormat(format)
-                           .setIsRenderTarget(true)
-                           .setClearValue(background)
-                           .enableAutomaticStateTracking(nvrhi::ResourceStates::RenderTarget)
-                           .setDebugName("capture");
-
-    auto read = nvrhi::CpuAccessMode::Read;
-    auto target = device.createTexture(description);
-    auto copy = device.createStagingTexture(description, read);
-    // Before the command list, as NVRHI doesn't check what it makes for one on a lost card.
-    if (!target || !copy) {
-        return failed;
+    auto fresh = eye(width, height);
+    if (!fresh) {
+        return lost();
     }
 
-    auto attached = nvrhi::FramebufferDesc().addColorAttachment(target);
-    auto framebuffer = device.createFramebuffer(attached);
-    if (!framebuffer) {
-        return failed;
+    auto drawn = draw(*fresh, view, layer);
+    if (!drawn.ok()) {
+        return drawn.error();
     }
 
-    auto commands = device.createCommandList();
-    commands->open();
-    commands->clearTextureFloat(target, nvrhi::AllSubresources, background);
-
-    // The viewport and the scissor are no part of a pipeline, so every draw sets them.
-    auto whole = framebuffer->getFramebufferInfo().getViewport();
-    auto drawing = nvrhi::GraphicsState()
-                       .setPipeline(inside->pipelines.front())
-                       .setFramebuffer(framebuffer)
-                       .setViewport(nvrhi::ViewportState().addViewportAndScissorRect(whole));
-    // The triangle, first on the list. Its shader places the three corners itself.
-    commands->setGraphicsState(drawing);
-    commands->draw(nvrhi::DrawArguments().setVertexCount(3));
-
-    commands->copyTexture(copy, nvrhi::TextureSlice(), target, nvrhi::TextureSlice());
-    commands->close();
-    device.executeCommandList(commands);
-
-    // Waits for the card to finish the copy.
-    size_t pitch = 0;
-    void* mapped = device.mapStagingTexture(copy, nvrhi::TextureSlice(), read, &pitch);
-    if (!mapped) {
-        return failed;
-    }
-
-    Picture picture{width, height};
-    size_t row = size_t(width) * 4;
-    picture.pixels.resize(row * height);
-
-    // The card pads each row out, so they're copied one at a time.
-    auto from = static_cast<const uint8_t*>(mapped);
-    for (int line = 0; line < height; line++) {
-        std::memcpy(&picture.pixels[line * row], from + line * pitch, row);
-    }
-
-    device.unmapStagingTexture(copy);
-    // Lets go of what the finished command list was holding.
-    device.runGarbageCollection();
-
-    return picture;
+    return read(*fresh);
 }
 
 } // namespace orrery::render
