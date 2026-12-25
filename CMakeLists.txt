@@ -103,6 +103,7 @@ add_dependencies(tests orrery-run)
 # Its cases ask for a card before main, which costs every start seconds, so they have a program.
 add_executable(gpuTests ${gpuFiles})
 target_link_libraries(gpuTests PRIVATE editor doctest::doctest)
+target_precompile_headers(gpuTests PRIVATE tests/pch.h)
 
 enable_testing()
 add_test(NAME unit COMMAND tests)
