@@ -1,5 +1,5 @@
-// The renderer's shaders on a card: what they draw, and where they're read from. Compiling them
-// with no card is in tests/unit/shader.cpp.
+// The renderer's pipelines on a card: what they draw, where their shaders are read from, and making
+// them again when a shader changes. Compiling with no card is in tests/unit/shader.cpp.
 #include "gpu.h"
 
 #include <cstdlib>
