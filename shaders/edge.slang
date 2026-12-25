@@ -56,6 +56,10 @@ static const float pale = 0.7;
 // So little light that it's none, as a colour can't be divided by nothing.
 static const float none = 0.000001;
 
+// How far apart the grain can put two pixels of one colour, in steps out of 255. A whole step could
+// change a face that no light has.
+static const float grainy = 0.98;
+
 // The line is plain again this many times as far from the view as the face is.
 static const float longer = 1.4;
 
@@ -189,6 +193,12 @@ float faded(float far) {
     return lerp(0.2, 0, saturate((far - 0.5) / 0.5));
 }
 
+// A number from 0 to 1 for each pixel of the screen, the same in every frame. It's Jorge Jimenez's
+// interleaved gradient noise, whose three numbers spread it evenly over any few pixels.
+float grain(float2 at) {
+    return frac(52.9829189 * frac(dot(floor(at), float2(0.06711056, 0.00583715))));
+}
+
 [shader("pixel")]
 float4 face(Spot spot) : SV_Target {
     float2 at = spot.position.xy;
@@ -208,6 +218,12 @@ float4 face(Spot spot) : SV_Target {
     float4 inside = float4(push.box.xy + push.hair, push.box.zw - 2 * push.hair);
     float inner = cover(at, inside, push.radius - push.hair);
     float3 colour = lerp(under, push.face.rgb, (1 - thin) * inner);
+
+    // The light fades by less than a step of a colour over several pixels, which shows as bands.
+    // Grain hides them.
+    if (thin > 0) {
+        colour += (grain(at) - 0.5) * grainy / 255 * inner;
+    }
 
     return float4(colour, cover(at, push.box, push.radius));
 }
