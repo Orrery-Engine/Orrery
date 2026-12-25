@@ -463,6 +463,7 @@ try {
     }
 
     $build = "$scratch/build"
+    $unchecked = 'No picture was checked'
     $null = New-Item -ItemType Directory -Force -Path "$build/CMakeFiles/4.0", "$build/Testing/Temporary"
     Set-Content "$build/CMakeFiles/4.0/CMakeCXXCompiler.cmake" 'set(CMAKE_CXX_COMPILER_VERSION "19.99.1")'
     $said = @(& $summary $build)
@@ -472,7 +473,6 @@ try {
     Confirm-That ($LASTEXITCODE -eq 1 -and "$said".Contains('tests.exe: there is no count') -and "$said".Contains('gpuTests.exe: there is no count') -and -not "$said".Contains($unchecked)) 'a test log with no count fails' $said
 
     # What ctest keeps: a line naming each test ahead of what its program printed.
-    $unchecked = 'No picture was checked'
     $drawn = "2/2 Testing: gpu`nrenderer.cpp(84): MESSAGE: gpu() says yes`n[doctest] test cases:  11 |  11 passed | 0 failed | 2 skipped"
     Set-Content "$build/Testing/Temporary/LastTest.log" "1/2 Testing: unit`n[doctest] test cases:   0 |   0 passed | 0 failed | 12 skipped`n$drawn"
     $said = @(& $summary $build)

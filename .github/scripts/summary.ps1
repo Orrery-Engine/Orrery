@@ -20,7 +20,8 @@ if (-not (Test-Path $log)) {
 
 # doctest names a case above the first thing it prints for it. A case that prints "skipped:" and returns is counted by
 # doctest as passed, so it's moved from one count to the other here. ctest writes a "Testing:" line ahead of each test's
-# output, which says whose count follows. unit is tests.exe and gpu is gpuTests.exe.
+# output, which says whose count follows. unit is tests.exe and gpu is gpuTests.exe. The "gpu() says yes" line comes
+# from tests/gpu/renderer.cpp, in the case that lists every GPU, so change the two together.
 $counts = @{}
 $skipped = @{ unit = [Collections.Generic.List[string]]::new(); gpu = [Collections.Generic.List[string]]::new() }
 $program = ''
