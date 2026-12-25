@@ -21,10 +21,10 @@ These figures have no budget:
 | Round trip with eight senders at once, median | 54.8 ms |
 | Round trip with eight senders at once, 99th percentile | 96.8 ms |
 | Runner start on 10,000 objects, median | 1,041 ms |
-| Live edit, from the command to the tick, median | 19 to 22 ms |
-| Live edit, from the command to the tick, 99th percentile | 39 to 42 ms |
+| Live edit, from the command to the tick, median | 19 to 25 ms |
+| Live edit, from the command to the tick, 99th percentile | 39 to 52 ms |
 
-The two live edit figures are the range of three runs of `liveEdit` on 26 December 2026, with the engine of `76d6cb5`. A fourth run later that morning gave 24 ms and 44 ms. The design allows 100 ms for a change to show in a running game. That is judged when there's a window, in job 28 of the stage 1 plan, and these stop at the tick. Seen between the runs were other jobs' builds and tests, an editor somebody had open, a browser, a code editor and a program using the network.
+The two live edit figures are the range of seven runs of `liveEdit` on the morning of 26 December 2026, with the engine of `76d6cb5`. The design allows 100 ms for a change to show in a running game. That's judged when there's a window, in job 28 of the stage 1 plan, and these stop at the tick. Seen between the runs were other jobs' builds and tests, an editor somebody had open, a browser, a code editor and a program using the network.
 
 The same morning gave other readings, some of them while the laptop was busier: 20.6 to 21.0 MB of memory, 7.4 to 12.8 ms for the median round trip and 33 to 38 ms for its 99th percentile, 141 to 220 ms for the runner and 7.4 to 10.9 s for the rebuild. None of them changes a yes or a no.
 
