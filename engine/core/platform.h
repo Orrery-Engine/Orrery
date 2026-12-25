@@ -61,8 +61,10 @@ public:
     ~Program();
 
     // The next line it prints, without its newline, or none when the time is up or it has ended and all it printed has
-    // been taken. Lines nobody takes are kept up to 16 MB, then the oldest are dropped without a word. A line that passes
-    // 1 MB comes in pieces.
+    // been taken. What it prints as an error comes in the same lines, mixed in with the rest. A line that passes 1 MB
+    // comes in pieces. Lines nobody takes are kept up to 16 MB, then the oldest are dropped, and one line of ours comes
+    // in their place: [1234 lines were dropped here, as nobody took them in time]. The number is those dropped since it
+    // was last said.
     std::optional<std::string> line(double seconds);
 
     std::optional<int> wait(double seconds); // its exit code, or none while it still runs

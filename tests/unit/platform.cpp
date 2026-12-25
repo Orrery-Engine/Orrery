@@ -535,16 +535,25 @@ TEST_CASE("a program nobody reads isn't held up, and its oldest lines are droppe
     auto program = started(playing("childFloods"));
     REQUIRE(program.wait(patience) == 0);
 
-    size_t count = 0;
+    auto first = program.line(patience);
+    REQUIRE(first);
+    REQUIRE(first->ends_with(" lines were dropped here, as nobody took them in time]"));
+    REQUIRE(first->starts_with("["));
+    size_t dropped = std::stoul(first->substr(1));
+
+    size_t count = 0, said = 0;
     std::string newest;
     while (auto line = program.line(patience)) {
         count++;
+        said += line->find("dropped") != std::string::npos;
         newest = *line;
     }
+    CHECK(said == 0);
     CHECK(newest == "newest");
-    // It printed two million, and each empty one still costs something to keep.
-    CHECK(count > 1000);
-    CHECK(count < 1000 * 1000);
+    // Every line it printed is counted once, as dropped or as given.
+    CHECK(dropped + count == 2'000'001);
+    // Each empty one still costs something to keep, so a good half of them went.
+    CHECK(count < 1'000'000);
 }
 
 

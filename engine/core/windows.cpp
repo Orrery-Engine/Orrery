@@ -20,6 +20,7 @@
 #include <limits>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -331,6 +332,7 @@ struct Program::Running {
     std::deque<std::string> lines;
     std::string unfinished; // the line still being printed, which only the reader touches
     size_t kept = 0;
+    size_t dropped = 0; // lines thrown away since line last said so
     bool ended = false;
 
     std::atomic<bool> over = false;
@@ -373,6 +375,7 @@ struct Program::Running {
         while (kept > keptLimit) {
             kept -= lines.front().size() + sizeof(std::string);
             lines.pop_front();
+            dropped++;
         }
 
         printed.notify_all();
@@ -564,6 +567,20 @@ std::optional<std::string> Program::line(double seconds) {
     std::unique_lock held(running->mutex);
 
     for (;;) {
+        // Once the program has ended, the rest is read before any more is handed over, so that what was dropped is
+        // counted in full. Something it started may hold the pipe open, and then the reader wouldn't hear of the end.
+        if (!running->ended && WaitForSingleObject(running->process.get(), 0) == WAIT_OBJECT_0) {
+            held.unlock();
+            running->finish();
+            held.lock();
+        }
+
+        // Before the oldest line still kept, which is where the dropped ones were.
+        if (running->dropped > 0) {
+            auto count = std::to_string(std::exchange(running->dropped, 0));
+            return "[" + count + " lines were dropped here, as nobody took them in time]";
+        }
+
         if (!running->lines.empty()) {
             auto line = std::move(running->lines.front());
             running->lines.pop_front();
@@ -573,14 +590,6 @@ std::optional<std::string> Program::line(double seconds) {
 
         if (running->ended) {
             return std::nullopt;
-        }
-
-        // Something the program started may hold the pipe open after it, and then the reader wouldn't hear of the end.
-        if (WaitForSingleObject(running->process.get(), 0) == WAIT_OBJECT_0) {
-            held.unlock();
-            running->finish();
-            held.lock();
-            continue;
         }
 
         DWORD remaining = milliseconds(deadline - now());
