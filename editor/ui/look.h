@@ -1,9 +1,11 @@
-// The approved look: the colours in dark and in light and the sizes of prototypes/editor/look.css,
-// under the names they have there. It holds what something draws so far, and each piece brings the
-// rest it needs.
+// The approved look: the colours in dark and in light, the shadows and the sizes of look.css in
+// prototypes/editor, with the glass of palette.css, under the names they have there. It holds what
+// something draws so far, and each piece brings the rest it needs.
 #pragma once
 
 #include <imgui.h>
+
+#include <span>
 
 namespace orrery::ui {
 
@@ -13,6 +15,41 @@ constexpr ImU32 paint(unsigned hex, float alpha = 1) {
 }
 
 
+// One CSS box-shadow, in the page's pixels. It moves down, spreads out from the box and is blurred,
+// or falls inside the box.
+struct Shadow {
+    float down, blur, spread;
+    ImU32 colour;
+    bool inside = false;
+};
+
+
+// What a sheet of glass does to what's behind it. The blur is the standard deviation in the page's
+// pixels, as CSS gives it. rich and glow are how many times as strong and as bright the colours get
+// before the tint goes over them.
+struct Glass {
+    float blur;
+    float rich, glow;
+    ImU32 tint;
+};
+
+
+// The command box's sheet of glass and what's written on it.
+struct Pane {
+    Glass glass;
+    std::span<const Shadow> shadow, rim;
+
+    // The same three greys for words as Look has.
+    ImU32 ink, dim, faint;
+
+    // The line under what's typed, what lies under the chosen row, and the line round a key's name.
+    ImU32 line, lit, key;
+
+    // What everything behind the pane sinks under.
+    ImU32 dimming;
+};
+
+
 struct Look {
     // The surfaces. A raised one floats over the rest, and the sheet calls it float.
     ImU32 backdrop, panel, raised;
@@ -20,8 +57,12 @@ struct Look {
     // The line round a panel, and the one between two of its sections.
     ImU32 edge, line;
 
-    // What a control is sunk into.
-    ImU32 fill;
+    // What a control is sunk into, the empty part of a slider or a scrollbar, and the line round a
+    // small picture or a patch of colour.
+    ImU32 fill, track, ring;
+
+    // A pill along the top, which rests on the backdrop itself, and the line round a key's name.
+    ImU32 pill, rim;
 
     // Three greys for words, from what's read first to what's read last.
     ImU32 ink, dim, faint;
@@ -32,10 +73,117 @@ struct Look {
     // The weight of whatever stands out. Pale letters on the dark spread a little and dark ones on
     // card are eaten into, so it's higher in light to look the same.
     int strong;
+
+    // A panel rests on the backdrop, so its shadow is short and close. What floats throws a longer
+    // one, and what opens over the rest throws the longest. The thumb is the raised one of a few
+    // choices, and the well is what the view is let into.
+    std::span<const Shadow> resting, floating, lifted, thumbShadow, pillShadow, well;
+
+    Pane pane;
 };
 
 
 namespace look {
+
+// The shadows, each with the one that lies on top first.
+namespace night {
+
+inline constexpr Shadow resting[] = {
+    {0, 0, 1, paint(0, 0.35f)},
+    {2, 3, 0, paint(0, 0.45f)},
+    {6, 14, 0, paint(0, 0.4f)},
+};
+
+inline constexpr Shadow lifted[] = {
+    {0, 0, 1, paint(0xffffff, 0.1f), true},
+    {1, 0, 0, paint(0xffffff, 0.1f), true},
+    {1, 2, 0, paint(0, 0.4f)},
+    {10, 28, 0, paint(0, 0.4f)},
+    {24, 48, -12, paint(0, 0.7f)},
+};
+
+inline constexpr Shadow thumb[] = {
+    {1, 0, 0, paint(0xffffff, 0.08f), true},
+    {1, 2, 0, paint(0, 0.35f)},
+};
+
+inline constexpr Shadow pill[] = {{0, 0, 1, paint(0xffffff, 0.08f), true}};
+
+inline constexpr Shadow well[] = {
+    {0, 0, 1, paint(0xffffff, 0.07f), true},
+    {0, 0, 1, paint(0x060607)},
+    {1, 0, 1, paint(0x343437)},
+};
+
+inline constexpr Shadow pane[] = {
+    {2, 6, 0, paint(0, 0.35f)},
+    {24, 70, 0, paint(0, 0.55f)},
+};
+
+inline constexpr Shadow rim[] = {
+    {0, 0, 1, paint(0xffffff, 0.13f), true},
+    {1, 0, 0, paint(0xffffff, 0.2f), true},
+};
+
+} // namespace night
+
+
+namespace noon {
+
+inline constexpr Shadow resting[] = {
+    {0, 0, 0.5f, paint(0x141428, 0.13f)},
+    {1, 1.5f, 0, paint(0x141428, 0.1f)},
+    {4, 8, -2, paint(0x141428, 0.1f)},
+    {14, 24, -10, paint(0x141428, 0.16f)},
+};
+
+inline constexpr Shadow lifted[] = {
+    {0, 0, 1, paint(0xffffff, 0.9f), true},
+    {0, 0, 0.5f, paint(0x141428, 0.18f)},
+    {1, 3, 0, paint(0x141428, 0.12f)},
+    {10, 26, 0, paint(0x141428, 0.16f)},
+    {28, 56, -12, paint(0x141428, 0.3f)},
+};
+
+inline constexpr Shadow thumb[] = {
+    {0, 0, 0.5f, paint(0, 0.08f)},
+    {1, 2, 0, paint(0, 0.12f)},
+    {2, 5, 0, paint(0, 0.07f)},
+};
+
+inline constexpr Shadow pill[] = {
+    {0, 0, 1, paint(0xffffff, 0.9f), true},
+    {0, 0, 0.5f, paint(0x141428, 0.12f)},
+    {1, 2, 0, paint(0x141428, 0.1f)},
+    {3, 8, 0, paint(0x141428, 0.05f)},
+};
+
+// The page has the thickness of a wall here, in a gradient from its shaded top to its lit sill.
+// This is the middle of that, and the sill.
+inline constexpr Shadow well[] = {
+    {0, 0, 1, paint(0xffffff, 0.07f), true},
+    {0, 0, 3, paint(0xb4b4bb)},
+    {1, 0, 3, paint(0xffffff)},
+};
+
+inline constexpr Shadow pane[] = {
+    {0, 0, 0.5f, paint(0, 0.3f)},
+    {2, 6, 0, paint(0, 0.14f)},
+    {26, 70, 0, paint(0, 0.38f)},
+};
+
+inline constexpr Shadow rim[] = {
+    {0, 0, 1, paint(0xffffff, 0.75f), true},
+    {1, 0, 0, paint(0xffffff), true},
+};
+
+} // namespace noon
+
+// What floats is what's lifted, but for the longest shadow, which comes last.
+constexpr std::span<const Shadow> shorter(std::span<const Shadow> lifted) {
+    return lifted.first(lifted.size() - 1);
+}
+
 
 inline constexpr Look dark{
     .backdrop = paint(0x151516),
@@ -44,11 +192,33 @@ inline constexpr Look dark{
     .edge = paint(0x343437),
     .line = paint(0xffffff, 0.07f),
     .fill = paint(0xffffff, 0.06f),
+    .track = paint(0xffffff, 0.1f),
+    .ring = paint(0xffffff, 0.14f),
+    .pill = paint(0xffffff, 0.06f),
+    .rim = paint(0xffffff, 0.08f),
     .ink = paint(0xededef),
     .dim = paint(0xb4b4ba),
     .faint = paint(0x9b9ba2),
     .axes = {paint(0xf56d67), paint(0x7ccb52), paint(0x6796f8)},
     .strong = 600,
+    .resting = night::resting,
+    .floating = shorter(night::lifted),
+    .lifted = night::lifted,
+    .thumbShadow = night::thumb,
+    .pillShadow = night::pill,
+    .well = night::well,
+    .pane = {
+        .glass = {.blur = 44, .rich = 2, .glow = 1.4f, .tint = paint(0x1e1e20, 0.6f)},
+        .shadow = night::pane,
+        .rim = night::rim,
+        .ink = paint(0xffffff, 0.94f),
+        .dim = paint(0xffffff, 0.76f),
+        .faint = paint(0xffffff, 0.64f),
+        .line = paint(0xffffff, 0.09f),
+        .lit = paint(0xffffff, 0.12f),
+        .key = paint(0xffffff, 0.13f),
+        .dimming = paint(0, 0.26f),
+    },
 };
 
 inline constexpr Look day{
@@ -58,11 +228,33 @@ inline constexpr Look day{
     .edge = paint(0xffffff),
     .line = paint(0x141428, 0.09f),
     .fill = paint(0x141428, 0.055f),
+    .track = paint(0x141428, 0.14f),
+    .ring = paint(0, 0.16f),
+    .pill = paint(0xf6f6f8),
+    .rim = paint(0x141428, 0.16f),
     .ink = paint(0x1c1c1f),
     .dim = paint(0x47474d),
     .faint = paint(0x5f5f66),
     .axes = {paint(0xc2342c), paint(0x3b7618), paint(0x2a5cd0)},
     .strong = 700,
+    .resting = noon::resting,
+    .floating = shorter(noon::lifted),
+    .lifted = noon::lifted,
+    .thumbShadow = noon::thumb,
+    .pillShadow = noon::pill,
+    .well = noon::well,
+    .pane = {
+        .glass = {.blur = 44, .rich = 1.5f, .glow = 1.5f, .tint = paint(0xfbfbfd, 0.84f)},
+        .shadow = noon::pane,
+        .rim = noon::rim,
+        .ink = paint(0x161618),
+        .dim = paint(0x37373c),
+        .faint = paint(0x4c4c52),
+        .line = paint(0x141428, 0.12f),
+        .lit = paint(0x141428, 0.1f),
+        .key = paint(0x141428, 0.2f),
+        .dimming = paint(0x181820, 0.16f),
+    },
 };
 
 
@@ -72,8 +264,8 @@ inline constexpr const char* family = "Segoe UI Variable Text";
 // Its three sizes, which the sheet calls small, text and title.
 inline constexpr float little = 12, normal = 13, large = 17;
 
-// Corner radii, of panels and of controls.
-inline constexpr float wide = 14, round = 8;
+// Corner radii, of panels, of controls and of small things inside controls.
+inline constexpr float wide = 14, round = 8, tight = 6;
 
 // The space between panels, and the space at a panel's sides.
 inline constexpr float gap = 8, side = 16;

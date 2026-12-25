@@ -41,6 +41,10 @@ struct Pen {
     // The nearest whole pixel of the screen.
     float snap(float at) const;
 
+    // A box's top left and bottom right corners, in whole pixels of the screen.
+    ImVec2 low(const Box& box) const;
+    ImVec2 high(const Box& box) const;
+
     // A filled box with round corners.
     void fill(const Box& box, float radius, ImU32 colour) const;
 };
@@ -60,6 +64,10 @@ public:
     Drawing(const Drawing&) = delete;
     Drawing& operator=(const Drawing&) = delete;
     ~Drawing();
+
+    // Hands a picture to the card, for ImDrawList::AddImage. The drawing keeps it for as long as it
+    // lives. notFound with path gpu when the card can't take it.
+    Result<ImTextureID> add(const Picture& picture);
 
     // Starts a frame of this size in pixels, this many seconds after the last.
     ImDrawList& begin(int width, int height, double seconds);
