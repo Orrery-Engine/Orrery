@@ -10,6 +10,7 @@ $issue = "$PSScriptRoot/../.github/scripts/issue.ps1"
 $builds = "$PSScriptRoot/../.github/scripts/builds.ps1"
 $summary = "$PSScriptRoot/../.github/scripts/summary.ps1"
 $reach = "$PSScriptRoot/../.github/scripts/reach.ps1"
+$owed = "$PSScriptRoot/../.github/scripts/owed.ps1"
 $hooks = (Resolve-Path "$PSScriptRoot/../.githooks").ProviderPath
 $scratch = Join-Path ([IO.Path]::GetTempPath()) "orrery rules $PID"
 $failures = [Collections.Generic.List[string]]::new()
@@ -646,6 +647,27 @@ renderer.cpp(84): MESSAGE: gpu() says yes
     Confirm-Everything 'no path left runs everything' 'README.md' 'no changed file'
     Confirm-Everything 'text from ctest that can''t be read runs everything' 'engine/hub/hub.cpp' "couldn't be worked out" 'not json'
     Confirm-Everything 'a ctest that names no test runs everything' 'engine/hub/hub.cpp' 'Covers everything' '{"tests":[]}'
+
+    # Whether main owes a full run after a merge.
+    function Confirm-Owed($name, $same, [string[]]$paths, [string[]]$titles, $run, $words) {
+        $said = & $owed $same $paths $titles
+        Confirm-That ($said.run -is [bool] -and $said.run -eq $run -and $said.why.Contains($words)) $name ($said | ConvertTo-Json -Compress)
+    }
+
+    $source = 'engine/hub/hub.cpp'
+    Confirm-Owed 'a merge whose own run skipped tests owes a full run' $true $source 'Skipped some tests' $true 'skipped some'
+    Confirm-Owed 'a merge whose own run covered every test owes nothing' $true $source 'Ran every test' $false 'covered every test'
+    Confirm-Owed 'a full run among several gates is enough' $true $source @('', 'Skipped some tests', 'Ran every test') $false 'covered every test'
+    Confirm-Owed 'a merge that changes no build owes nothing' $true @('docs/ci.md', 'README.md') @() $false 'nothing in it'
+    Confirm-Owed 'a merge whose gate says nothing owes a full run' $true $source @() $true "doesn't say"
+    Confirm-Owed 'a title gate never writes owes a full run' $true $source 'ran every test' $true "doesn't say"
+    Confirm-Owed 'a branch that was behind owes a full run, whatever its gate said' $false $source 'Ran every test' $true 'up to date'
+    Confirm-Owed 'a push that is no merge owes a full run, documents or not' $false 'docs/ci.md' @() $true 'up to date'
+
+    $gate = Get-Content "$PSScriptRoot/../.github/workflows/ci.yml" -Raw
+    foreach ($title in 'true = ''Skipped some tests''', 'false = ''Ran every test''') {
+        Confirm-That ($gate.Contains($title)) "gate writes the title that owed.ps1 reads: $title" 'ci.yml has another'
+    }
 
     # The summary, with what run.ps1 leaves behind. Each log is a run of the named tests.
     function Get-Summary($full, $planned, $logged) {

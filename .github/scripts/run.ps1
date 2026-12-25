@@ -32,7 +32,10 @@ if ($unread) { $reach.why = "Covers everything, as $unread." }
 
 $reach.why
 $reach | ConvertTo-Json | Set-Content build/dev/reach.json -Encoding utf8
-if ($env:GITHUB_OUTPUT) { "covered=$($reach.why)" >> $env:GITHUB_OUTPUT }
+if ($env:GITHUB_OUTPUT) {
+    "covered=$($reach.why)" >> $env:GITHUB_OUTPUT
+    "skipped=$([bool]$reach.skipped)".ToLower() >> $env:GITHUB_OUTPUT
+}
 
 if ($reach.build) {
     cmake --build --preset dev --target $reach.build

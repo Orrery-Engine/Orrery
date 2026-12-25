@@ -4,17 +4,27 @@
 
 ## How it's laid out
 
-`.github/workflows/ci.yml` is what runs on a pull request. It calls one workflow for each suite, `ci-rules.yml`, `ci-lint.yml` and `ci-build.yml`, and ends in a job called `gate`. The rule on `main` asks for `gate` and nothing else, so suites can come and go without anybody touching that rule. `main.yml` is what runs on a push to `main`.
+`.github/workflows/ci.yml` is what runs on a pull request. It calls one workflow for each suite, `ci-rules.yml`, `ci-lint.yml` and `ci-build.yml`, and ends in a job called `gate`. The rule on `main` asks for `gate` and nothing else, so suites can come and go without anybody touching that rule. `main.yml` is what runs on a push to `main`, and has no say in a merge.
 
 The scripts the jobs run are in `.github/scripts`, and `tests/rules.ps1` breaks each rule on purpose to see it turned away. `labels.yml` puts department labels on pull requests and has no say in a merge.
 
 ## What a run builds and tests
 
-A ready pull request builds and tests only what its changed files can reach. `run.ps1` lists the files, `reach.ps1` decides, and the answer is left in `build/dev/reach.json` for the summary. Every push to `main` runs everything, through `main.yml`. To stop that or move it to a nightly run, change that one file.
+A ready pull request builds and tests only what its changed files can reach. `run.ps1` lists the files, `reach.ps1` decides, and the answer is left in `build/dev/reach.json` for the summary.
 
 A file in `engine/<name>` or `editor` runs the tests labelled with that library and builds its `<name>Reach` target. The labels and targets are made in `tests/CMakeLists.txt` from what each program links, and no other list of them exists. A `.cpp` under `tests` runs the one program ninja says it's compiled into. A file that `builds.ps1` says can't change the build is passed over. Any other path runs everything, CMake files in an engine folder included, and so does anything the script can't read.
 
 The summary opens with what the run covers and skips, and `gate` prints the same line as a notice. It fails a run where a test that was meant to run isn't in ctest's log.
+
+## What runs on `main`
+
+A merge gets a full run on `main` when its pull request's own run skipped some tests. Anything that run skipped wrongly then shows with the merge that caused it. To stop that or make it nightly, change `main.yml` alone.
+
+When the pull request ran every test, or changed nothing that can change the build, `main` runs nothing more. That leans on the rule on `main` that a branch has to be up to date before it merges. What lands is then file for file what the pull request's run built, and running it again would tell us nothing. **Don't turn that rule off without knowing this.** `main.yml` compares the merge with the branch's last commit, so a branch that was behind would get a full run, and most merges would soon be paying for one.
+
+`gate` titles its notice "Ran every test" or "Skipped some tests", and `main.yml` reads that title from the branch's last commit. `owed.ps1` decides. When the title is missing, GitHub doesn't answer or the script fails, everything runs. The titles are written in `ci.yml` and read in `owed.ps1`, and `tests/rules.ps1` fails when they don't match.
+
+Nobody is told when `main` goes red, so somebody has to look.
 
 ## What's kept between runs
 
