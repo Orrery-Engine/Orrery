@@ -128,18 +128,18 @@ static std::string print(const Bytes& code) {
 }
 
 
-// The repository's folder of test shaders.
+// The repository's folder of shaders.
 static disk::path ours() {
     auto tests = disk::path(__FILE__).parent_path().parent_path();
-    return tests / "gpu" / "shaders";
+    return tests.parent_path() / "shaders";
 }
 
 
-TEST_CASE_FIXTURE(Scratch, "the triangle's shader compiles") {
-    Shaders triangle(ours(), cache);
+TEST_CASE_FIXTURE(Scratch, "the surface shader compiles") {
+    Shaders engine(ours(), cache);
 
-    auto vertex = compiled(triangle, "triangle.slang", "vertex");
-    auto pixel = compiled(triangle, "triangle.slang", "pixel");
+    auto vertex = compiled(engine, "surface.slang", "vertex");
+    auto pixel = compiled(engine, "surface.slang", "pixel");
 
     // DXIL comes in the same container as the older bytecode, which starts with these.
     CHECK(std::string(vertex.begin(), vertex.begin() + 4) == "DXBC");
@@ -240,13 +240,13 @@ TEST_CASE_FIXTURE(Scratch, "a changed include gives a new shader and makes its u
 
 
 TEST_CASE_FIXTURE(Scratch, "a file saved between its two entry points is still stale") {
-    disk::copy_file(ours() / "triangle.slang", folder / "triangle.slang");
-    compiled(shaders, "triangle.slang", "vertex");
+    disk::copy_file(ours() / "surface.slang", folder / "surface.slang");
+    compiled(shaders, "surface.slang", "vertex");
 
-    std::ofstream(folder / "triangle.slang", std::ios::app) << "// saved\n";
-    compiled(shaders, "triangle.slang", "pixel");
+    std::ofstream(folder / "surface.slang", std::ios::app) << "// saved\n";
+    compiled(shaders, "surface.slang", "pixel");
 
-    CHECK(shaders.stale() == Names{"triangle.slang"});
+    CHECK(shaders.stale() == Names{"surface.slang"});
 }
 
 
@@ -288,6 +288,116 @@ TEST_CASE_FIXTURE(Scratch, "a damaged entry is compiled again") {
     Shaders third(folder, cache);
     CHECK(compiled(third, "tinted.slang") == first);
     CHECK(cache.find(list).value() != Bytes{'{', 1});
+}
+
+
+// A shader that takes its colour from the file named.
+static std::string including(const std::string& name) {
+    auto rest = std::string(tinted).substr(std::string(tinted).find('\n'));
+    return "#include \"" + name + "\"" + rest;
+}
+
+
+// Checks that the shader is refused for what it includes, with the name in the words.
+static void refusedFor(Shaders& shaders, const std::string& name) {
+    auto outcome = shaders.find("tinted.slang", "pixel");
+    REQUIRE_FALSE(outcome.ok());
+    CHECK(outcome.error().code == "invalid");
+    CHECK(outcome.error().path == "tinted.slang");
+    CAPTURE(outcome.error().detail);
+    CHECK(outcome.error().detail.find(name) != std::string::npos);
+    CHECK(outcome.error().detail.find("stay in the shaders folder") != std::string::npos);
+}
+
+
+// The file at the other end is real, so only the refusal can stop it being read.
+TEST_CASE_FIXTURE(Scratch, "an include that goes up and out of the folder is refused") {
+    spill(root / "outside.slang", red);
+    spill(folder / "tinted.slang", including("../outside.slang"));
+
+    refusedFor(shaders, "../outside.slang");
+
+    // It was never remembered as read, so a change to it is nobody's business.
+    spill(root / "outside.slang", green);
+    CHECK(shaders.stale() == Names{});
+}
+
+
+TEST_CASE_FIXTURE(Scratch, "an include by a full path is refused") {
+    spill(root / "outside.slang", red);
+    auto full = (root / "outside.slang").generic_string();
+    spill(folder / "tinted.slang", including(full));
+
+    refusedFor(shaders, "outside.slang");
+}
+
+
+TEST_CASE_FIXTURE(Scratch, "an include that goes up and stays in the folder works") {
+    disk::create_directories(folder / "sub");
+    spill(folder / "lights.slang", red);
+    spill(folder / "sub" / "a.slang", including("../lights.slang"));
+
+    compiled(shaders, "sub/a.slang");
+}
+
+
+TEST_CASE("a name Windows would read as leading out of the folder isn't inside") {
+    const char* out[] = {
+        // Up and out, plainly or once Windows has dropped what's on the end.
+        "..",
+        "../x",
+        "..\\x",
+        ".. /x",
+        "../ /../x",
+        ".. ./x",
+        "... /x",
+        ".../x",
+        ". ./x",
+        "a/../../x",
+        "a/.. /x",
+        "../shaders/x",
+        // Other names that end in a dot or a space.
+        "a./x",
+        "a /x",
+        "x.",
+        "x ",
+        // Somewhere else altogether: a drive, a hidden stream or another machine.
+        "/x",
+        "\\x",
+        "//s/x",
+        "\\\\s\\x",
+        "C:/x",
+        "C:x",
+        "x::$DATA",
+        "a/C:/x",
+    };
+    for (const char* name : out) {
+        CAPTURE(name);
+        CHECK_FALSE(orrery::render::inside(name));
+    }
+
+    const char* in[] = {"x", "a/x", "a\\x", "./x", "a/../x", "sub/../lights.slang", "a//x", "..x"};
+    for (const char* name : in) {
+        CAPTURE(name);
+        CHECK(orrery::render::inside(name));
+    }
+}
+
+
+// A list kept by an engine that read outside names. The key is made without the name, so the shader
+// kept for the rest of the list is still found.
+TEST_CASE_FIXTURE(Scratch, "an outside name on an old list is never read") {
+    spill(root / "outside.slang", red);
+    spill(folder / "tinted.slang", tinted);
+    spill(folder / "tint.slang", red);
+    compiled(shaders, "tinted.slang");
+
+    std::string list = R"(["../outside.slang","tint.slang","tinted.slang"])";
+    REQUIRE(cache.keep(entry("shaderlist-"), Bytes(list.begin(), list.end())).ok());
+    REQUIRE(cache.keep(entry("shader-"), Bytes{1, 2, 3}).ok());
+
+    Shaders second(folder, cache);
+    CHECK(compiled(second, "tinted.slang") == Bytes{1, 2, 3});
 }
 
 
