@@ -1,0 +1,13 @@
+{
+  "subagentPromptCacheTtl": "1h",
+  "enabledPlugins": {
+    "agentmail@anthropic-plugin-directory": false,
+    "claude-memory@anthropic-plugin-directory": false,
+    "code-simplifier@anthropic-plugin-directory": false,
+    "devyrse-studio@devyrse-studio": false,
+    "impeccable@impeccable": false,
+    "stripe@claude-plugins-official": false,
+    "t3-studio@t3-studio": false,
+    "vectorlab-ui-ux-skills@anthropic-plugin-directory": false
+  }
+}

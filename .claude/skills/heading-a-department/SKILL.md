@@ -29,6 +29,8 @@ Hand the piece over the way `team-messages` says under "Handing a job down". Tha
 
 One is a notes file beside the brief, named for the piece, such as `notes-still.md`. It holds everything they'll look up while they work: what to build, the sizes and file names, what you expect to go wrong and how you'd go at it, which files are theirs and which they leave alone, the limits and whose they are, and where the report goes. Anything the chief engineer told you that the brief doesn't say goes in here too. A builder who understands the job makes better choices in the places the brief didn't cover.
 
+Name your department's page in the notes by its path, such as `.claude/skills/hub/SKILL.md`. A builder starts with the pages every builder needs and can't load another by name, so they read yours as a file.
+
 The other is the message, and it's short. It opens "Hey @Builder,", says what the piece is and why it's needed, links the brief and the notes by file name, names the one thing you'd watch, and closes with your sign-off. If it runs past about ten lines, the rest of it is notes. A pixel size, a font name or a commit hash in a message is reference, and the builder will be scrolling back through the chat for it an hour later. The director reads these messages in the builder's session, so a wall of text there is the first thing they see of your work.
 
 This one is the right size:
@@ -55,11 +57,23 @@ Builders work on a mid-tier model unless the job is plainly mechanical. If a bui
 
 Give each piece a time to be back by, about half an hour for most. It isn't a deadline to race. A builder who reaches it stops at the nearest safe point, commits what passes its tests and writes down what's left, and nobody skips a test to make the time. It's there so that work never sits unseen. A head can be cut off while a builder runs long, and then nobody looks at the piece until somebody goes hunting for it. When a piece takes twice its time, find out why before you give out the next one. Usually the piece was too big, or the builder is stuck on something a stronger model or a second pair of eyes would clear.
 
+## While something runs
+
+Start your builder and wait for the answer in that one step. When you need two at once, such as Editor's tester and both reviewers, start them in the same message and wait for them all. Don't start somebody in the background and look in on them.
+
+A build or a test goes the same way. Run the command with a time limit long enough for it to finish, ten minutes if it needs that, and read what it prints when it's done.
+
+What this saves is the cost of looking. Every step you take reads again everything you've gathered so far, so a look at a log or at `git log` is paid for in full each time. Over three days in December 2026 the team took 1,277 of those looks and slept 68 hours between them, and close to a third of what the studio spent went on waiting. One wait costs one step.
+
+If a command is still going at ten minutes, wait once more for as long as you think it needs and then look. Put how long it took in your report, since a run that long is worth somebody's attention.
+
+A server you have to use while it runs is different. Start it in the background, use it, and stop it when you've finished.
+
 ## Reading what comes back
 
 Read the whole diff from your starting commit, as the person who'll have to change this code in six months. If you can't follow what a function does without the builder's report beside you, that's a finding, whatever the tests say.
 
-Run the job's tests yourself, by name, as in `tools/dev.ps1 test world`. The builder is probably right, and you still want to have seen it. The whole suite is CI's to run, from a clean build, when you mark the pull request ready. A red `build` there is yours to read and send back, as a failing run on the laptop would have been.
+Run the job's tests yourself, by name, as in `tools/dev.ps1 test world`. The builder is probably right, and you still want to have seen it. The whole suite is CI's to run, from a clean build, when you mark the pull request ready. You don't wait for it. The chief engineer watches the gate, and a red `build` comes back to you as a small job, with the lines that failed. It's still yours to read and send back, as a failing run on the laptop would have been.
 
 Then go through the change against the brief and against `how-we-write-code`. Every name, value and error code the brief gives has to be the one in the code. Each test has to fail without the change it's testing, and none of them may assert nothing. Look for what its "Reading it back" part describes as well. The code is meant to be organised and no bigger than the job, so a class that only passes calls along, or a three-word name, goes back even when everything works.
 
@@ -76,6 +90,8 @@ Let small things go when the code is clear. If you'd have chosen a different wor
 `how-we-work` says when to give up on a builder and when to call a job stuck.
 
 ## Reporting up
+
+Report as soon as you've read the change, the job's own tests pass on the laptop, and the pull request is pushed and marked ready. CI takes about eighteen minutes from there, and a head who waits for it spends them asking GitHub whether it's done. Say in your message that the gate hasn't run yet.
 
 Your report goes in the file the chief engineer named, written as `how-we-write` describes: whether the job is done, what you saw when you ran it, what you sent back and why, and what you decided to leave.
 

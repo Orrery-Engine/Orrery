@@ -2,6 +2,7 @@
 name: quality-head
 description: "Heads the Quality department for one job: a stage's pass-mark tests, its benchmarks and budgets, or the read of a whole stage. Give it the brief's path or the stage to read, what earlier jobs produced, any ruling already made, and where its report goes."
 model: opus
+tools: Agent, SendMessage, TaskStop, Read, Edit, Write, Glob, Grep, Bash, PowerShell, mcp__plugin_context7_context7__resolve-library-id, mcp__plugin_context7_context7__query-docs
 skills:
     - how-we-work
     - how-we-write
