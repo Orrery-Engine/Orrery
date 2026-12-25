@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <string_view>
 
@@ -212,6 +213,13 @@ TEST_CASE("a part whose end wraps round in 32 bits is refused") {
 }
 
 
+TEST_CASE("a part with part of a triangle left over is refused") {
+    // The first part's count is 6, so these are one short and two short of two triangles.
+    CHECK(refused(changed(partAt + 4, uint32_t(5)), "whole triangles"));
+    CHECK(refused(changed(partAt + 4, uint32_t(4)), "whole triangles"));
+}
+
+
 TEST_CASE("a part with a surface the model hasn't got is refused") {
     CHECK(refused(changed(partAt + 8, -1), "surface"));
     CHECK(refused(changed(partAt + 8, 2), "surface"));
@@ -329,4 +337,50 @@ TEST_CASE("a skipped note that isn't ASCII comes back byte for byte") {
     REQUIRE(back.ok());
 
     CHECK(back.value().skipped == model.skipped);
+}
+
+
+TEST_CASE("a number that isn't finite is refused wherever a packed model holds one") {
+    constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+    constexpr float endless = std::numeric_limits<float>::infinity();
+
+    for (float bad : {nan, endless}) {
+        CAPTURE(bad);
+
+        for (size_t at = 0; at < sizeof(Vertex) / sizeof(float); at++) {
+            CAPTURE(at);
+            Model model = good();
+            auto bytes = reinterpret_cast<char*>(&model.vertices[7]);
+            std::memcpy(bytes + at * sizeof(float), &bad, sizeof(float));
+
+            CHECK(refused(pack(model), "finite"));
+        }
+
+        for (size_t at = 0; at < 9; at++) {
+            CAPTURE(at);
+            Model model = good();
+            Surface& surface = model.surfaces[1];
+            float* numbers[]{
+                &surface.colour[0], &surface.colour[1], &surface.colour[2], //
+                &surface.colour[3], &surface.glow[0],   &surface.glow[1],   //
+                &surface.glow[2],   &surface.metal,     &surface.rough,
+            };
+            *numbers[at] = bad;
+
+            CHECK(refused(pack(model), "finite"));
+        }
+
+        for (size_t at = 0; at < 6; at++) {
+            CAPTURE(at);
+            Model model = good();
+            Box& box = model.box;
+            double* numbers[]{
+                &box.least.x, &box.least.y, &box.least.z, //
+                &box.most.x,  &box.most.y,  &box.most.z,
+            };
+            *numbers[at] = bad;
+
+            CHECK(refused(pack(model), "finite"));
+        }
+    }
 }

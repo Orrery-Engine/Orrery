@@ -64,6 +64,17 @@ static Bytes edgePng() {
 }
 
 
+// A good BMP of one blue pixel, 24 bits.
+static Bytes bmp() {
+    return {
+        'B', 'M', 58, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0,                                // the file's header
+        40,  0,   0,  0, 1, 0, 0, 0, 1, 0, 0,  0, 1, 0, 24, 0,                         // the picture's
+        0,   0,   0,  0, 4, 0, 0, 0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 0, 0, 0, 0, 0, 0, //
+        255, 0,   0,  0,                                                               // the pixel
+    };
+}
+
+
 // Edge's PNG with one more chunk after its IHDR, which ends 33 bytes in.
 static Bytes edgeWith(const Bytes& chunk) {
     Bytes file = edgePng();
@@ -388,16 +399,14 @@ TEST_CASE("bytes that are no picture are refused") {
 }
 
 
-TEST_CASE("a BMP is refused") {
-    // One blue pixel, 24 bits.
-    Bytes file{
-        'B', 'M', 58, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0,                                // the file's header
-        40,  0,   0,  0, 1, 0, 0, 0, 1, 0, 0,  0, 1, 0, 24, 0,                         // the picture's
-        0,   0,   0,  0, 4, 0, 0, 0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 0, 0, 0, 0, 0, 0, //
-        255, 0,   0,  0,                                                               // the pixel
-    };
+TEST_CASE("a BMP is refused") { CHECK(refusal(bmp()) == "invalid"); }
 
-    CHECK(refusal(file) == "invalid");
+
+TEST_CASE("a BMP isn't measured, though Windows could read it") {
+    auto sides = platform::measure(bmp());
+    REQUIRE_FALSE(sides.ok());
+    CHECK(sides.error().code == "invalid");
+    CHECK(sides.error().detail.find("PNG or JPEG") != std::string::npos);
 }
 
 
@@ -415,6 +424,42 @@ TEST_CASE("a JPEG reads at its own size") {
 
         CHECK(std::abs(channel - want) <= 2);
     }
+}
+
+
+TEST_CASE("a PNG and a JPEG give their sides") {
+    auto png = platform::measure(edgePng());
+    REQUIRE(png.ok());
+    CHECK(png.value().width == 4);
+    CHECK(png.value().height == 3);
+
+    auto photo = platform::measure(jpeg());
+    REQUIRE(photo.ok());
+    CHECK(photo.value().width == 8);
+    CHECK(photo.value().height == 8);
+}
+
+
+TEST_CASE("a PNG with damaged pixels still gives its sides") {
+    // A byte in the middle of the picture data, which starts 41 bytes in.
+    Bytes file = edgePng();
+    file[60] ^= 1;
+    REQUIRE_FALSE(platform::decode(file).ok());
+
+    auto sides = platform::measure(file);
+    REQUIRE(sides.ok());
+    CHECK(sides.value().width == 4);
+}
+
+
+TEST_CASE("sides over the limit, or of no picture, aren't given") {
+    auto wide = platform::measure(widePng());
+    REQUIRE_FALSE(wide.ok());
+    CHECK(wide.error().code == "range");
+
+    auto none = platform::measure(Bytes{'n', 'o'});
+    REQUIRE_FALSE(none.ok());
+    CHECK(none.error().code == "invalid");
 }
 
 
