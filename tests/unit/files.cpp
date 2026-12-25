@@ -584,3 +584,44 @@ TEST_CASE_FIXTURE(Files, "every bad override is found") {
     want.front() = "prefab";
     CHECK(paths(wrong) == want);
 }
+
+
+TEST_CASE_FIXTURE(Files, "objects from a read go in parents first, whatever order their IDs sort in") {
+    orrery::World world(schema);
+    // The lamp's ID sorts ahead of the room it's in.
+    auto objects = orrery::parse(R"({
+        "e_2b8d1x0c9k3m": {"name": "Lamp", "parent": "e_7f3k2m9q4d1x",
+                           "light": {"lumens": 450.0}, "v": 1},
+        "e_7f3k2m9q4d1x": {"name": "Room", "v": 1}
+    })").value();
+    REQUIRE(orrery::fill(world, objects, migrations).ok());
+    auto lit = parsed("e_2b8d1x0c9k3m");
+    CHECK(world.count() == 2);
+    CHECK(world.parent(lit) == parsed("e_7f3k2m9q4d1x"));
+    CHECK(world.get(lit, "light", "lumens").value() == Json(450.0));
+}
+
+TEST_CASE_FIXTURE(Files, "a read that holds something wrong is refused and says which object") {
+    orrery::World world(schema);
+    auto filled = [&](const char* objects) {
+        return orrery::fill(world, orrery::parse(objects).value(), migrations);
+    };
+
+    SUBCASE("a bad ID") {
+        refused(filled(R"({"lamp": {"name": "Lamp", "v": 1}})"), "invalid", "objects.lamp.id");
+    }
+    SUBCASE("a parent that isn't there") {
+        auto orphan = R"({"e_7f3k2m9q4d1x": {"name": "Lamp", "parent": "e_2b8d1x0c9k3m", "v": 1}})";
+        refused(filled(orphan), "notFound", "objects.e_7f3k2m9q4d1x.parent");
+    }
+    SUBCASE("a wrong value") {
+        auto bright = R"({"e_7f3k2m9q4d1x": {"name": "Lamp", "light": {"lumens": "x"}, "v": 1}})";
+        refused(filled(bright), "mismatch", "objects.e_7f3k2m9q4d1x.light.lumens");
+    }
+    SUBCASE("an object that isn't a map") {
+        refused(filled(R"({"e_7f3k2m9q4d1x": 3})"), "mismatch", "objects.e_7f3k2m9q4d1x");
+    }
+    SUBCASE("objects that aren't a map") {
+        refused(filled("[]"), "mismatch", "objects");
+    }
+}

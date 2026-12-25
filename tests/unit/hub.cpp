@@ -1,5 +1,7 @@
 #include "desk.h"
 
+#include "core/hash.h"
+
 #include <doctest/doctest.h>
 
 #include <algorithm>
@@ -1442,4 +1444,174 @@ TEST_CASE_FIXTURE(Described, "the methods that change the project are told from 
         CHECK_MESSAGE(Hub::writes(commands, name), name);
     for (auto name : {"object.get", "object.list", "scene.list", "status", "changes", "notices", "object.fly"})
         CHECK_MESSAGE(!Hub::writes(commands, name), name);
+}
+
+
+namespace {
+
+// A scene as scene.read gives it to whoever asks.
+Json sceneRead(Desk& desk, const std::string& maker, const std::string& scene = "Room") {
+    return desk.call(maker, "scene.read", "{\"scene\": \"" + scene + "\"}").value();
+}
+
+// The hash of a world filled from what scene.read gave.
+std::string rebuilt(
+    const Json& read,
+    const orrery::Schema& schema,
+    const orrery::Migrations& migrations
+) {
+    orrery::World world(schema);
+    REQUIRE(orrery::fill(world, read["objects"], migrations).ok());
+    return orrery::hex(orrery::hash(world));
+}
+
+} // namespace
+
+TEST_CASE_FIXTURE(Desk, "a scene read gives every object and the seq it's true at") {
+    open();
+    auto read = sceneRead(*this, "kit");
+    CHECK(read["id"] == Json(scene.text()));
+    CHECK(read["name"] == Json("Room"));
+    CHECK(read["seq"] == Json(0));
+    CHECK(read["hash"] == Json(orrery::hex(hub->hash(scene))));
+    REQUIRE(read["objects"].asMap().size() == 3);
+
+    for (const auto& id : {room, door, lamp}) {
+        auto got = call("kit", "object.get", idOnly(id)).value();
+        got.erase("id");
+        CHECK(read["objects"][id] == got);
+    }
+
+    CHECK(sceneRead(*this, "kit", scene.text()) == read);
+}
+
+TEST_CASE_FIXTURE(Desk, "a world filled from a read hashes as the read says") {
+    open();
+    REQUIRE(call("remy", "object.set", setting(lamp, "light.lumens", "450")).ok());
+    const auto bulb = "{\"name\": \"Bulb\", \"parent\": \"" + lamp + "\"}";
+    REQUIRE(call("remy", "object.create", bulb).ok());
+    auto read = sceneRead(*this, "kit");
+    CHECK(read["seq"] == Json(2));
+    CHECK(rebuilt(read, schema, migrations) == read["hash"].asText());
+}
+
+TEST_CASE_FIXTURE(Desk, "a scene with a prefab's instance in it reads into the same world") {
+    auto top = crate();
+    auto read = sceneRead(*this, "kit");
+    REQUIRE(read["objects"].has(top));
+
+    for (const auto& [id, object] : read["objects"].asMap()) {
+        CHECK_FALSE(object.has("prefab"));
+        CHECK_FALSE(object.has("overrides"));
+    }
+
+    CHECK(rebuilt(read, schema, migrations) == orrery::hex(hub->hash(scene)));
+}
+
+TEST_CASE_FIXTURE(Desk, "a set on an instance's inner object applies to a world filled before it") {
+    auto top = crate();
+    auto read = sceneRead(*this, "kit");
+    orrery::World world(schema);
+    REQUIRE(orrery::fill(world, read["objects"], migrations).ok());
+    REQUIRE(call("remy", "object.set", setting(top, "light.lumens", "300")).ok());
+
+    // A client has no prefabs to apply a command with.
+    orrery::Prefabs none;
+    orrery::Commands commands(schema, migrations, none);
+    orrery::Random ids(1);
+    const auto from = "{\"since\": " + orrery::write(read["seq"]) + "}";
+    const auto since = call("kit", "changes", from).value();
+    REQUIRE(since["changes"].asList().size() == 1);
+
+    for (const auto& change : since["changes"].asList()) {
+        const orrery::Command command{
+            change["method"].asText(), change["params"], change["maker"].asText()};
+        REQUIRE(commands.apply(world, command, ids).ok());
+    }
+
+    CHECK(orrery::hash(world) == hub->hash(scene));
+}
+
+TEST_CASE_FIXTURE(Desk, "a scene read gives an instance as held while its prefab's file is stale") {
+    auto top = crate();
+    auto before = sceneRead(*this, "kit");
+
+    const auto prefab = folder / "prefabs" / "p_222222222222.json";
+    auto changed = slurp(prefab);
+    changed.replace(changed.find("\"Lid\""), 5, "\"Top\"");
+    spill(prefab, changed);
+    hub->outside({prefab});
+    const auto set = call("remy", "object.set", setting(top, "light.lumens", "300"));
+    REQUIRE(set.error().code == "stale");
+
+    auto read = sceneRead(*this, "kit");
+    CHECK(read["objects"] == before["objects"]);
+    CHECK(rebuilt(read, schema, migrations) == orrery::hex(hub->hash(scene)));
+}
+
+TEST_CASE_FIXTURE(Desk, "a maker who has read the scene replaces a value without a notice") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    sceneRead(*this, "otis");
+    auto set = call("otis", "object.set", setting(lamp, "light.lumens", "300")).value();
+    CHECK_FALSE(set.has("replaced"));
+    CHECK(call("remy", "notices").value()["notices"].asList().empty());
+}
+
+TEST_CASE_FIXTURE(Desk, "a maker who read the scene before a value was set is told it replaced it") {
+    open();
+    sceneRead(*this, "otis");
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    auto set = call("otis", "object.set", setting(lamp, "light.lumens", "300")).value();
+    CHECK(set["replaced"]["by"] == Json("remy"));
+    CHECK(call("remy", "notices").value()["notices"].asList().size() == 1);
+}
+
+TEST_CASE_FIXTURE(Desk, "reading one scene doesn't count as seeing another") {
+    open();
+    addScene("Yard");
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    sceneRead(*this, "otis", "Yard");
+    auto set = call("otis", "object.set", setting(lamp, "light.lumens", "300")).value();
+    CHECK(set["replaced"]["by"] == Json("remy"));
+}
+
+TEST_CASE_FIXTURE(Desk, "a scene too large for one answer is refused") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    // Three names of 3 MiB are more than any answer can hold, and make no thousands of files.
+    const std::string long3(3 * 1024 * 1024, 'a');
+
+    for (int each = 0; each < 3; each++) {
+        const Json named = Json::Map{{"name", long3}, {"scene", "Room"}};
+        REQUIRE(hub->run({"object.create", named, "otis"}).ok());
+    }
+
+    call("otis", "object.set", setting(lamp, "light.lumens", "300"));
+    auto refused = call("remy", "scene.read", R"({"scene": "Room"})");
+    REQUIRE_FALSE(refused.ok());
+    CHECK(refused.error().code == "range");
+    CHECK(refused.error().path == "scene");
+    CHECK_FALSE(refused.error().detail.empty());
+    // The notice that was waiting didn't go with the refusal.
+    CHECK(call("remy", "notices").value()["notices"].asList().size() == 1);
+}
+
+TEST_CASE_FIXTURE(Desk, "reading a scene changes no file and no seq") {
+    open();
+    auto before = snapshot(folder);
+    auto held = hub->hash(scene);
+    sceneRead(*this, "kit");
+    CHECK(snapshot(folder) == before);
+    CHECK(hub->hash(scene) == held);
+    CHECK(hub->seq() == 0);
+}
+
+TEST_CASE_FIXTURE(Desk, "a scene that isn't there is refused") {
+    open();
+    auto refused = call("kit", "scene.read", R"({"scene": "Yard"})");
+    REQUIRE_FALSE(refused.ok());
+    CHECK(refused.error().code == "notFound");
+    CHECK(refused.error().path == "scene");
+    CHECK(call("kit", "scene.read").error().code == "invalid");
 }

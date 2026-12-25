@@ -90,6 +90,7 @@ private:
     Result<Json> listAll(const Command& command);
     Result<Json> createScene(const Command& command);
     Result<Json> listScenes() const;
+    Result<Json> readScene(const Command& command);
     Result<Json> status() const;
     // Lets go of the lock while it waits, and leaves what it found in found, to be laid out without it.
     Result<Json> changes(const Json& params, std::unique_lock<std::mutex>& lock, std::vector<std::shared_ptr<const Change>>& found);

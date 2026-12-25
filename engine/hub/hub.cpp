@@ -19,6 +19,9 @@ namespace disk = std::filesystem;
 constexpr size_t logLimit = 100'000;
 // In ms. The most a call to changes holds on for, so that a client that has gone frees its thread.
 constexpr int64_t waitLimit = 30'000;
+// In bytes, out of textLimit. scene.read leaves it for the rest of the JSON-RPC reply and for the
+// notices run puts on it.
+constexpr size_t replyRoom = 64 * 1024;
 
 // A method the hub adds to the ones in Commands.
 struct Own {
@@ -29,8 +32,9 @@ struct Own {
 
 static const std::map<std::string, Own, std::less<>> own = {
     {"changes",
-     {"Lists what has been applied after since. A client that starts from the seq in status hasn't been shown anything older, and "
-      "may be sent a notice about a value it already knew. Ask from 0 to avoid that.",
+     {"Lists what has been applied after since. A client that holds a scene goes on from the seq scene.read gave it. One that "
+      "starts from the seq in status hasn't been shown anything older, and may be sent a notice about a value it already knew. "
+      "Ask from 0 to avoid that.",
       {{"since", "A seq, 0 or more."}, {"wait", "Optional. Milliseconds to wait for a change, 30000 at most."}},
       false}},
     {"notices",
@@ -41,6 +45,10 @@ static const std::map<std::string, Own, std::less<>> own = {
     {"redo", {"Puts back what your last undo took away.", {}, true}},
     {"scene.create", {"Makes a scene.", {{"name", "Text."}}, true}},
     {"scene.list", {"Lists the scenes, each with its ID, name and number of objects.", {}, false}},
+    {"scene.read",
+     {"Gives a scene whole, with its hash and the seq that's true at. Follow changes from that seq to miss none and apply none twice.",
+      {{"scene", "A scene's ID or name."}},
+      false}},
     {"status", {"Gives the seq, the makers, the problems in the files and the memory in use.", {}, false}},
     {"undo", {"Takes back your last change.", {}, true}},
 };
@@ -193,6 +201,7 @@ Result<Json> Hub::answer(const Command& command, std::unique_lock<std::mutex>& l
     if (command.method == "notices") return Json(Json::Map());
     if (command.method == "scene.create") return createScene(command);
     if (command.method == "scene.list") return listScenes();
+    if (command.method == "scene.read") return readScene(command);
     if (command.method == "status") return status();
     if (command.method == "undo" || command.method == "redo") return revert(command);
     return object(command);
@@ -586,6 +595,64 @@ Result<Json> Hub::listScenes() const {
     for (const auto& [id, scene] : scenes)
         listed.push_back(Json::Map{{"id", id.text()}, {"name", scene.name}, {"objects", scene.world->count()}});
     return Json(Json::Map{{"scenes", std::move(listed)}});
+}
+
+// A scene as the hub holds it, with the seq and the hash that's true at. It looks at no file.
+Result<Json> Hub::readScene(const Command& command) {
+    auto scene = named(command.params["scene"]);
+    if (!scene.ok()) {
+        return scene.error();
+    }
+
+    const Opened& opened = scenes.at(scene.value());
+    const World& world = *opened.world;
+    const auto every = world.all();
+
+    // Each object is laid out as its file would be, with its values and no prefab, as a reader has no
+    // prefabs to look in.
+    Json::Map objects;
+
+    for (auto id : every) {
+        auto record = plain(world, id, migrations);
+        if (!record.ok()) {
+            return record.error();
+        }
+
+        auto file = parse(writeObject(record.value()));
+        if (!file.ok()) {
+            return file.error();
+        }
+
+        file.value().erase("id");
+        objects.emplace(id.text(), std::move(file.value()));
+    }
+
+    // Measured inside a map under result, as it's sent, since indenting makes every line longer
+    // there.
+    Json reply;
+    reply["result"] = Json::Map{
+        {"id", scene.value().text()},
+        {"name", opened.name},
+        {"seq", latest},
+        {"hash", hex(orrery::hash(world))},
+        {"objects", std::move(objects)}};
+
+    const size_t size = write(reply).size();
+    if (size > textLimit - replyRoom) {
+        return Error{
+            "range",
+            "scene",
+            "The scene is too big to give in one answer. Split it into smaller scenes.",
+            "at most " + std::to_string(textLimit - replyRoom) + " bytes",
+            std::to_string(size) + " bytes"};
+    }
+
+    // Every value has been shown. After the size check, as a refused read shows nothing.
+    for (auto id : every) {
+        notices.saw(command.maker, id, latest);
+    }
+
+    return std::move(reply["result"]);
 }
 
 Result<Json> Hub::status() const {
