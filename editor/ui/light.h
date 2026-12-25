@@ -11,9 +11,11 @@ namespace orrery::ui::light {
 void take(const Pen& pen, const Box& view);
 
 
-// The light that falls on the backdrop beside the view and under it. The page has it over the shadow
-// of the panels on the left and under that of the ones on the right, so it comes between the two.
-void spill(const Pen& pen, const Box& view);
+// The light that falls on the backdrop at both sides of the view, and under it over the box called
+// under. That one is level in the gap at the foot of a window, and has to fade out where the window
+// goes on. The page has the light over the shadow of the panels on the left and under that of the ones
+// on the right, so it comes between the two. Panels that stand under the view come after it.
+void spill(const Pen& pen, const Box& view, const Box& under, bool fades);
 
 
 // A panel's face and the line round it, lit on the side where the view is.

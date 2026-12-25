@@ -143,9 +143,29 @@ bool sheet::draw(const Pen& pen, float width, float height, Sheet& sheet) {
     pen.fill({0, 0, width, height}, 0, pen.look.backdrop);
     top(pen, -sheet.scroll, width, sheet.moving);
     sample::room(pen, places.room, sheet.room, sheet.along);
-    sample::letters(pen, places.letters, places.room);
-    sample::icons(pen, places.icons, places.room);
-    light::spill(pen, places.room);
+
+    auto others = [&] {
+        sample::letters(pen, places.letters, places.room);
+        sample::icons(pen, places.icons, places.room);
+    };
+
+    // At a window's foot there's only a gap for the light under the room. In a window that scrolls the
+    // backdrop goes on, and so does the light, but not over the column on the left.
+    bool scrolls = furthest > 0;
+    float foot = places.room.bottom();
+    Box gap{0, foot, places.room.right() + look::gap, look::gap};
+    Box open{places.room.x - look::gap, foot, width, look::reachUnder};
+
+    // The light lies over the shadow of what's on the left of the room, and under any other's.
+    bool listed = places.letters.right() < places.room.x;
+    if (listed) {
+        others();
+    }
+    light::spill(pen, places.room, scrolls ? open : gap, scrolls);
+    if (!listed) {
+        others();
+    }
+
     sample::inspector(pen, places.inspector, places.room, sheet.room);
     scrollbar(pen, width, height, sheet.scroll, places.height);
     // Last, as it dims all of the others.

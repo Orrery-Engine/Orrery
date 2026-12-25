@@ -14,7 +14,8 @@ struct Push {
     float unit;    // one of the page's distances in the room, in pixels
     float radius;
     float hair;    // the line's thickness
-    float across;  // how far over the face the light goes
+    float across;  // how far over the face the light goes, or down the backdrop under the view. On the
+                   // backdrop 0 is for light that doesn't fade.
     float caught;  // how much of the light the face takes at its edge
     float kept;    // how much of it the line there keeps back
     float spilt;   // how much falls on the backdrop beside the view
@@ -236,5 +237,8 @@ float4 spill(Spot spot) : SV_Target {
     float outside = 1 - cover(at, push.view, push.radius);
     float within = cover(at, push.box, 0);
 
-    return float4(light.rgb / max(light.a, none), light.a * push.spilt * outside * within);
+    float far = at.y - push.view.y - push.view.w;
+    float left = push.across > 0 ? faded(far / push.across) : 1;
+
+    return float4(light.rgb / max(light.a, none), light.a * push.spilt * left * outside * within);
 }

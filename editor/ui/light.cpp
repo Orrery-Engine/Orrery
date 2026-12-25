@@ -30,9 +30,6 @@ constexpr nvrhi::Format fine = nvrhi::Format::RGBA16_FLOAT;
 constexpr float wide = 1600;
 constexpr float shape = 16 / 9.0f;
 
-// How far the light under the view goes on to the left, which is the width of the page's scene list.
-constexpr float list = 256;
-
 // How many corners a box has, and a triangle that covers a whole layer.
 constexpr uint32_t square = 4;
 constexpr uint32_t triangle = 3;
@@ -177,24 +174,19 @@ void light::take(const Pen& pen, const Box& view) {
 }
 
 
-void light::spill(const Pen& pen, const Box& view) {
-    float gap = look::gap;
-    float under = view.w + list + 2 * gap;
-
+void light::spill(const Pen& pen, const Box& view, const Box& under, bool fades) {
     // The two at the sides run in behind the view as far as its round corners.
-    struct Strip {
-        Box box;
-        ImVec2 toward;
-    };
-    const Strip strips[] = {
-        {{view.x - gap, view.y, gap + look::wide, view.h}, {1, 0}},
-        {{view.right() - look::wide, view.y, gap + look::wide, view.h}, {-1, 0}},
-        {{view.right() + gap - under, view.bottom(), under, gap}, {0, -1}},
-    };
+    float width = look::gap + look::wide;
+    Push left = placed(pen, {view.x - look::gap, view.y, width, view.h}, view);
+    Push right = placed(pen, {view.right() - look::wide, view.y, width, view.h}, view);
+    Push below = placed(pen, under, view);
 
-    for (const Strip& strip : strips) {
-        Push push = placed(pen, strip.box, view);
-        push.toward = strip.toward;
+    left.toward = {1, 0};
+    right.toward = {-1, 0};
+    below.toward = {0, -1};
+    below.across = fades ? under.h * pen.scale : 0;
+
+    for (Push push : {left, right, below}) {
         pen.list->AddCallback(ui::spill, &push, sizeof(push));
     }
 }
