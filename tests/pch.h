@@ -1,4 +1,5 @@
-// Headers compiled once for all the tests. A file still includes what it uses.
+// Standard headers compiled once for all the tests. A file still includes what it uses. httplib.h stays
+// out, as it brings Windows' macros with it, and one called `near` breaks a test with a function of that name.
 #pragma once
 
 #include <algorithm>
@@ -15,7 +16,3 @@
 #include <thread>
 #include <variant>
 #include <vector>
-
-// Only the tests that start a server use it, and they're the slowest to compile. It brings Windows'
-// headers into every test file with it.
-#include <httplib.h>
