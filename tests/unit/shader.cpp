@@ -128,18 +128,18 @@ static std::string print(const Bytes& code) {
 }
 
 
-// The repository's folder of test shaders.
+// The repository's folder of shaders.
 static disk::path ours() {
     auto tests = disk::path(__FILE__).parent_path().parent_path();
-    return tests / "gpu" / "shaders";
+    return tests.parent_path() / "shaders";
 }
 
 
-TEST_CASE_FIXTURE(Scratch, "the triangle's shader compiles") {
-    Shaders triangle(ours(), cache);
+TEST_CASE_FIXTURE(Scratch, "the surface shader compiles") {
+    Shaders engine(ours(), cache);
 
-    auto vertex = compiled(triangle, "triangle.slang", "vertex");
-    auto pixel = compiled(triangle, "triangle.slang", "pixel");
+    auto vertex = compiled(engine, "surface.slang", "vertex");
+    auto pixel = compiled(engine, "surface.slang", "pixel");
 
     // DXIL comes in the same container as the older bytecode, which starts with these.
     CHECK(std::string(vertex.begin(), vertex.begin() + 4) == "DXBC");
@@ -240,13 +240,13 @@ TEST_CASE_FIXTURE(Scratch, "a changed include gives a new shader and makes its u
 
 
 TEST_CASE_FIXTURE(Scratch, "a file saved between its two entry points is still stale") {
-    disk::copy_file(ours() / "triangle.slang", folder / "triangle.slang");
-    compiled(shaders, "triangle.slang", "vertex");
+    disk::copy_file(ours() / "surface.slang", folder / "surface.slang");
+    compiled(shaders, "surface.slang", "vertex");
 
-    std::ofstream(folder / "triangle.slang", std::ios::app) << "// saved\n";
-    compiled(shaders, "triangle.slang", "pixel");
+    std::ofstream(folder / "surface.slang", std::ios::app) << "// saved\n";
+    compiled(shaders, "surface.slang", "pixel");
 
-    CHECK(shaders.stale() == Names{"triangle.slang"});
+    CHECK(shaders.stale() == Names{"surface.slang"});
 }
 
 

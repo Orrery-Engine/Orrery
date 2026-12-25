@@ -1,4 +1,5 @@
 #include "gpu.h"
+#include <doctest/doctest.h>
 
 #include <cmath>
 #include <string>
@@ -97,38 +98,45 @@ TEST_CASE("every GPU here is listed with whether it traces rays") {
 TEST_CASE("opening and closing a renderer twenty times leaves no message "
           "from the debug layer" *
           doctest::skip(!gpu() || !listening())) {
+    Level level;
+    level.box(level.red(), {{0, 0, -3}});
+
     for (int round = 0; round < 20; round++) {
         CAPTURE(round);
         // Looked at after every close, so a failure says which round it was.
         Quiet quiet;
-        auto renderer = opened();
+        auto renderer = opened(level);
 
         REQUIRE(renderer.ok());
         CHECK(renderer.value()->gpu().traces);
 
         // A capture each round, so that whatever one leaves behind is heard at the close.
-        CHECK(renderer.value()->capture(16, 16).ok());
+        renderer.value()->refresh(level.world);
+        CHECK(renderer.value()->capture({}, 16, 16).ok());
     }
 }
 
 
-// Checks every pixel against the triangle worked out from the size: corners at the top middle and
-// the two bottom corners. A pixel's width along each slanted edge is left to the card.
+// Checks every pixel against a box a metre across whose front face is 2 m ahead of the camera. Only
+// that face shows, as a square in the middle. A pixel's width along each edge is left to the card.
 static void checkPixels(const Picture& picture) {
-    const std::vector<uint8_t> red{255, 0, 0, 255};
-    const std::vector<uint8_t> blank{13, 13, 15, 255};
+    const std::vector<int> red{255, 0, 0};
+    const std::vector<int> blank{13, 13, 15};
     int reds = 0;
     int blanks = 0;
     std::vector<std::string> wrong;
 
+    // The view is 60 degrees high, and pixels are square.
+    double half = 0.5 / (2 * std::tan(30 * radiansPerDegree)) * picture.height / 2;
+
     for (int y = 0; y < picture.height; y++) {
         for (int x = 0; x < picture.width; x++) {
-            auto from = picture.pixels.begin() + size_t(y * picture.width + x) * 4;
-            std::vector<uint8_t> got(from, from + 4);
+            std::vector<int> got = colour(picture, x, y);
 
-            // How far the pixel's centre is inside the nearer slanted edge, along its row.
-            double half = (y + 0.5) / picture.height * picture.width / 2;
-            double inside = half - std::abs(x + 0.5 - picture.width / 2.0);
+            // How far the pixel's centre is inside the square's nearest edge.
+            double across = std::abs(x + 0.5 - picture.width / 2.0);
+            double down = std::abs(y + 0.5 - picture.height / 2.0);
+            double inside = half - std::max(across, down);
 
             reds += got == red;
             blanks += got == blank;
@@ -158,10 +166,13 @@ static void checkPixels(const Picture& picture) {
 // Takes a capture on a new renderer and checks its size and every pixel.
 static void checkCapture(int width, int height) {
     Quiet quiet;
-    auto renderer = opened();
+    Level level;
+    level.box(level.red(), {{0, 0, -2.5}});
+    auto renderer = opened(level);
     REQUIRE(renderer.ok());
+    renderer.value()->refresh(level.world);
 
-    auto picture = renderer.value()->capture(width, height);
+    auto picture = renderer.value()->capture({}, width, height);
 
     REQUIRE(picture.ok());
     CHECK(picture.value().width == width);
@@ -174,18 +185,20 @@ static void checkCapture(int width, int height) {
 // Asks for a size outside the range and checks what comes back.
 static void checkRefused(int width, int height) {
     Quiet quiet;
-    auto renderer = opened();
+    Level level;
+    auto renderer = opened(level);
     REQUIRE(renderer.ok());
 
-    auto picture = renderer.value()->capture(width, height);
+    auto picture = renderer.value()->capture({}, width, height);
 
     REQUIRE_FALSE(picture.ok());
     CHECK(picture.error().code == "range");
+    CHECK(renderer.value()->eye(width, height) == nullptr);
 }
 
 
 TEST_CASE("a capture is the size asked for, "
-          "red inside the triangle and blank outside" *
+          "red inside the box and blank outside" *
           doctest::skip(!gpu())) {
     checkCapture(64, 36);
 }
