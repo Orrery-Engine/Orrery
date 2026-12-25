@@ -21,6 +21,13 @@ namespace {
 using nvrhi::RefCountPtr;
 
 
+// The vendor and device numbers of Microsoft's own renderer, which draws in software. DXGI's
+// software flag isn't enough to tell it by, as a machine with no working display driver can list
+// it without the flag.
+constexpr UINT microsoft = 0x1414;
+constexpr UINT basicRender = 0x8c;
+
+
 // Messages arrive on whichever thread made the call that caused them, so the list has a lock.
 std::mutex messagesLock;
 std::vector<std::string> messages;
@@ -141,7 +148,9 @@ std::vector<Card> cards() {
         Card card;
         card.gpu.name = platform::spell(description.Description);
         card.gpu.memory = description.DedicatedVideoMemory;
-        card.gpu.software = description.Flags & DXGI_ADAPTER_FLAG_SOFTWARE;
+        bool flagged = description.Flags & DXGI_ADAPTER_FLAG_SOFTWARE;
+        bool basic = description.VendorId == microsoft && description.DeviceId == basicRender;
+        card.gpu.software = flagged || basic;
         card.adapter = adapter;
         found.push_back(std::move(card));
     }
