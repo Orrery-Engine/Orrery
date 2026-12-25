@@ -25,8 +25,8 @@ constexpr Sample samples[] = {
 };
 
 
-void sample::letters(const Pen& pen, const Box& box) {
-    panel(pen, box);
+void sample::letters(const Pen& pen, const Box& box, const Box& view) {
+    panel(pen, box, view);
     header(pen, box, "Letters", "three sizes, three greys");
 
     float left = box.x + look::side;

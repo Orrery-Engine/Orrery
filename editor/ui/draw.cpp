@@ -76,6 +76,7 @@ struct Drawing::Inside {
     card::Made whole; // puts the picture in a window
     card::Shade shade;
     card::Frost frost;
+    card::Light light;
     nvrhi::SamplerHandle sampler;
     nvrhi::CommandListHandle commands;
 
@@ -165,6 +166,10 @@ Result<std::unique_ptr<Drawing>> Drawing::open(render::Renderer& renderer, Cache
     if (!frost.ok()) {
         return removed(device).value_or(frost.error());
     }
+    auto light = light::make(device, shaders, sampler);
+    if (!light.ok()) {
+        return removed(device).value_or(light.error());
+    }
 
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
@@ -174,7 +179,7 @@ Result<std::unique_ptr<Drawing>> Drawing::open(render::Renderer& renderer, Cache
     io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;
 
     auto inside = std::unique_ptr<Inside>(
-        new Inside{renderer, device, panel.value(), whole.value(), shade.value(), frost.value(), sampler, commands});
+        new Inside{renderer, device, panel.value(), whole.value(), shade.value(), frost.value(), light.value(), sampler, commands});
     return std::unique_ptr<Drawing>(new Drawing(std::move(inside)));
 }
 
@@ -221,7 +226,7 @@ bool Drawing::Inside::fit(int width, int height) {
     }
 
     auto made = card::layer(device, width, height, card::format, "editor");
-    if (!made || !glass::fit(device, frost, *made)) {
+    if (!made || !glass::fit(device, frost, *made) || !light::fit(device, light, *made)) {
         return false;
     }
 
@@ -415,8 +420,9 @@ bool Drawing::Inside::record(const ImDrawData& lists) {
     uint32_t corner = 0;
     uint32_t index = 0;
 
-    // For the callbacks in the lists, which is how a shadow or a sheet of glass gets its turn.
-    card::Stage stage{*commands, target, shade, frost};
+    // For the callbacks in the lists, which is how a shadow, a sheet of glass or the view's light gets its
+    // turn.
+    card::Stage stage{*commands, target, shade, frost, light};
     ImGui::GetPlatformIO().Renderer_RenderState = &stage;
 
     for (const ImDrawList* list : lists.CmdLists) {

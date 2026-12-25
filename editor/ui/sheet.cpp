@@ -2,6 +2,7 @@
 #include "ui/sheet.h"
 
 #include "core/platform.h"
+#include "ui/light.h"
 #include "ui/look.h"
 #include "ui/sample/parts.h"
 #include "ui/sample/places.h"
@@ -142,9 +143,10 @@ bool sheet::draw(const Pen& pen, float width, float height, Sheet& sheet) {
     pen.fill({0, 0, width, height}, 0, pen.look.backdrop);
     top(pen, -sheet.scroll, width, sheet.moving);
     sample::room(pen, places.room, sheet.room, sheet.along);
-    sample::inspector(pen, places.inspector, sheet.room);
-    sample::letters(pen, places.letters);
-    sample::icons(pen, places.icons);
+    sample::letters(pen, places.letters, places.room);
+    sample::icons(pen, places.icons, places.room);
+    light::spill(pen, places.room);
+    sample::inspector(pen, places.inspector, places.room, sheet.room);
     scrollbar(pen, width, height, sheet.scroll, places.height);
     // Last, as it dims all of the others.
     sample::command(pen, places.room, width, height);
