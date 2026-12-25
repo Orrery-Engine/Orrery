@@ -4,6 +4,7 @@
 #include "asset/gltf.h"
 
 #include "asset/cache.h"
+#include "asset/pictures.h"
 #include "asset/source.h"
 #include "core/jobs.h"
 #include "core/maths.h"
@@ -46,7 +47,7 @@ constexpr size_t none = SIZE_MAX;
 
 // Which way this importer bakes. It goes up when the same files would bake into other bytes, so
 // that nothing baked the old way is taken from the cache.
-constexpr uint32_t importerVersion = 1;
+constexpr uint32_t importerVersion = 2;
 
 
 namespace {
@@ -82,6 +83,7 @@ struct Layout {
     std::vector<Mat4> worlds;                 // by node
     std::vector<Use> uses;
     size_t vertices = 0, indices = 0, others = 0, morphs = 0, painted = 0;
+    uint64_t bytes = 0; // what the vertices, indices and parts bake into
 
     // A copy's uses would point into the shapes of the one it came from, which may be gone.
     Layout() = default;
@@ -133,7 +135,9 @@ static std::string required(std::span<const std::byte> bytes) {
 
 
 // Reads every file the model names into bytes, after the model's own, and puts the data of each
-// buffer's file in the buffer. Buffers come before pictures, which is the order the key is made in.
+// file in the buffer or picture that names it. A picture's name in the file is lost with that, so
+// it becomes the picture's own name. Buffers come before pictures, which is the order the key is
+// made in.
 static std::optional<Error> attach(fg::Asset& asset, const disk::path& folder, Bytes& bytes) {
     std::vector<std::string> names;
     std::vector<fg::Buffer*> waiting;
@@ -145,9 +149,12 @@ static std::optional<Error> attach(fg::Asset& asset, const disk::path& folder, B
         }
     }
 
-    for (const auto& image : asset.images) {
+    std::vector<fg::Image*> pictured;
+
+    for (auto& image : asset.images) {
         if (auto* named = std::get_if<fg::sources::URI>(&image.data)) {
             names.emplace_back(named->uri->string());
+            pictured.push_back(&image);
         }
     }
 
@@ -168,7 +175,32 @@ static std::optional<Error> attach(fg::Asset& asset, const disk::path& folder, B
         waiting[at]->data = fg::sources::ByteView{found.first(length), fg::MimeType::GltfBuffer};
     }
 
+    for (size_t at = 0; at < pictured.size(); at++) {
+        size_t file = waiting.size() + at;
+        pictured[at]->name = names[file];
+        pictured[at]->data = fg::sources::ByteView{files.value()[file]};
+    }
+
     return std::nullopt;
+}
+
+
+// The textures a material's four maps name, in the order Maps has them. Null for a map with none.
+static std::array<const fg::TextureInfo*, 4> named(const fg::Material& material) {
+    auto find = [](const auto& info) -> const fg::TextureInfo* {
+        if (!info.has_value()) {
+            return nullptr;
+        }
+
+        return &*info;
+    };
+
+    return {
+        find(material.pbrData.baseColorTexture),
+        find(material.normalTexture),
+        find(material.pbrData.metallicRoughnessTexture),
+        find(material.emissiveTexture),
+    };
 }
 
 
@@ -245,6 +277,21 @@ static Result<fg::Asset> parse(Bytes& bytes, const disk::path& folder, Notes& le
     if (asset.defaultScene.has_value() && *asset.defaultScene >= asset.scenes.size()) {
         return refused("The file says to show a scene it hasn't got.");
     }
+
+    size_t blends = 0;
+    size_t second = 0;
+    for (const auto& material : asset.materials) {
+        blends += material.alphaMode == fg::AlphaMode::Blend ? 1 : 0;
+
+        for (const fg::TextureInfo* map : named(material)) {
+            second += map && map->texCoordIndex != 0 ? 1 : 0;
+        }
+    }
+
+    say(blends, "see-through blend", "see-through blends");
+    const char* one = "picture on a second set of coordinates";
+    const char* many = "pictures on a second set of coordinates";
+    say(second, one, many);
 
     return asset;
 }
@@ -412,7 +459,6 @@ static Result<Layout> layOut(const fg::Asset& asset) {
     }
 
     std::vector<bool> visited(asset.nodes.size());
-    uint64_t bytes = 0;
 
     while (!open.empty()) {
         auto [index, parent] = open.back();
@@ -456,9 +502,9 @@ static Result<Layout> layOut(const fg::Asset& asset) {
 
         for (const Piece& piece : shape->pieces) {
             // In 64 bits, and looked at after every piece, so it can't wrap round.
-            bytes += sizeof(Part) + uint64_t(piece.vertices) * sizeof(Vertex);
-            bytes += uint64_t(piece.corners) * sizeof(uint32_t);
-            if (bytes > bakedLimit) {
+            layout.bytes += sizeof(Part) + uint64_t(piece.vertices) * sizeof(Vertex);
+            layout.bytes += uint64_t(piece.corners) * sizeof(uint32_t);
+            if (layout.bytes > bakedLimit) {
                 const char* detail = "The model bakes into over 2 GiB. Simplify it or copy less.";
                 return Error{"range", "", detail, "", ""};
             }
@@ -613,6 +659,95 @@ static Surface surface(const fg::Material& material) {
 }
 
 
+// The encoded bytes of one of the file's pictures, wherever the file keeps it.
+static Result<std::span<const std::byte>> encoded(const fg::Asset& asset, const fg::Image& image) {
+    // What a file or a data: name holds, or nothing for a source of another kind.
+    auto held = [](const fg::DataSource& source) -> std::span<const std::byte> {
+        if (const auto* outside = std::get_if<fg::sources::ByteView>(&source)) {
+            return outside->bytes;
+        }
+
+        if (const auto* own = std::get_if<fg::sources::Array>(&source)) {
+            return {own->bytes.data(), own->bytes.size()};
+        }
+
+        return {};
+    };
+
+    const auto* viewed = std::get_if<fg::sources::BufferView>(&image.data);
+    if (!viewed) {
+        return held(image.data);
+    }
+
+    const fg::BufferView& view = asset.bufferViews[viewed->bufferViewIndex];
+    auto buffer = held(asset.buffers[view.bufferIndex].data);
+
+    // By subtracting, as fastgltf adds the two and the sum can wrap round to something small.
+    if (view.byteOffset > buffer.size() || view.byteLength > buffer.size() - view.byteOffset) {
+        return refused("A picture runs past the end of its buffer.");
+    }
+
+    return buffer.subspan(view.byteOffset, view.byteLength);
+}
+
+
+// A model's pictures, and which of them each material's maps use.
+struct Pictured {
+    std::vector<Picture> pictures;
+    std::vector<Maps> maps; // by material
+};
+
+
+// Decodes the pictures the materials name, each once however many of them lead to it.
+static Result<Pictured> decodeUsed(const fg::Asset& asset, uint64_t allowed, std::stop_token stop) {
+    Pictured made;
+    std::vector<pictures::File> files;
+    std::vector<int> kept(asset.images.size(), -1); // by image, where its picture will be
+
+    for (const auto& material : asset.materials) {
+        Maps maps;
+        std::array<int*, 4> slots{&maps.colour, &maps.normal, &maps.rough, &maps.glow};
+        auto textures = named(material);
+
+        for (size_t slot = 0; slot < textures.size(); slot++) {
+            // A map on a second set of coordinates would be drawn in the wrong place.
+            if (!textures[slot] || textures[slot]->texCoordIndex != 0) {
+                continue;
+            }
+
+            size_t image = *asset.textures[textures[slot]->textureIndex].imageIndex;
+            if (kept[image] < 0) {
+                auto bytes = encoded(asset, asset.images[image]);
+                if (!bytes.ok()) {
+                    return bytes.error();
+                }
+
+                auto start = reinterpret_cast<const uint8_t*>(bytes.value().data());
+                std::string name(asset.images[image].name);
+                if (name.empty()) {
+                    name = "picture " + std::to_string(image + 1);
+                }
+
+                kept[image] = int(files.size());
+                files.push_back({{start, bytes.value().size()}, std::move(name)});
+            }
+
+            *slots[slot] = kept[image];
+        }
+
+        made.maps.push_back(maps);
+    }
+
+    auto decoded = pictures::decode(files, allowed, stop);
+    if (!decoded.ok()) {
+        return decoded.error();
+    }
+
+    made.pictures = std::move(decoded.value());
+    return made;
+}
+
+
 // The model an opened file describes. left is what was already known to be left out of it.
 static Result<Model> bake(const fg::Asset& asset, const Notes& left, std::stop_token stop) {
     const Error stopped{"busy", "", "The bake was stopped.", "", ""};
@@ -637,12 +772,20 @@ static Result<Model> bake(const fg::Asset& asset, const Notes& left, std::stop_t
         return stopped;
     }
 
+    // Before room is made for the vertices, so that pictures that are refused cost nothing more.
+    auto pictured = decodeUsed(asset, bakedLimit - layout.bytes, stop);
+    if (!pictured.ok()) {
+        return pictured.error();
+    }
+
+    model.pictures = std::move(pictured.value().pictures);
     model.vertices.resize(layout.vertices);
     model.indices.resize(layout.indices);
     model.parts.resize(layout.uses.size());
 
-    for (const auto& material : asset.materials) {
-        model.surfaces.push_back(surface(material));
+    for (size_t at = 0; at < asset.materials.size(); at++) {
+        model.surfaces.push_back(surface(asset.materials[at]));
+        model.surfaces.back().maps = pictured.value().maps[at];
     }
 
     // A part with no material gets a plain surface, which isn't metal. glTF's own words would make
@@ -716,7 +859,7 @@ struct Gltf::Held {
     std::string name;
     std::string key;
 
-    // Every file read, which the buffers that name one point into.
+    // Every file read, which the buffers and pictures that name one point into.
     Bytes bytes;
     fg::Asset asset;
     Notes left;
@@ -758,10 +901,12 @@ Result<Gltf> Gltf::open(const std::filesystem::path& file) {
     auto start = reinterpret_cast<const uint8_t*>(held->bytes.data());
     held->key = orrery::key("model", version, {start, held->bytes.size()});
 
-    // With no buffer in a file of its own, fastgltf has a copy of all that baking reads.
+    // With no buffer or picture in a file of its own, fastgltf has a copy of all that baking reads.
     using View = fg::sources::ByteView;
-    auto outside = [](const fg::Buffer& each) { return std::get_if<View>(&each.data) != nullptr; };
-    if (std::ranges::none_of(held->asset.buffers, outside)) {
+    auto outside = [](const auto& each) { return std::holds_alternative<View>(each.data); };
+    bool buffered = std::ranges::any_of(held->asset.buffers, outside);
+    bool pictured = std::ranges::any_of(held->asset.images, outside);
+    if (!buffered && !pictured) {
         held->bytes = Bytes(); // = {} would empty the list and keep its room
     }
 
