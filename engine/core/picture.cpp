@@ -221,14 +221,34 @@ static bool wholeSegments(std::span<const uint8_t> rest) {
 }
 
 
+// Which kind of picture the bytes start as.
+Result<Format> format(std::span<const uint8_t> file) {
+    auto first = file.first(std::min(file.size(), pngSignature.size()));
+    if (std::ranges::equal(first, pngSignature)) {
+        return Format::png;
+    }
+
+    if (file.size() >= 2 && file[0] == 0xff && file[1] == 0xd8) {
+        return Format::jpeg;
+    }
+
+    return unfinished();
+}
+
+
 // Ok for a PNG or a JPEG with nothing missing and no damage its checksums show. Anything after the
 // end is left alone.
 Result<Ok> whole(std::span<const uint8_t> file) {
-    if (file.size() >= pngSignature.size() && std::equal(pngSignature.begin(), pngSignature.end(), file.begin())) {
+    auto kind = format(file);
+    if (!kind.ok()) {
+        return kind.error();
+    }
+
+    if (kind.value() == Format::png) {
         return wholeChunks(file.subspan(pngSignature.size()));
     }
 
-    if (file.size() >= 2 && file[0] == 0xff && file[1] == 0xd8 && wholeSegments(file.subspan(2))) {
+    if (wholeSegments(file.subspan(2))) {
         return Ok{};
     }
 

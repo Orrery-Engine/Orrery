@@ -183,6 +183,50 @@ std::string writeObject(const Record& record) {
     return write(file);
 }
 
+// The error with the object it was met in put in front of its path.
+static Error inObject(const std::string& path, Error error) {
+    error.path = error.path.empty() ? path : path + "." + error.path;
+    return error;
+}
+
+
+// Puts what scene.read gives into an empty world. The objects come from another program, so each
+// is checked as a file is.
+Result<Ok> fill(World& world, const Json& objects, const Migrations& migrations) {
+    if (!objects.isMap()) {
+        return mismatch("objects", "a map from object IDs to objects");
+    }
+
+    std::vector<Record> records;
+
+    for (const auto& [id, object] : objects.asMap()) {
+        const auto path = "objects." + id;
+        if (!object.isMap()) {
+            return mismatch(path, "an object's map");
+        }
+
+        Json file = object;
+        file["id"] = id;
+
+        auto record = readObject(write(file), world.schema, migrations);
+        if (!record.ok()) {
+            return inObject(path, record.error());
+        }
+
+        records.push_back(std::move(record.value()));
+    }
+
+    for (const auto& record : ordered(std::move(records))) {
+        auto placed = put(world, record);
+        if (!placed.ok()) {
+            return inObject("objects." + record.id.text(), placed.error());
+        }
+    }
+
+    return Ok{};
+}
+
+
 Result<Record> plain(const World& world, Id id, const Migrations& migrations) {
     if (!world.has(id)) return Error{"notFound", "id", "No object has that ID. It may have been deleted.", "", id.text()};
 

@@ -2,7 +2,7 @@
 name: builder
 description: "Builds one job for a department head, test first, and reports back to that head. Give it the brief's path, the files that are its to change and where its report goes."
 model: sonnet
-disallowedTools: Agent
+tools: Read, Edit, Write, Glob, Grep, Bash, PowerShell, TaskStop, mcp__plugin_context7_context7__resolve-library-id, mcp__plugin_context7_context7__query-docs
 skills:
     - how-we-work
     - how-we-write

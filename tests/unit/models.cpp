@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <string>
 #include <thread>
 #include <vector>
@@ -451,6 +452,22 @@ TEST_CASE_FIXTURE(Scratch, "a cache entry with rubbish in it is made again") {
     auto entry = cache.find(opened.value().key());
     REQUIRE(entry.ok());
     CHECK(orrery::unpack(entry.value()).ok());
+}
+
+
+TEST_CASE_FIXTURE(Scratch, "a bake with a number that isn't finite is made again") {
+    Id id = add("box.gltf", box());
+    auto opened = orrery::Gltf::open(folder / "models/box.gltf");
+    REQUIRE(opened.ok());
+
+    auto spoiled = orrery::import(folder / "models/box.gltf");
+    REQUIRE(spoiled.ok());
+    spoiled.value().vertices[0].position[0] = std::numeric_limits<float>::quiet_NaN();
+    REQUIRE(cache.keep(opened.value().key(), orrery::pack(spoiled.value())).ok());
+
+    Models models(project, migrations, cache);
+
+    CHECK(waited(models, id).vertices[0].position[0] == 0.5f);
 }
 
 

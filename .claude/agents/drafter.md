@@ -2,7 +2,7 @@
 name: drafter
 description: "Drafts one document for the chief engineer, such as a stage's plan, from the design and the code as they stand. Give it a notes file saying what the document is for and what's been decided, and the one path it writes to. It builds nothing and commits nothing."
 model: opus
-disallowedTools: Agent
+tools: Read, Edit, Write, Glob, Grep, Bash, PowerShell, mcp__plugin_context7_context7__resolve-library-id, mcp__plugin_context7_context7__query-docs
 skills:
     - how-we-work
     - how-we-write
