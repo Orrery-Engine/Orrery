@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/error.h"
+#include "core/picture.h"
 
 #include <atomic>
 #include <cstdint>
@@ -75,5 +76,13 @@ private:
     std::thread thread;
     std::atomic<bool> ended = false;
 };
+
+// Reads a PNG or a JPEG. invalid for bytes that are neither or stop short, range for a side over
+// sideLimit. path in a refusal is empty, as only the caller knows where the bytes came from.
+Result<Picture> decode(std::span<const uint8_t> file);
+
+// Writes a PNG. invalid for a picture with no pixels or not filled, range for a side over
+// sideLimit.
+Result<std::vector<uint8_t>> encode(const Picture& picture);
 
 } // namespace orrery::platform

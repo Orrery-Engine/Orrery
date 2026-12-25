@@ -341,3 +341,19 @@ TEST_CASE_FIXTURE(Fixture, "a move that would make a loop says cycle even when i
     auto links = chain(world, *this, 100);
     CHECK(world.reparent(links.front(), links.back()).error().code == "cycle");
 }
+
+TEST_CASE_FIXTURE(Fixture, "a component can be read from a world that can't be changed") {
+    orrery::World world(schema);
+    auto lamp = fresh(), bare = fresh();
+    world.create(lamp, "Lamp");
+    world.create(bare, "Bare");
+    world.add(lamp, "light");
+    world.set(lamp, "light", "lumens", orrery::Json(450.0));
+
+    const orrery::World& unchanging = world;
+    const orrery::Light* light = unchanging.read<orrery::Light>(lamp);
+    REQUIRE(light);
+    CHECK(light->lumens == 450.0);
+    CHECK_FALSE(unchanging.read<orrery::Light>(bare));
+    CHECK_FALSE(unchanging.read<orrery::Light>(fresh()));
+}
