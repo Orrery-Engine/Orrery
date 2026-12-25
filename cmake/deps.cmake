@@ -172,8 +172,9 @@ if(DEFINED ready AND NOT FETCHCONTENT_FULLY_DISCONNECTED)
     file(LOCK ${FETCHCONTENT_BASE_DIR}/lock RELEASE)
 endif()
 
-# The shader compilers have no build of their own, so they're described here. Slang's own slangConfig.cmake isn't used:
-# it saves where it found slangc in the cache, and a later pin would go on running the old one.
+# The shader compilers have no build of their own, so they're described here. Slang's own
+# slangConfig.cmake isn't used: it saves where it found slangc in the cache, and a later pin would
+# go on running the old one.
 add_library(slang SHARED IMPORTED)
 set_target_properties(slang PROPERTIES
     IMPORTED_LOCATION ${slang_SOURCE_DIR}/bin/slang.dll

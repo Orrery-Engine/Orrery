@@ -27,17 +27,20 @@ file(GLOB_RECURSE renderFiles CONFIGURE_DEPENDS
 add_library(render STATIC ${renderFiles})
 # delayimp is what /DELAYLOAD needs to load a DLL at its first call.
 target_link_libraries(render PUBLIC engine nvrhi nvrhi_d3d12 slang dxc SDL3::SDL3 delayimp)
-# A program that draws nothing in a run, such as a runner that takes no capture, then never loads these.
+# A program that draws nothing in a run, such as a runner that takes no capture, then never loads
+# these.
 target_link_options(render INTERFACE
     /DELAYLOAD:slang.dll /DELAYLOAD:dxcompiler.dll /DELAYLOAD:d3d12.dll /DELAYLOAD:dxgi.dll)
 
-# What Slang needs to turn a shader into DXIL, copied beside the programs. The rest of its bin folder is for other
-# targets. dxil.dll isn't needed, as this dxcompiler.dll signs a shader itself.
+# What Slang needs to turn a shader into DXIL, copied beside the programs. The rest of its bin
+# folder is for other targets. dxil.dll isn't needed, as this dxcompiler.dll signs a shader
+# itself.
 set(compilers
     ${slang_SOURCE_DIR}/bin/slang.dll
     ${slang_SOURCE_DIR}/bin/slang-compiler.dll
     ${dxc_SOURCE_DIR}/bin/x64/dxcompiler.dll)
-# A command for each file, and not one after each program's link, so that a build puts back a DLL that has gone.
+# A command for each file, and not one after each program's link, so that a build puts back a DLL
+# that has gone.
 foreach(dll IN LISTS compilers)
     cmake_path(GET dll FILENAME name)
     add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/${name}
@@ -50,7 +53,8 @@ add_dependencies(render shaderCompilers)
 
 file(GLOB_RECURSE editorFiles CONFIGURE_DEPENDS editor/*.h editor/*.cpp)
 add_library(editor STATIC ${editorFiles})
-# Programs include editor/session.h from the root, and the files in editor/ui include session.h by its name.
+# Programs include editor/session.h from the root, and the files in editor/ui include session.h by
+# its name.
 target_include_directories(editor PUBLIC ${CMAKE_SOURCE_DIR} PRIVATE editor)
 target_link_libraries(editor PUBLIC render)
 
@@ -80,8 +84,8 @@ add_dependencies(tests orrery-run)
 
 enable_testing()
 add_test(NAME unit COMMAND tests)
-# Each script straight in tests is a test of the built programs, which it finds in build/dev. rules.ps1 reads no program,
-# and CI runs it before anything is built.
+# Each script straight in tests is a test of the built programs, which it finds in build/dev.
+# rules.ps1 reads no program, and CI runs it before anything is built.
 find_program(powershell NAMES pwsh powershell REQUIRED)
 file(GLOB scripts CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/tests/*.ps1)
 list(REMOVE_ITEM scripts ${CMAKE_SOURCE_DIR}/tests/rules.ps1)
