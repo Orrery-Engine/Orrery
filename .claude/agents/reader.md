@@ -2,7 +2,7 @@
 name: reader
 description: "Reads one piece of work cold for the chief engineer, such as a plan, a page or a change, and says what's wrong with it. Give it the path of what to read, a notes file with the questions to answer, and where its findings go. It changes nothing."
 model: opus
-disallowedTools: Agent
+tools: Read, Write, Glob, Grep, Bash, PowerShell
 skills:
     - how-we-work
     - how-we-write
