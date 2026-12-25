@@ -65,9 +65,13 @@ struct Look {
     // The line round a panel, and the one between two of its sections.
     ImU32 edge, line;
 
-    // What a control is sunk into, the empty part of a slider or a scrollbar, and the line round a
-    // small picture or a patch of colour.
-    ImU32 fill, track, ring;
+    // What a control is sunk into, the same under the pointer, the empty part of a slider or a
+    // scrollbar, and the line round a small picture or a patch of colour. The sheet calls the second
+    // one fillHover.
+    ImU32 fill, lit, track, ring;
+
+    // The raised one of a few choices, and what's switched on or filled in.
+    ImU32 thumb, accent;
 
     // A pill along the top, which rests on the backdrop itself, and the line round a key's name.
     ImU32 pill, rim;
@@ -199,6 +203,16 @@ inline constexpr Shadow rim[] = {
 // dark's colours in light too.
 inline constexpr Shadow viewEdge[] = {{0, 0, 1, paint(0xffffff, 0.07f), true}};
 
+// The knob of a slider and of a switch, which is the same in dark and in light, and the shadow under
+// each.
+inline constexpr ImU32 knob = paint(0xf4f4f5);
+inline constexpr Shadow knobShadow[] = {
+    {0, 0, 0.5f, paint(0, 0.3f)},
+    {1, 2, 0, paint(0, 0.5f)},
+    {3, 6, 0, paint(0, 0.3f)},
+};
+inline constexpr Shadow switchShadow[] = {{1, 2, 0, paint(0, 0.5f)}};
+
 // How much of the wall shows round the view.
 inline constexpr float thick = 3;
 
@@ -213,8 +227,11 @@ inline constexpr Look dark{
     .edge = paint(0x343437),
     .line = paint(0xffffff, 0.07f),
     .fill = paint(0xffffff, 0.06f),
+    .lit = paint(0xffffff, 0.1f),
     .track = paint(0xffffff, 0.1f),
     .ring = paint(0xffffff, 0.14f),
+    .thumb = paint(0xffffff, 0.13f),
+    .accent = paint(0x2f7ef0),
     .pill = paint(0xffffff, 0.06f),
     .rim = paint(0xffffff, 0.08f),
     .ink = paint(0xededef),
@@ -254,8 +271,11 @@ inline constexpr Look day{
     .edge = paint(0xffffff),
     .line = paint(0x141428, 0.09f),
     .fill = paint(0x141428, 0.055f),
+    .lit = paint(0x141428, 0.09f),
     .track = paint(0x141428, 0.14f),
     .ring = paint(0, 0.16f),
+    .thumb = paint(0xffffff),
+    .accent = paint(0x1f6fe5),
     .pill = paint(0xf6f6f8),
     .rim = paint(0x141428, 0.16f),
     .ink = paint(0x1c1c1f),
@@ -300,6 +320,9 @@ inline constexpr float wide = 14, round = 8, tight = 6;
 
 // The space between panels, and the space at a panel's sides.
 inline constexpr float gap = 8, side = 16;
+
+// How long movements last, in milliseconds: something sliding to a new place, and a colour fading.
+inline constexpr float slide = 200, fade = 150;
 
 // How far over a panel's face the view's light goes, from the side and from above.
 inline constexpr float reach = 150, reachUnder = 100;

@@ -38,7 +38,7 @@ constexpr const char* shader = "panel.slang";
 float Pen::hair() const { return std::max(1.0f, std::floor(scale)) / scale; }
 
 
-float Pen::snap(float at) const { return std::floor(at * scale + 0.5f + slack); }
+float Pen::snap(float at) const { return loose ? at * scale : std::floor(at * scale + 0.5f + slack); }
 
 
 ImVec2 Pen::low(const Box& box) const { return {snap(box.x), snap(box.y)}; }
