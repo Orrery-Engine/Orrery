@@ -141,6 +141,31 @@ struct Sheet {
 };
 
 
+// A path in full, for a sentence about it.
+static std::string spelled(const std::filesystem::path& file) {
+    std::error_code lost;
+    return platform::spell(std::filesystem::absolute(file, lost).lexically_normal());
+}
+
+
+// Refuses a shot that has no folder to go in, so that it's told before anything has been played.
+static Result<Ok> placed(const std::filesystem::path& shot) {
+    if (shot.empty()) {
+        return Ok{};
+    }
+
+    std::error_code lost;
+    auto folder = std::filesystem::absolute(shot, lost).lexically_normal().parent_path();
+    if (std::filesystem::is_directory(folder, lost)) {
+        return Ok{};
+    }
+
+    std::string detail = "There's no folder at " + platform::spell(folder) +
+                         " to save the shot in. Make it, or give --shot another path.";
+    return Error{"notFound", "--shot", detail, "", ""};
+}
+
+
 // Saves the last frame as a picture.
 static Result<Ok> photograph(ui::Drawing& drawing, const std::filesystem::path& file) {
     auto picture = drawing.read();
@@ -153,7 +178,17 @@ static Result<Ok> photograph(ui::Drawing& drawing, const std::filesystem::path& 
     }
 
     std::string_view bytes(reinterpret_cast<const char*>(png.value().data()), png.value().size());
-    return platform::overwrite(file, bytes);
+    auto written = platform::overwrite(file, bytes);
+    if (!written.ok()) {
+        // Windows' own sentence doesn't say which file, or that it may be a folder.
+        Error error = written.error();
+        error.detail = "The shot couldn't be saved at " + spelled(file) +
+                       ". Check that it isn't a folder or a read-only file, and that the disk has "
+                       "room.";
+        return error;
+    }
+
+    return Ok{};
 }
 
 
@@ -217,7 +252,7 @@ static Result<Ok> show(Sheet& sheet, window::Window& window) {
                 return Ok{};
             }
             sheet.hear(input);
-            due.heard();
+            due.heard(input);
         }
 
         // Read once, as a drag can change them while a frame is drawn.
@@ -373,6 +408,11 @@ int main(int count, char** words) {
     auto typed = flags(count, words);
     if (!typed.ok()) {
         return say(typed.error());
+    }
+
+    auto room = placed(typed.value().shot);
+    if (!room.ok()) {
+        return say(room.error());
     }
 
     auto script = steps(typed.value());

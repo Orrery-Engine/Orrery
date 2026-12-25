@@ -4,6 +4,9 @@
 
 #include "ui/input.h"
 
+#include <optional>
+#include <utility>
+
 namespace orrery::ui {
 
 struct Due {
@@ -13,8 +16,29 @@ struct Due {
     int left = settling; // of those
     bool moving = false; // whether the last frame asked for another
 
-    // Something was heard.
-    void heard() { left = settling; }
+    // Where the pointer was last heard to be, in pixels.
+    std::optional<std::pair<double, double>> pointer;
+
+    // Something was heard. Windows sends the pointer's place when nothing has moved, and that's
+    // no news.
+    void heard(const window::Input& input) {
+        using Kind = window::Input::Kind;
+        std::pair place{input.x, input.y};
+
+        if (input.kind == Kind::pointer && pointer == place) {
+            return;
+        }
+        if (input.kind == Kind::pointer || input.kind == Kind::button ||
+            input.kind == Kind::wheel) {
+            pointer = place;
+        }
+        // Dear ImGui forgets the pointer when the window loses the front.
+        if (input.kind == Kind::front) {
+            pointer.reset();
+        }
+
+        left = settling;
+    }
 
     // A frame was drawn, and said whether it's still moving.
     void drew(bool stillMoving) {

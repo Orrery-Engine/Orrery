@@ -11,6 +11,8 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace orrery;
@@ -334,10 +336,133 @@ TEST_CASE("rush types a number or one character and presses a key's name") {
 
 
 TEST_CASE("a dropped file is found from the script's folder") {
-    auto inputs = heard("point 10 20, drop models/a box.glb");
+    Temporary folder{L"orrery drop"};
+    std::filesystem::create_directories(folder.path / "models");
+    std::ofstream(folder.path / "models/a box.glb") << "box";
 
-    CHECK(inputs[1].kind == window::Input::Kind::drop);
-    CHECK(std::filesystem::path(inputs[1].name) == "scripts/models/a box.glb");
-    CHECK(inputs[1].x == 10);
-    CHECK(inputs[1].y == 20);
+    auto steps = ui::script::read("point 10 20, drop models/a box.glb", 1, folder.path);
+    REQUIRE(steps.ok());
+
+    const auto& dropped = steps.value()[1].inputs[0];
+    CHECK(dropped.kind == window::Input::Kind::drop);
+    CHECK(std::filesystem::path(dropped.name) == folder.path / "models/a box.glb");
+    CHECK(dropped.x == 10);
+    CHECK(dropped.y == 20);
+}
+
+
+// A mistyped name would otherwise pass as a drop.
+TEST_CASE("a dropped file that isn't there is refused with where it was looked for") {
+    Temporary folder{L"orrery drop"};
+    auto steps = ui::script::read("drop nothere.glb", 1, folder.path);
+
+    REQUIRE_FALSE(steps.ok());
+    auto wanted = "there's no file at " + platform::spell(folder.path / "nothere.glb") +
+                  ". A dropped file is looked for from the script's own folder.";
+    CHECK(steps.error().detail.find(wanted) != std::string::npos);
+}
+
+
+// PowerShell writes UTF-16 with its mark. Without one, the zero bytes give it away.
+TEST_CASE("a script saved as UTF-16 is refused as a whole") {
+    using namespace std::string_view_literals;
+
+    for (auto text : {"\xFF\xFEk\0e\0y\0"sv, "\xFE\xFF\0k\0e\0y"sv, "k\0e\0y\0"sv}) {
+        auto steps = ui::script::read(text, 1, "");
+
+        REQUIRE_FALSE(steps.ok());
+        CHECK(steps.error().code == "invalid");
+        CHECK(steps.error().detail ==
+              "The script isn't saved as UTF-8. Save it again as UTF-8. In PowerShell that's "
+              "Out-File -Encoding utf8.");
+    }
+}
+
+
+TEST_CASE("Esc is read as Escape") {
+    auto inputs = heard("key Esc, rush Esc");
+
+    REQUIRE(inputs.size() == 4);
+    for (const auto& input : inputs) {
+        CHECK(input.name == "Escape");
+    }
+}
+
+
+TEST_CASE("a refused step says what to write instead") {
+    const std::string capitals =
+        ". Capitals matter, as in Space, Enter, Escape, K and Left Shift.";
+    const std::string point =
+        "point takes two numbers with a space between them, such as point 1700 187. A comma ends "
+        "the step.";
+
+    const std::pair<const char*, std::string> wanted[] = {
+        {"key space", "there's no key called space" + capitals},
+        {"rush 7 Tba", "there's no key called Tba" + capitals},
+        {"hold Nothing", "there's no key called Nothing" + capitals},
+        {"let SPACE", "there's no key called SPACE" + capitals},
+        {"key", "key takes the name of a key, such as Space, K or Shift+Home."},
+        {"hold Ctrl+K", "hold takes one key at a time, such as hold Ctrl."},
+        {"point 10, 10", point},
+        {"press top", "press on its own is the left button. The others are press middle and "
+                      "press right."},
+        {"release top", "release on its own is the left button. The others are release middle "
+                        "and release right."},
+    };
+
+    for (const auto& [step, words] : wanted) {
+        INFO(step);
+        auto steps = ui::script::read(step, 1, "");
+
+        REQUIRE_FALSE(steps.ok());
+        INFO(steps.error().detail);
+        CHECK(steps.error().detail.ends_with("\": " + words));
+    }
+}
+
+
+TEST_CASE("a line that starts with # is skipped, and later lines keep their numbers") {
+    auto steps = ui::script::read("  # why, press, pres\r\npress\r\n# type 1\r\ntype #1\r\n", 1, "");
+    REQUIRE(steps.ok());
+    REQUIRE(steps.value().size() == 2);
+    CHECK(steps.value()[1].inputs[0].name == "#1");
+
+    auto wrong = ui::script::read("# one, two\npress\n# three\npres", 1, "");
+    REQUIRE_FALSE(wrong.ok());
+    CHECK(wrong.error().path == "line 4");
+}
+
+
+// Windows sends a pointer message when nothing has moved, and a window left alone went on drawing.
+TEST_CASE("a pointer that hasn't moved draws no frames" * doctest::skip(!gpu())) {
+    int once = frames("point 100 100");
+
+    CHECK(frames("point 100 100, point 100 100") == once);
+    CHECK(frames("point 100 100, point 101 100") > once);
+}
+
+
+// Needs no card, as where the shot goes is looked at before one is asked for.
+TEST_CASE("a shot into a folder that isn't there is refused before the script plays") {
+    Temporary folder{L"orrery shot"};
+    auto script = scripted(folder, "wait 100\n");
+    auto file = folder.path / "nowhere" / "a.png";
+    auto ended = edit({"--sheet", "--count", "--script", script, "--shot", platform::spell(file)});
+
+    CHECK(ended.code == 1);
+    CHECK(ended.printed == "There's no folder at " + platform::spell(folder.path / "nowhere") +
+                               " to save the shot in. Make it, or give --shot another path.\n");
+}
+
+
+TEST_CASE("a shot that can't be saved names the file" * doctest::skip(!gpu())) {
+    Temporary folder{L"orrery shot"};
+    std::filesystem::create_directories(folder.path / "a.png");
+    auto file = platform::spell(folder.path / "a.png");
+    auto ended = edit({"--sheet", "--size", "320x240", "--shot", file});
+
+    CHECK(ended.code == 1);
+    CHECK(ended.printed == "The shot couldn't be saved at " + file +
+                               ". Check that it isn't a folder or a read-only file, and that the "
+                               "disk has room.\n");
 }

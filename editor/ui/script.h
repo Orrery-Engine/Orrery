@@ -1,7 +1,8 @@
 // Scripts of input, which is how the editor is used with no hand on it. Reading one turns its text
 // into what a window would have heard, and playing it passes that on, on a clock of its own.
 //
-// A script is steps with a comma or a new line between them.
+// A script is steps with a comma or a new line between them. A line that starts with # is a comment,
+// commas and all. A # further along a line is part of its step, so "type #1" types it.
 //
 //   point 1700 187            moves the pointer there, in pixels at 100%
 //   press, release            the left button, or with middle or right after it
@@ -14,8 +15,10 @@
 //   drop models/box.glb       a file dropped where the pointer is, from the script's own folder
 //
 // Keys go by the names window::Input gives them, such as K, Escape, Left and Left Shift. Enter,
-// Ctrl, Shift and Alt are read as well. A word of rush is typed when it's one character or a number,
-// and pressed as a key otherwise.
+// Esc, Ctrl, Shift and Alt are read as well. A word of rush is typed when it's one character or a
+// number, and pressed as a key otherwise. A dropped file has to be there.
+//
+// A script is saved as UTF-8.
 //
 // A comma always ends a step, inside type too. So "type 1,5" is two steps, and is refused as there's
 // no step called 5. A script can't type a comma.

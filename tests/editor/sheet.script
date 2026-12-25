@@ -6,4 +6,4 @@ key Shift+Home
 type 12.5
 rush 7 Tab 8 Enter
 wait 80
-drop models/box.glb
+drop ../gpu/models/red.gltf

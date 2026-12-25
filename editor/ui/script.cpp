@@ -1,8 +1,7 @@
-// Reading a script into inputs, and playing them.
+// Reading a script's text into what a window would have heard.
 #include "ui/script.h"
 
 #include "core/platform.h"
-#include "ui/due.h"
 #include "ui/input.h"
 
 #include <algorithm>
@@ -10,6 +9,7 @@
 #include <cmath>
 #include <optional>
 #include <string>
+#include <system_error>
 
 namespace orrery::ui {
 
@@ -20,17 +20,15 @@ using window::Input;
 // refused and doesn't look like a hang.
 constexpr double longestWait = 600000;
 
-// Seconds between the frames of a wait, which is 60 a second.
-constexpr double tick = 1 / 60.0;
-
-// Seconds too few to be a tick of their own, left over from adding ticks up.
-constexpr double sliver = 1e-9;
-
 // The space round a step. A file from Windows ends its lines with \r\n.
 constexpr std::string_view blank = " \t\r";
 
 // What some editors on Windows put ahead of a file's first character.
 constexpr std::string_view mark = "\xEF\xBB\xBF";
+
+// And what starts a file of UTF-16, in either byte order.
+constexpr std::string_view little = "\xFF\xFE";
+constexpr std::string_view big = "\xFE\xFF";
 
 
 // Where the script has left the pointer and the keys that go with others.
@@ -97,6 +95,9 @@ static std::optional<std::string> named(std::string_view word) {
     if (word == "Enter") {
         return "Return";
     }
+    if (word == "Esc") {
+        return "Escape";
+    }
     if (word == "Ctrl" || word == "Shift" || word == "Alt") {
         return "Left " + std::string(word);
     }
@@ -129,9 +130,21 @@ static Input stroke(const std::string& name, bool down, Hands& hands) {
 }
 
 
-// Adds a press and release of a key such as Shift+Home, with what comes before it. False when
-// there's no such key.
-static bool tap(std::string_view word, Hands& hands, std::vector<Input>& inputs) {
+// What's wrong with a name that's no key's.
+static std::string unknown(std::string_view word) {
+    return "there's no key called " + std::string(word) +
+           ". Capitals matter, as in Space, Enter, Escape, K and Left Shift.";
+}
+
+
+// Adds a press and release of a key such as Shift+Home, with what comes before it. When there's no
+// such key it adds nothing, and gives back the name that wasn't one.
+static std::optional<std::string_view> tap(
+    std::string_view word,
+    Hands& hands,
+    std::vector<Input>& inputs
+) {
+    std::string_view whole = word;
     std::vector<std::string> pressed;
 
     for (auto [prefix, name, held] : {std::tuple{"Ctrl+", "Left Ctrl", hands.ctrl},
@@ -150,7 +163,7 @@ static bool tap(std::string_view word, Hands& hands, std::vector<Input>& inputs)
 
     auto key = named(word);
     if (!key) {
-        return false;
+        return word.empty() ? whole : word;
     }
     pressed.push_back(*key);
 
@@ -161,12 +174,12 @@ static bool tap(std::string_view word, Hands& hands, std::vector<Input>& inputs)
         inputs.push_back(stroke(*name, false, hands));
     }
 
-    return true;
+    return std::nullopt;
 }
 
 
 // What typing these words at once sends. A word is typed when it's a number or one character, and
-// is otherwise a key. Gives back the first that's neither.
+// is otherwise a key. Gives back the name in the first that's neither.
 static std::optional<std::string_view> rush(
     std::string_view words,
     Hands& hands,
@@ -182,8 +195,8 @@ static std::optional<std::string_view> rush(
             Input text = made(Input::Kind::text, hands);
             text.name = word;
             inputs.push_back(text);
-        } else if (!tap(word, hands, inputs)) {
-            return word;
+        } else if (auto wrong = tap(word, hands, inputs)) {
+            return wrong;
         }
     }
 
@@ -211,7 +224,8 @@ static Result<Step> parse(
         auto x = words.size() == 2 ? number(words[0]) : std::nullopt;
         auto y = words.size() == 2 ? number(words[1]) : std::nullopt;
         if (!x || !y) {
-            return refused("point takes two numbers, such as point 1700 187.");
+            return refused("point takes two numbers with a space between them, such as point 1700 "
+                           "187. A comma ends the step.");
         }
 
         hands.x = *x * scale;
@@ -222,7 +236,9 @@ static Result<Step> parse(
                      : rest == "right"              ? 3
                                                     : 0;
         if (!button) {
-            return refused(std::string(verb) + " takes nothing, middle or right.");
+            std::string name(verb);
+            return refused(name + " on its own is the left button. The others are " + name +
+                           " middle and " + name + " right.");
         }
 
         Input input = made(Input::Kind::button, hands);
@@ -242,14 +258,24 @@ static Result<Step> parse(
     } else if (verb == "hold" || verb == "let") {
         auto key = named(rest);
         if (!key) {
-            return refused(std::string(verb) + " takes the name of a key, such as " +
-                           std::string(verb) + " Alt.");
+            std::string name(verb);
+            if (rest.empty()) {
+                return refused(name + " takes the name of a key, such as " + name + " Alt.");
+            }
+            // Asked after the name, as "Keypad +" has one too.
+            if (rest.find('+') != std::string_view::npos) {
+                return refused(name + " takes one key at a time, such as " + name + " Ctrl.");
+            }
+            return refused(unknown(rest));
         }
 
         step.inputs.push_back(stroke(*key, verb == "hold", hands));
     } else if (verb == "key") {
-        if (!tap(rest, hands, step.inputs)) {
-            return refused("key takes the name of a key, such as Escape, K or Shift+Home.");
+        if (rest.empty()) {
+            return refused("key takes the name of a key, such as Space, K or Shift+Home.");
+        }
+        if (auto wrong = tap(rest, hands, step.inputs)) {
+            return refused(unknown(*wrong));
         }
     } else if (verb == "type") {
         if (rest.empty()) {
@@ -263,8 +289,8 @@ static Result<Step> parse(
         if (words.empty()) {
             return refused("rush takes keys and text, such as rush 7 Tab 8 Enter.");
         }
-        if (auto unknown = rush(rest, hands, step.inputs)) {
-            return refused("there's no key called " + std::string(*unknown) + ".");
+        if (auto wrong = rush(rest, hands, step.inputs)) {
+            return refused(unknown(*wrong));
         }
     } else if (verb == "wait") {
         auto time = words.size() == 1 ? number(words[0]) : std::nullopt;
@@ -279,8 +305,15 @@ static Result<Step> parse(
         }
 
         std::filesystem::path file = std::u8string(rest.begin(), rest.end());
+        auto found = (folder / file).lexically_normal();
+        std::error_code unreadable;
+        if (!std::filesystem::is_regular_file(found, unreadable)) {
+            return refused("there's no file at " + platform::spell(found) +
+                           ". A dropped file is looked for from the script's own folder.");
+        }
+
         Input input = made(Input::Kind::drop, hands);
-        input.name = platform::spell((folder / file).lexically_normal());
+        input.name = platform::spell(found);
         step.inputs.push_back(input);
     } else if (verb == "settle" || verb == "await") {
         return refused(std::string(verb) + " waits for a hub, and this editor doesn't open one yet.");
@@ -299,6 +332,14 @@ Result<std::vector<Step>> script::read(
     float scale,
     const std::filesystem::path& folder
 ) {
+    // Its letters have a zero byte beside each, and would be refused one by one as junk.
+    if (text.starts_with(little) || text.starts_with(big) ||
+        text.find('\0') != std::string_view::npos) {
+        std::string detail = "The script isn't saved as UTF-8. Save it again as UTF-8. In "
+                             "PowerShell that's Out-File -Encoding utf8.";
+        return Error{"invalid", "", detail, "", ""};
+    }
+
     if (text.starts_with(mark)) {
         text.remove_prefix(mark.size());
     }
@@ -311,6 +352,13 @@ Result<std::vector<Step>> script::read(
     for (size_t start = 0; start <= text.size();) {
         size_t end = std::min(text.find_first_of(",\n", start), text.size());
         std::string_view each = trimmed(text.substr(start, end - start));
+
+        // A comment is the whole of its line, commas and all.
+        bool opening = start == 0 || text[start - 1] == '\n';
+        if (opening && each.starts_with('#')) {
+            end = std::min(text.find('\n', start), text.size());
+            each = {};
+        }
 
         if (!each.empty()) {
             auto step = parse(each, scale, folder, hands);
@@ -340,82 +388,6 @@ Result<std::vector<Step>> script::read(
     }
 
     return steps;
-}
-
-
-Result<Ok> script::play(
-    std::span<const Step> steps,
-    const std::function<void(const Input&)>& hear,
-    const std::function<Result<bool>(double seconds)>& frame
-) {
-    // Or a script's Ctrl+C would write over the person's own clipboard.
-    static std::string copied;
-    copied.clear();
-    ImGuiPlatformIO& system = ImGui::GetPlatformIO();
-    system.Platform_SetClipboardTextFn = [](ImGuiContext*, const char* words) { copied = words; };
-    system.Platform_GetClipboardTextFn = [](ImGuiContext*) { return copied.c_str(); };
-
-    Due due;
-    double now = 0;  // seconds of the script's time
-    double last = 0; // when a frame was last drawn
-
-    auto draw = [&]() -> Result<Ok> {
-        auto moving = frame(now - last);
-        if (!moving.ok()) {
-            return moving.error();
-        }
-
-        last = now;
-        due.drew(moving.value());
-        return Ok{};
-    };
-
-    // What's owed for what was just heard. It takes none of the script's time, so that wait alone
-    // says how far a movement has got.
-    auto settle = [&]() -> Result<Ok> {
-        while (due.unsettled()) {
-            auto drawn = draw();
-            if (!drawn.ok()) {
-                return drawn.error();
-            }
-        }
-        return Ok{};
-    };
-
-    // A window draws as it opens.
-    auto opened = settle();
-    if (!opened.ok()) {
-        return opened.error();
-    }
-
-    for (const Step& step : steps) {
-        if (!step.inputs.empty()) {
-            for (const Input& input : step.inputs) {
-                hear(input);
-            }
-            due.heard();
-
-            auto settled = settle();
-            if (!settled.ok()) {
-                return settled.error();
-            }
-        }
-
-        double end = now + step.wait;
-        while (now < end - sliver) {
-            now = std::min(now + tick, end);
-            if (!due.owed()) {
-                continue;
-            }
-
-            auto drawn = draw();
-            if (!drawn.ok()) {
-                return drawn.error();
-            }
-        }
-    }
-
-    return Ok{};
 }
 
 } // namespace orrery::ui
