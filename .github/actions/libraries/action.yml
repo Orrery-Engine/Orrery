@@ -55,5 +55,5 @@ runs:
           if: steps.sccache.outputs.compiler
           with:
               path: build/compiled
-              key: compiled-${{ steps.sccache.outputs.compiler }}-${{ hashFiles('**/CMakeLists.txt', '**/*.cmake', '!prototypes/**') }}
-              restore-keys: compiled-${{ steps.sccache.outputs.compiler }}-
+              key: compiled-all-${{ steps.sccache.outputs.compiler }}-${{ hashFiles('**/CMakeLists.txt', '**/*.cmake', '!prototypes/**') }}
+              restore-keys: compiled-all-${{ steps.sccache.outputs.compiler }}-
