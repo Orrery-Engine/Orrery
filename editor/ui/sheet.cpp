@@ -1,4 +1,4 @@
-// Opens the sample, hears Space and the wheel, and puts the parts in their places.
+// Opens the sample, hears its keys and the wheel, and puts the parts in their places.
 #include "ui/sheet.h"
 
 #include "core/platform.h"
@@ -75,10 +75,10 @@ Result<Sheet> sheet::open(Drawing& drawing) {
 }
 
 
-// What this is, and what Space does.
-static void top(const Pen& pen, float y, float width, bool moving) {
+// What this is, which keys do something now, and what Space does.
+static void top(const Pen& pen, float y, float width, const Sheet& sheet) {
     std::string name = "Sample.";
-    std::string works = "Only Space and the wheel work.";
+    std::string works = sheet.asking ? "Only Space, Esc and the wheel work." : "Only Space, Ctrl+K and the wheel work.";
     float then = look::side + text::width(strong, name) + space;
     text::draw(pen, strong, look::side, y, bar, pen.look.ink, name);
     text::draw(pen, body, then, y, bar, pen.look.dim, works);
@@ -102,7 +102,7 @@ static void top(const Pen& pen, float y, float width, bool moving) {
 
     float middle = box.y + (pill - line) / 2;
     float start = box.right() - beside - words;
-    text::draw(pen, fine, start, middle, line, pen.look.dim, moving ? stops : starts);
+    text::draw(pen, fine, start, middle, line, pen.look.dim, sheet.moving ? stops : starts);
     sample::key(pen, start - after, middle, pen.look.rim, pen.look.dim, key);
 }
 
@@ -132,16 +132,25 @@ bool sheet::draw(const Pen& pen, float width, float height, Sheet& sheet) {
         sheet.moving = !sheet.moving;
     }
 
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        sheet.asking = false;
+    }
+    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_K)) {
+        sheet.asking = !sheet.asking;
+    }
+
     auto places = sample::arrange(width, height);
     float furthest = std::max(0.0f, places.height - height);
     sheet.scroll = std::clamp(sheet.scroll - io.MouseWheel * notch, 0.0f, furthest);
 
+    // The command box is placed by the room before it scrolls, as it stays put.
+    Box room = places.room;
     for (Box* box : {&places.room, &places.inspector, &places.letters, &places.icons}) {
         box->y -= sheet.scroll;
     }
 
     pen.fill({0, 0, width, height}, 0, pen.look.backdrop);
-    top(pen, -sheet.scroll, width, sheet.moving);
+    top(pen, -sheet.scroll, width, sheet);
     sample::room(pen, places.room, sheet.room, sheet.along);
 
     auto others = [&] {
@@ -169,7 +178,9 @@ bool sheet::draw(const Pen& pen, float width, float height, Sheet& sheet) {
     sample::inspector(pen, places.inspector, places.room, sheet.room);
     scrollbar(pen, width, height, sheet.scroll, places.height);
     // Last, as it dims all of the others.
-    sample::command(pen, places.room, width, height);
+    if (sheet.asking) {
+        sample::command(pen, room, width, height);
+    }
 
     return sheet.moving;
 }
