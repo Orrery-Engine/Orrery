@@ -15,9 +15,20 @@ $reminder = 30
 
 Push-Location "$PSScriptRoot\.."
 try {
-    # A mistyped name is answered here, before anybody waits for a build.
-    if ($command -eq 'test' -and $name -and -not (Test-Path "tests\$name.ps1") -and -not (Get-ChildItem tests -Recurse -Filter "$name.cpp")) {
-        throw "No test is called '$name'. Check the spelling, or add tests\$name.ps1 or a $name.cpp under tests\."
+    # A mistyped name is answered here, before anybody waits for a build. A name that's a folder, such
+    # as engine/hub or editor, means everything a change in it reaches, and the library named after it
+    # says what that is.
+    $library = $null
+    if ($command -eq 'test' -and $name -and -not (Test-Path "tests\$name.ps1")) {
+        if (Test-Path $name -PathType Container) {
+            $folder = $name.Replace('\', '/').TrimEnd('/').ToLower()
+            if ($folder -notmatch '^(engine/\w+|editor)$') {
+                throw "'$name' has no library. Run tools/dev.ps1 test with no name."
+            }
+            $library = ($folder -split '/')[-1]
+        } elseif (-not (Get-ChildItem tests -Recurse -Filter "$name.cpp")) {
+            throw "No test is called '$name'. Check the spelling, or add tests\$name.ps1 or a $name.cpp under tests\."
+        }
     }
 
     # An x86 developer shell, the Start menu's default, has to be entered again as x64.
@@ -53,7 +64,31 @@ try {
             cmake --preset dev
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
         }
-        cmake --build --preset dev
+        # What to build: everything, unless a name says which part.
+        $targets = @()
+        $holding = @()
+        if ($library) {
+            $targets = "$($library)Reach"
+        } elseif ($command -eq 'test' -and $name -and -not (Test-Path "tests\$name.ps1")) {
+            # Brings build.ninja up to date, so that a file added since the last configure is in it.
+            ninja -C build\dev build.ninja
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+            # Ninja knows which program each file is compiled into, such as
+            # tests/CMakeFiles/foundationTests.dir/unit/id.cpp.obj.
+            $object = "^tests[\\/]CMakeFiles[\\/](\w+Tests)\.dir[\\/](.*[\\/])?$([regex]::Escape($name))\.cpp\.obj:"
+            $holding = @(ninja -C build\dev -t targets all |
+                    ForEach-Object { if ($_ -match $object) { $Matches[1] } } |
+                    Sort-Object -Unique)
+            if (-not $holding) { throw "'$name' ran no test case. No test program is built from it." }
+            $targets = $holding
+        }
+
+        if ($targets) {
+            cmake --build --preset dev --target $targets
+        } else {
+            cmake --build --preset dev
+        }
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
     } finally {
         $turn.ReleaseMutex()
@@ -64,40 +99,26 @@ try {
             ctest --preset dev --output-on-failure --no-tests=error
         } elseif (Test-Path "tests\$name.ps1") {
             & "tests\$name.ps1"
+        } elseif ($library) {
+            ctest --preset dev -L "^$library$" --output-on-failure --no-tests=error
         } else {
             $filter = "--source-file=*$name.cpp"
 
-            # Each department has a test program of its own. gpuTests isn't asked, as it wants a card
-            # before it can count. -cmatch leaves out the tests.exe of an older build folder.
-            $programs = Get-ChildItem build\dev\*.exe |
-                Where-Object { $_.Name -cmatch 'Tests\.exe$' -and $_.Name -cne 'gpuTests.exe' }
-
             # doctest passes a run that matched no case, so the cases are counted first. Reading the
             # total off the run itself would mean piping it, and a piped run loses its colours.
-            $holding = foreach ($each in $programs) {
-                $printed = (& $each.FullName --count $filter) -join "`n"
+            $counted = foreach ($each in $holding) {
+                $printed = (& ".\build\dev\$each.exe" --count $filter) -join "`n"
                 if ($printed -notmatch 'passing the current filters: (\d+)') {
-                    throw "'$name' ran no test case: $($each.Name) could not count them (exit $LASTEXITCODE)."
+                    throw "'$name' ran no test case: $each could not count them (exit $LASTEXITCODE)."
                 }
                 if ([int]$Matches[1]) { $each }
             }
+            if (-not $counted) { throw "'$name' ran no test case." }
 
-            if (-not $holding) {
-                # A script with a folder of its own name runs the program built from that folder.
-                $program = Get-ChildItem tests -Directory |
-                    Where-Object {
-                        (Test-Path "tests\$($_.Name).ps1") -and
-                        (Get-ChildItem $_.FullName -Recurse -Filter "$name.cpp")
-                    } |
-                    Select-Object -First 1
-                $advice = if ($program) { " Run tools/dev.ps1 test $($program.Name) instead." }
-                throw "'$name' ran no test case.$advice"
-            }
-
-            # A name can end the names of files in two programs, so one failing doesn't stop the next.
+            # A name can be a file in two programs, so one failing doesn't stop the next.
             $failed = 0
-            foreach ($each in $holding) {
-                & $each.FullName $filter
+            foreach ($each in $counted) {
+                & ".\build\dev\$each.exe" $filter
                 if ($LASTEXITCODE) { $failed = $LASTEXITCODE }
             }
             exit $failed

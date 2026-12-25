@@ -12,7 +12,7 @@ tools/dev.ps1 test [name]
 tools/dev.ps1 bench [name]
 ```
 
-`test` with no name runs every test. `test <name>` runs `tests/<name>.ps1` when there is one, and otherwise the tests in `<name>.cpp`.
+`test` with no name runs every test. `test <name>` runs `tests/<name>.ps1` when there is one, and otherwise the tests in `<name>.cpp`. `test engine/hub` or `test editor` runs what a change in that folder reaches.
 
 On your own machine, run the tests for what you changed, by name. Several makers share one laptop, and every full run takes the processor from the others. CI runs every test from a clean build once the pull request is marked ready.
 
