@@ -35,6 +35,9 @@ function(addTests name pattern)
 endfunction()
 
 addTests(runnerTests "/together/runner\\.cpp$" hub link sim project httplib::httplib)
+# Its cases ask for a card before main, as gpuTests' do, so runnerTests doesn't hold them.
+addTests(captureTests "/together/capture\\.cpp$" command hub link project asset render
+    httplib::httplib)
 # The rest of together starts hubs and talks to them.
 addTests(hubTests "/(unit/(command|hub|workspace|prefab|outside)|together/[^/]+)\\.cpp$"
     command hub link httplib::httplib)
@@ -44,8 +47,9 @@ addTests(graphicsTests "/unit/shader\\.cpp$" render)
 addTests(editorTests "/unit/(fields|letters|tree|pick|gizmo|drag)\\.cpp$" editor project asset)
 # Foundation's takes every file left, so it comes last. platform.cpp includes httplib.h.
 addTests(foundationTests "." core describe world project asset httplib::httplib)
-# tests/together/runner.cpp starts it.
+# tests/together/runner.cpp and capture.cpp start it.
 add_dependencies(runnerTests orrery-run)
+add_dependencies(captureTests orrery-run)
 
 # Its cases ask for a card before main, which costs every start seconds, so they have a program.
 file(GLOB_RECURSE gpuFiles CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/gpu/*.cpp)
