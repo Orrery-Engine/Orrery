@@ -35,7 +35,7 @@ public:
     void did(const std::string& maker, Entry entry); // a new command, which ends what the maker could redo
     // The maker's next undo, or redo, and null when there's none.
     const Entry* next(const std::string& maker, bool redo) const;
-    // A conflict if reversing entry would throw away what another maker has done since. When only an edit from outside is in
+    // A conflict if another maker's later work is in the way of reversing entry. When only an edit from outside is in
     // the way, gives the maker's own object that it's in the way of, and otherwise no ID. world is the entry's scene.
     Result<Id> allows(const std::string& maker, const Entry& entry, const World& world) const;
     // The next entry has been reversed, and made is what reverses that.
