@@ -6,11 +6,14 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cwctype>
 #include <fstream>
 #include <functional>
 #include <optional>
 #include <system_error>
 #include <thread>
+#include <tuple>
+#include <utility>
 
 namespace orrery {
 
@@ -19,6 +22,9 @@ namespace disk = std::filesystem;
 // How long something busy is tried again for, in seconds. Windows sleeps about 15 ms at the least, so this is three or four tries.
 // With one thread saving while another read the scene nonstop, none needed more than three. A hub saves under its lock.
 constexpr double patience = 0.05;
+
+// The version of the small file beside a model. addAsset isn't given the migrations, so it's named here.
+constexpr int assetVersion = 1;
 
 // The files at the top of a project, from its root.
 static const disk::path projectFile = "project.json", attributesFile = ".gitattributes", ignoreFile = ".gitignore";
@@ -34,6 +40,13 @@ static disk::path objectFolder(Id scene) { return sceneFolder(scene) / "objects"
 static disk::path objectFile(Id scene, Id object) { return objectFolder(scene) / (object.text() + ".json"); }
 
 disk::path Project::prefabFile(Id prefab) { return disk::path("prefabs") / (prefab.text() + ".json"); }
+
+// The small file that holds a model's ID, beside its source.
+static disk::path assetFile(const disk::path& model) {
+    auto file = model;
+    file += ".json";
+    return file;
+}
 
 static std::string spelled(const disk::path& path) { return platform::spell(path.generic_wstring()); }
 
@@ -73,6 +86,99 @@ static Result<std::vector<disk::path>> jsonFiles(const disk::path& root, const d
     }
     return files;
 }
+
+// Everything under models, each path from the root with forward slashes.
+struct Walk {
+    std::vector<disk::path> files;
+    std::vector<Error> faults; // the folders that couldn't be listed
+};
+
+
+// Goes through models and the folders in it. A link or a junction isn't gone into, as one that points
+// back at a folder above it would have us going round.
+static Walk walk(const disk::path& root) {
+    Walk found;
+    std::vector<disk::path> folders{"models"};
+
+    while (!folders.empty()) {
+        auto folder = std::move(folders.back());
+        folders.pop_back();
+
+        auto held = entries(root, folder);
+        if (!held.ok()) {
+            found.faults.push_back(held.error());
+            continue;
+        }
+
+        for (const auto& entry : held.value()) {
+            // Joined by hand, as / would put a backslash in.
+            disk::path path = folder.native() + L'/' + entry.path().filename().native();
+            std::error_code unreadable;
+
+            // symlink_status, as is_directory follows a link.
+            if (entry.symlink_status(unreadable).type() == disk::file_type::directory) {
+                folders.push_back(std::move(path));
+            } else if (entry.is_regular_file(unreadable)) {
+                found.files.push_back(std::move(path));
+            }
+        }
+    }
+
+    return found;
+}
+
+
+// Whether the name ends as a model's does, in capitals or not.
+static bool isModel(const disk::path& file) {
+    auto ending = file.extension().native();
+    std::ranges::transform(ending, ending.begin(), [](wchar_t letter) { return static_cast<wchar_t>(std::towlower(letter)); });
+
+    return ending == L".glb" || ending == L".gltf";
+}
+
+
+// Whether a model can be at this path, going by its text alone. It decides which file gets written
+// or deleted, so both ask before the disk is touched.
+static Result<Ok> checkModel(const disk::path& file) {
+    const auto& text = file.native();
+
+    // Windows would read these as another path than the one typed. It stops at a zero, and drops a dot
+    // or a space from the end of a folder's name or a file's, which takes in . and .. too.
+    bool misread = text.find_first_of(L"\\:") != text.npos || text.starts_with(L'/') ||
+                   std::ranges::any_of(text, [](wchar_t letter) { return letter < 32; }) || text.ends_with(L'.') || text.ends_with(L' ') ||
+                   text.find(L"./") != text.npos || text.find(L" /") != text.npos;
+    if (misread) {
+        return refusal("invalid", file,
+                       "Write the path from the project's folder, like models/box.glb, with forward slashes, "
+                       "no colon and no name ending in a dot or a space.");
+    }
+
+    if (!isModel(file)) {
+        return refusal("mismatch", file, "A model is a .glb or a .gltf file. Pick one of those.");
+    }
+
+    if (!text.starts_with(L"models/")) {
+        return refusal("invalid", file, "Models live in the models folder. Move it there and start the path with models/.");
+    }
+
+    return Ok{};
+}
+
+
+// Whether there's a file by exactly this name. Windows would also open it by other capitals or by its
+// short name, and the small file would then not have its model's name.
+static bool listed(const disk::path& root, const disk::path& file) {
+    bool found = false;
+    list(root / file.parent_path(), [&](const disk::directory_entry& entry) {
+        std::error_code unreadable;
+        if (entry.path().filename().native() == file.filename().native() && entry.is_regular_file(unreadable)) {
+            found = true;
+        }
+    });
+
+    return found;
+}
+
 
 // A scene is there once its scene.json is, which is the last thing written when one is made.
 static bool holds(const disk::path& root, Id scene) {
@@ -161,7 +267,7 @@ Result<Project> Project::create(const disk::path& root, std::string name, const 
 
     // project.json comes last, so a folder left by a killed program isn't taken for a project.
     const std::pair<disk::path, std::string> starting[] = {
-        {attributesFile, "*.json text eol=lf\n"},
+        {attributesFile, "*.json text eol=lf\n*.glb binary\n*.png binary\n*.jpg binary\n"},
         {ignoreFile, ".orrery/\n"},
         {settingsFile("simulation"), write(defaults("simulation", migrations))},
         {projectFile, write(Json::Map{{"name", std::move(name)}, {"v", migrations.latest("project")}})},
@@ -296,6 +402,73 @@ Result<Ok> Project::savePrefab(const Prefab& prefab) {
 
 Result<Ok> Project::erasePrefab(Id id) { return discard(base, prefabFile(id)); }
 
+
+// Every model that has an ID, by ID and then by file.
+std::vector<Asset> Project::assets(const Migrations& migrations) const {
+    std::vector<Asset> found;
+
+    for (const auto& file : walk(base).files) {
+        auto model = file;
+        model.replace_extension();
+        if (file.extension() != ".json" || !isModel(model)) {
+            continue;
+        }
+
+        auto text = slurp(base / file);
+        if (!text.ok()) {
+            continue;
+        }
+
+        auto held = parse(text.value());
+        if (!held.ok() || !migrations.lift("asset", held.value()).ok()) {
+            continue;
+        }
+
+        auto id = Id::parse(std::as_const(held.value())["id"].asText());
+        if (id.ok() && id.value().kind() == Id::Kind::asset) {
+            found.push_back({id.value(), std::move(model)});
+        }
+    }
+
+    std::ranges::sort(found, {}, [](const Asset& asset) { return std::tie(asset.id, asset.file); });
+    return found;
+}
+
+
+// Gives a model its ID, in a new small file beside it.
+Result<Ok> Project::addAsset(const Asset& asset) {
+    auto allowed = checkModel(asset.file);
+    if (!allowed.ok()) {
+        return allowed.error();
+    }
+
+    if (!listed(base, asset.file)) {
+        return refusal("notFound", asset.file, "There's no file by that name. Spell it as it is on disk, capitals and all.");
+    }
+
+    // Anything but a sure "not there" counts, as we never write over one.
+    auto small = assetFile(asset.file);
+    std::error_code failed;
+    if (disk::symlink_status(base / small, failed).type() != disk::file_type::not_found) {
+        return refusal("taken", asset.file, "That model has its .json file already. Erase its ID first if you want a new one.");
+    }
+
+    Json file = Json::Map{{"id", asset.id.text()}, {"v", assetVersion}};
+    return store(base, small, write(file));
+}
+
+
+// Takes a model's ID away. The source isn't looked for, as it may have gone already.
+Result<Ok> Project::eraseAsset(const disk::path& file) {
+    auto allowed = checkModel(file);
+    if (!allowed.ok()) {
+        return allowed.error();
+    }
+
+    return discard(base, assetFile(file));
+}
+
+
 Json Project::defaults(std::string_view topic, const Migrations& migrations) {
     Json standing{Json::Map()};
     for (const auto& field : fields(topic)) standing[field.name] = field.fallback;
@@ -387,6 +560,17 @@ void Project::sweep() {
         if (name.extension() != ".tmp" || name.stem().extension() != ".json") return;
         if (auto prefab = named(name.stem().stem(), Id::Kind::prefab)) clear(prefabFile(prefab));
     });
+    for (const auto& left : walk(base).files) {
+        auto target = left;
+        target.replace_extension();
+        auto model = target;
+        model.replace_extension();
+
+        if (left.extension() == ".tmp" && target.extension() == ".json" && isModel(model)) {
+            clear(target);
+        }
+    }
+
     // Every folder named as a scene, as one that was killed before its scene.json was swapped in isn't a scene yet.
     list(base / "scenes", [&](const disk::directory_entry& entry) {
         auto scene = named(entry.path().filename(), Id::Kind::scene);

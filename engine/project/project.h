@@ -20,6 +20,13 @@ struct Scene {
     std::string name; // empty when its scene.json can't be read
 };
 
+// A model's source file, from the root with forward slashes, and the ID that stays with it.
+struct Asset {
+    Id id;
+    std::filesystem::path file;
+};
+
+
 // A project on disk, as a folder of small files. Every file is written beside its target and swapped in, so a program killed
 // partway leaves the old file or the new one. The path in an Error is relative to the root, with forward slashes. Opening
 // and reading never change the disk.
@@ -42,6 +49,13 @@ public:
     Result<Prefab> prefab(Id id, const Schema& schema, const Migrations& migrations) const;
     Result<Ok> savePrefab(const Prefab& prefab);
     Result<Ok> erasePrefab(Id id);
+    // The models that have an ID, by ID and then by file. One whose source has gone is still listed,
+    // as its ID is still taken. A small file that can't be read is passed over.
+    std::vector<Asset> assets(const Migrations& migrations) const;
+    // Writes the small file beside the source, which holds the ID.
+    Result<Ok> addAsset(const Asset& asset);
+    // Removes the small file and leaves the source. Fine when there's none.
+    Result<Ok> eraseAsset(const std::filesystem::path& file);
     // A key the file lacks, or holds a refused value for, has its default. So does every key when the file is absent or can't
     // be used.
     Json settings(std::string_view topic, const Migrations& migrations) const;
