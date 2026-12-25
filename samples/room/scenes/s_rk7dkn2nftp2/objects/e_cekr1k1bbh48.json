@@ -1,0 +1,11 @@
+{
+  "id": "e_cekr1k1bbh48",
+  "light": {
+    "colour": [1.0, 0.72, 0.4]
+  },
+  "name": "Lamp",
+  "transform": {
+    "position": [-0.3, 1.4, -1.0]
+  },
+  "v": 1
+}
