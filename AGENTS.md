@@ -12,7 +12,7 @@ tools/dev.ps1 test [name]
 tools/dev.ps1 bench [name]
 ```
 
-`test` with no name runs every test. `test <name>` runs `tests/<name>.ps1` when there is one, and otherwise the tests in `<name>.cpp`. `test engine/hub` or `test editor` runs what a change in that folder reaches.
+`test` with no name runs every test. `test <name>` runs `tests/<name>.ps1` when there is one, and otherwise the tests in `<name>.cpp`.
 
 On your own machine, run the tests for what you changed, by name. Several makers share one laptop, and every full run takes the processor from the others. Once the pull request is marked ready, CI builds from nothing and runs the tests for the parts the change touches, or every test when it can't tell. If a merge skipped any tests, CI runs them all afterwards, and a failure there goes back to the job that made the change.
 

@@ -8,10 +8,14 @@
 
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
 namespace orrery {
+
+// An object and everything under it.
+std::set<Id> subtree(const World& world, Id top);
 
 // Each maker's stacks of what can be reversed. Nothing here locks, so the caller has to.
 class Undo {

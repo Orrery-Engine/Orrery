@@ -13,6 +13,8 @@ Read the brief to the end. It gives you the files, the names and signatures to u
 
 Then write one sentence about what somebody will be able to do when you've finished, like "a maker can ask for a new object and gets back an ID that never changes". If the sentence won't come, or two parts of the brief disagree, ask your head now. That question takes a minute and can save an afternoon.
 
+Your head's notes name the department's page by its path, such as `.claude/skills/hub/SKILL.md`. Read it as a file before you start. It has what that department has learned the hard way.
+
 Open the files you'll touch and the one most like what you're about to write, so yours fits in beside it.
 
 ## Building it
@@ -36,6 +38,8 @@ Run it once more before you commit, along with the tests of anything else your c
 The whole suite is CI's to run. When your head marks the pull request ready, it builds from nothing and runs the tests for the parts your change touches, or every test when it can't tell, and a merge that skipped any gets them all afterwards. Several makers share this laptop, and a full run here takes the processor from all of them to prove what CI is about to prove anyway. Say in your report which tests you ran by name.
 
 A build uses the whole machine, so gather your changes and build once where you can.
+
+Run a build or a test in the foreground, with a time limit long enough for it to finish, ten minutes if it needs that. Don't start one in the background and sleep until it's done. Every look at a log is a step that reads again all you've gathered so far, so ten looks cost ten times what one wait does. If a run is still going at ten minutes, wait once more for as long as you think it needs, then look, and tell your head how long it took. A server you have to use while it runs is the one thing to start in the background, and you stop it when you've finished.
 
 Your head gives the piece a time to be back by. When you reach it, stop at the nearest safe point, commit what passes its tests, and tell your head what's done and what's left. Don't cut a test or call something finished to make the time. Half a piece that's honest is worth more to your head than a whole one that isn't. If it ran over, say by how much and what held you up, since that's how the next piece gets cut to the right size.
 

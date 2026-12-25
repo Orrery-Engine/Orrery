@@ -40,6 +40,9 @@ $started = @()
 $program = ''
 $name = ''
 $drew = $false
+# A case that prints "timed:" has a figure somebody will compare with a later run's. ctest shows nothing a passing test
+# printed, so it's shown here.
+$timed = [Collections.Generic.List[string]]::new()
 foreach ($line in Get-Content $log -Encoding utf8) {
     if ($line -match '^\d+/\d+ Testing: (\S+)$') {
         $program = $Matches[1]
@@ -53,6 +56,7 @@ foreach ($line in Get-Content $log -Encoding utf8) {
         $entry = "$name ($($Matches[1]))"
         if (-not $skipped[$program].Contains($entry)) { $skipped[$program].Add($entry) }
     } elseif ($line -match 'MESSAGE: gpu\(\) says yes$') { $drew = $true }
+    elseif ($line -match 'MESSAGE: timed:\s*(.*)$') { $timed.Add($Matches[1]) }
     elseif ($line -match '^\[doctest\] test cases:\s*(\d+) \|.*?(\d+) skipped') { $counts[$program] = $Matches }
 }
 
@@ -105,5 +109,10 @@ foreach ($each in $skipped.Keys) {
         "No test case ran in $file, so nothing in it was tested."
         $failed = $true
     }
+}
+if ($timed) {
+    ''
+    'Timed on this machine:'
+    foreach ($entry in $timed) { "- $entry" }
 }
 exit [int]$failed

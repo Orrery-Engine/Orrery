@@ -472,6 +472,33 @@ TEST_CASE_FIXTURE(Workspace, "a prefab a hub makes during a linked run can be pl
     CHECK(played.out["hash"] == ran.out["hash"]);
 }
 
+TEST_CASE_FIXTURE(Workspace, "a prefab pulled during a linked run arrives with its instance") {
+    Serving serving(*this);
+    auto running = std::async(std::launch::async, [this] {
+        return run("scene=Room ticks=600 sample hub pace=real --maker remy record=" + quoted("run.replay"));
+    });
+    serving.await();
+
+    saveStand(folder, {{"transform", Json::Map()}, {"light", Json::Map()}});
+    saveInstance(folder, left, 100.0);
+    const auto instance = folder / "scenes" / scene.text() / "objects" / (left.text() + ".json");
+    serving.hub->outside({folder / orrery::Project::prefabFile(stand), instance});
+
+    auto ran = running.get();
+    INFO("The run printed ", orrery::write(ran.out));
+    REQUIRE(ran.exit == 0);
+    CHECK(ran.out["problems"] == Json(Json::List()));
+    for (const auto& event : ran.out["events"].asList()) {
+        CHECK(event["name"] != Json("edit.refused"));
+    }
+    // The instance, and then its override.
+    CHECK(ran.out["edits"] == Json(2));
+
+    auto played = run("sample replay=" + quoted("run.replay"));
+    CHECK(played.exit == 0);
+    CHECK(played.out["hash"] == ran.out["hash"]);
+}
+
 TEST_CASE_FIXTURE(Workspace, "a recording too long to play back is refused and not written") {
     // Two of these are more than a replay file holds, and more than one answer from a hub does.
     const std::string name(5 * 1024 * 1024, 'a');

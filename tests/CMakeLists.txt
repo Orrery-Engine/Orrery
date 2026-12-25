@@ -2,7 +2,9 @@
 
 # The test files compile with no optimising, which is where most of their compile time went. The
 # engine keeps /O2. CMake reads these flags once for a whole folder, which is why the tests have a
-# CMakeLists.txt of their own.
+# CMakeLists.txt of their own. The linker can keep a test file's copy of a function in one of our
+# headers, so a time measured in these programs is slower than the engine's. A big scene took the
+# hub three times as long to read. Take a budget's figure from orrery bench.
 set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "/Od /DNDEBUG")
 # Beside orrery-run and the shader DLLs, where the scripts and dev.ps1 look for them.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
@@ -32,13 +34,14 @@ function(addTests name pattern)
     add_test(NAME ${name} COMMAND ${name} WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
 endfunction()
 
-addTests(hubTests "/(unit/(command|hub|workspace|prefab|outside)|together/(server|link|watch))\\.cpp$"
+addTests(runnerTests "/together/runner\\.cpp$" hub link sim project httplib::httplib)
+# The rest of together starts hubs and talks to them.
+addTests(hubTests "/(unit/(command|hub|workspace|prefab|outside)|together/[^/]+)\\.cpp$"
     command hub link httplib::httplib)
 addTests(runtimeTests "/unit/(sim|window)\\.cpp$" sim window)
 addTests(graphicsTests "/unit/shader\\.cpp$" render)
 # tree.cpp opens projects.
-addTests(editorTests "/unit/(fields|letters|tree|pick|gizmo)\\.cpp$" editor project asset)
-addTests(runnerTests "/together/runner\\.cpp$" hub link sim project httplib::httplib)
+addTests(editorTests "/unit/(fields|letters|tree|pick|gizmo|drag)\\.cpp$" editor project asset)
 # Foundation's takes every file left, so it comes last. platform.cpp includes httplib.h.
 addTests(foundationTests "." core describe world project asset httplib::httplib)
 # tests/together/runner.cpp starts it.
@@ -47,7 +50,9 @@ add_dependencies(runnerTests orrery-run)
 # Its cases ask for a card before main, which costs every start seconds, so they have a program.
 file(GLOB_RECURSE gpuFiles CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/gpu/*.cpp)
 add_executable(gpuTests ${gpuFiles})
-target_link_libraries(gpuTests PRIVATE render doctest::doctest)
+# render keeps NVRHI to itself, and these read the headers it uses inside. meshes.cpp sends
+# commands.
+target_link_libraries(gpuTests PRIVATE render command nvrhi doctest::doctest)
 target_precompile_headers(gpuTests REUSE_FROM testMain)
 
 # Each script straight in tests is a test of the built programs, which it finds in build/dev.

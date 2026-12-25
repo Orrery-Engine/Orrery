@@ -1,9 +1,12 @@
 #include "hub/hub.h"
 
+#include "core/hash.h"
 #include "core/platform.h"
+#include "project/files.h"
 
 #include <algorithm>
 #include <chrono>
+#include <optional>
 #include <set>
 #include <system_error>
 #include <utility>
@@ -16,6 +19,9 @@ namespace disk = std::filesystem;
 constexpr size_t logLimit = 100'000;
 // In ms. The most a call to changes holds on for, so that a client that has gone frees its thread.
 constexpr int64_t waitLimit = 30'000;
+// In bytes, out of textLimit. scene.read leaves it for the rest of the JSON-RPC reply and for the
+// notices run puts on it.
+constexpr size_t replyRoom = 64 * 1024;
 
 // A method the hub adds to the ones in Commands.
 struct Own {
@@ -26,27 +32,50 @@ struct Own {
 
 static const std::map<std::string, Own, std::less<>> own = {
     {"changes",
-     {"Lists what has been applied after since. A client that starts from the seq in status hasn't been shown anything older, and "
-      "may be sent a notice about a value it already knew. Ask from 0 to avoid that.",
+     {"Lists what has been applied after since. Each has at, in seconds since 1970 UTC. One that took another maker's value "
+      "has replaced, a list with a map for each value: by (that maker), object, path and value. A client "
+      "that holds a scene goes on from the seq scene.read gave it. One that "
+      "starts from the seq in status hasn't been shown anything older, and may be sent a notice about a value it already knew. "
+      "Ask from 0 to avoid that.",
       {{"since", "A seq, 0 or more."}, {"wait", "Optional. Milliseconds to wait for a change, 30000 at most."}},
       false}},
-    {"notices", {"Gives your notices. Each is a value of yours that another maker replaced before seeing it.", {}, false}},
+    {"notices",
+     {"Gives your notices. Each is a value of yours that another maker replaced or deleted before seeing it. theirs is what's "
+      "there now. When nothing is, because the object or component went, gone is true and there's no theirs.",
+      {},
+      false}},
     {"redo", {"Puts back what your last undo took away.", {}, true}},
     {"scene.create", {"Makes a scene.", {{"name", "Text."}}, true}},
     {"scene.list", {"Lists the scenes, each with its ID, name and number of objects.", {}, false}},
+    {"scene.read",
+     {"Gives a scene whole, with its hash and the seq that's true at. Follow changes from that seq to miss none and apply none twice.",
+      {{"scene", "A scene's ID or name."}},
+      false}},
     {"status", {"Gives the seq, the makers, the problems in the files and the memory in use.", {}, false}},
     {"undo", {"Takes back your last change.", {}, true}},
 };
 
-// A value as the world holds it. path is one that object.set has just taken.
-static Json held(const World& world, Id object, const std::string& path) {
-    if (path == "name") return world.name(object);
+// What the world holds at a Touch's path, with a component or a whole object laid out as its file has it. Nothing if there's
+// no value there, as after a remove, which leaves a record of who removed it.
+static std::optional<Json> held(const World& world, Id object, const std::string& path, const Migrations& migrations) {
+    if (!world.has(object)) return {};
+    if (path == "name") return Json(world.name(object));
     if (path == "parent") {
         auto parent = world.parent(object);
         return parent ? Json(parent.text()) : Json();
     }
-    auto dot = path.find('.');
-    return world.get(object, path.substr(0, dot), path.substr(dot + 1)).value();
+    if (auto dot = path.find('.'); dot != std::string::npos) {
+        auto value = world.get(object, path.substr(0, dot), path.substr(dot + 1));
+        if (!value.ok()) return {};
+        return value.value();
+    }
+    auto record = take(world, object, migrations);
+    if (!record.ok()) return {};
+    auto file = parse(writeObject(record.value()));
+    if (!file.ok()) return {};
+    if (path.empty()) return file.value();
+    if (!file.value().has(path)) return {};
+    return std::as_const(file.value())[path];
 }
 
 static Error invalid(std::string path, std::string want) {
@@ -76,19 +105,26 @@ Result<std::unique_ptr<Hub>> Hub::open(const disk::path& workspace, const Schema
     hub->prefabs = readPrefabs(files, schema, migrations);
     for (const auto& scene : files.scenes(migrations)) {
         auto world = std::make_unique<World>(schema);
-        for (const auto& record : ordered(gather(files, scene.id, schema, migrations, hub->prefabs).records)) {
+        auto gathered = gather(files, scene.id, schema, migrations, hub->prefabs);
+        for (const auto& record : ordered(std::move(gathered.records))) {
             // An object's scene is found from its ID alone, so the later of two loses. validate has listed both.
             if (hub->holding(record.id)) continue;
             // An instance's inner objects take IDs too. gather only gives an instance whose prefab it has.
             auto elsewhere = [&](Id inner) { return static_cast<bool>(hub->holding(inner)); };
             if (record.prefab && std::ranges::any_of(derived(hub->prefabs.at(record.prefab), record.id), elsewhere)) continue;
             auto loaded = put(*world, record, hub->prefabs);
-            if (loaded.ok()) continue;
+            if (loaded.ok()) {
+                hub->known[hub->place(scene.id, record.id)].hash = gathered.hashes.at(record.id);
+                continue;
+            }
             const auto& refusal = loaded.error();
             hub->faults.push_back({hub->place(scene.id, record.id), 0, refusal.code, refusal.path, refusal.detail});
         }
         hub->scenes.emplace(scene.id, Opened{scene.name, std::move(world)});
     }
+    // A file at fault that didn't load is one the world couldn't take.
+    for (const auto& fault : hub->faults)
+        if (fault.file.find("/objects/") != std::string::npos && !hub->known.contains(fault.file)) hub->known[fault.file].broken = true;
     return hub;
 }
 
@@ -126,6 +162,8 @@ bool Hub::writes(const Commands& commands, std::string_view method) {
 
 Result<Json> Hub::run(const Command& command) {
     if (command.maker.empty()) return Error{"invalid", "maker", "Every command says who sent it. Set maker.", "", ""};
+    if (command.maker == outsideMaker)
+        return Error{"invalid", "maker", "That name is the hub's own, for edits made to the files. Pick another.", "", command.maker};
 
     std::unique_lock lock(guard);
     notices.meet(command.maker);
@@ -144,12 +182,13 @@ Result<Json> Hub::run(const Command& command) {
     // Only the pointers were copied under the lock. Laying out a long log would hold up every writer.
     if (command.method == "changes" && result.ok()) {
         Json::List listed;
-        for (const auto& change : found)
-            listed.push_back(Json::Map{{"seq", change->seq},
-                                       {"maker", change->maker},
-                                       {"method", change->method},
-                                       {"params", change->params},
-                                       {"scene", change->scene.text()}});
+        for (const auto& change : found) {
+            const Json scene = change->scene ? Json(change->scene.text()) : Json();
+            Json entry = Json::Map{{"seq", change->seq},       {"maker", change->maker}, {"method", change->method},
+                                   {"params", change->params}, {"scene", scene},         {"at", change->at}};
+            if (!change->replaced.isNull()) entry["replaced"] = change->replaced;
+            listed.push_back(std::move(entry));
+        }
         result.value()["changes"] = std::move(listed);
     }
     return result;
@@ -166,6 +205,7 @@ Result<Json> Hub::answer(const Command& command, std::unique_lock<std::mutex>& l
     if (command.method == "notices") return Json(Json::Map());
     if (command.method == "scene.create") return createScene(command);
     if (command.method == "scene.list") return listScenes();
+    if (command.method == "scene.read") return readScene(command);
     if (command.method == "status") return status();
     if (command.method == "undo" || command.method == "redo") return revert(command);
     return object(command);
@@ -236,26 +276,65 @@ Result<Json> Hub::object(const Command& command) {
         return std::move(read.value().result);
     }
 
-    // Asked before the write is recorded, or its own maker would be the last to have written there.
-    const auto& path = std::as_const(sent.params)["path"].asText();
-    auto loser = sent.method == "object.set" ? notices.unseen(target.value(), path, sent.maker) : "";
-
-    auto done = commit(scene, {sent});
+    auto lost = losses(*scenes.at(scene).world, sent);
+    auto done = commit(scene, {sent}, replaced(lost));
     if (!done.ok()) return done.error();
     stacks.did(sent.maker, std::move(done.value().reverse));
+    tell(scene, lost, sent.maker);
+
     Json result = std::move(done.value().result);
     result["seq"] = latest;
-    if (!loser.empty()) {
-        const Json& was = std::as_const(result)["was"];
-        result["replaced"] = Json::Map{{"by", loser}, {"value", was}};
-        notices.tell(loser, Json::Map{{"object", target.value().text()},
-                                      {"path", path},
-                                      {"yours", was},
-                                      {"theirs", held(*scenes.at(scene).world, target.value(), path)},
-                                      {"by", sent.maker},
-                                      {"seq", latest}});
-    }
+    // A set takes one value, so it has one loser at most.
+    if (sent.method == "object.set" && !lost.empty())
+        result["replaced"] = Json::Map{{"by", lost.front().maker}, {"value", lost.front().yours}};
     return result;
+}
+
+std::vector<Hub::Loss> Hub::losses(const World& world, const Command& command) const {
+    const bool deleting = command.method == "object.delete";
+    std::string path;
+    if (command.method == "object.set")
+        path = command.params["path"].asText();
+    else if (command.method == "object.remove")
+        path = command.params["component"].asText();
+    else if (!deleting)
+        return {};
+
+    const Id target = Id::parse(command.params["id"].asText()).value();
+    std::vector<Loss> lost;
+    for (auto object : deleting ? subtree(world, target) : std::set<Id>{target})
+        for (auto& loser : notices.losers(object, path, command.maker))
+            if (auto yours = held(world, object, loser.path, migrations))
+                lost.push_back({std::move(loser.maker), object, std::move(loser.path), std::move(*yours)});
+    return lost;
+}
+
+void Hub::tell(Id scene, const std::vector<Loss>& lost, const std::string& by) {
+    for (const auto& loss : lost) {
+        if (loss.maker == outsideMaker) continue; // nobody collects its notices
+        Json notice = Json::Map{{"object", loss.object.text()}, {"path", loss.path}, {"yours", loss.yours}, {"by", by}, {"seq", latest}};
+        if (auto theirs = held(*scenes.at(scene).world, loss.object, loss.path, migrations))
+            notice["theirs"] = std::move(*theirs);
+        else
+            notice["gone"] = true;
+        notices.tell(loss.maker, std::move(notice));
+    }
+}
+
+// What a command took from other makers, as a list by object and then path, which is the order losses
+// finds them in. Null when it took nothing.
+Json Hub::replaced(const std::vector<Loss>& lost) {
+    if (lost.empty()) {
+        return {};
+    }
+
+    Json::List every;
+
+    for (const auto& loss : lost) {
+        every.push_back(Json::Map{{"by", loss.maker}, {"object", loss.object.text()}, {"path", loss.path}, {"value", loss.yours}});
+    }
+
+    return every;
 }
 
 Result<Json> Hub::listAll(const Command& command) {
@@ -281,21 +360,17 @@ Result<Json> Hub::revert(const Command& command) {
     if (!allowed.ok()) return allowed.error();
 
     // A refusal from here leaves the entry where it is, to be tried again.
-    auto done = commit(entry->scene, entry->commands);
+    auto done = commit(entry->scene, entry->commands, {});
     if (!done.ok()) return done.error();
     notices.restore(entry->held, latest);
     stacks.moved(command.maker, redo, std::move(done.value().reverse));
     return Json(Json::Map{{"seq", latest}});
 }
 
-Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted) {
+Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted, const Json& took) {
     World& world = *scenes.at(scene).world;
     std::vector<Applied> done;
-    auto back = [&] {
-        // An inverse of what just went in can't be refused, and value() throws if one ever is.
-        for (auto step = done.rbegin(); step != done.rend(); ++step)
-            for (const auto& inverse : step->inverse) commands.apply(world, inverse, ids).value();
-    };
+    auto back = [&] { unapply(world, done); };
 
     // IDs whose files an earlier command of this list will remove. Their files are still there, as none is touched until
     // every command has gone in.
@@ -305,6 +380,12 @@ Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted)
         return Error{"taken", path, detail, "", id.text()};
     };
     for (const auto& command : wanted) {
+        // Saving would leave out an override that equals the old prefab's value, and the value would change at the next start.
+        if (auto stale = outdated(world, command)) {
+            back();
+            return *stale;
+        }
+
         const bool creating = command.method == "object.create", extracting = command.method == "prefab.create";
         if (creating) {
             auto id = Id::parse(command.params["id"].asText());
@@ -371,6 +452,14 @@ Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted)
         }
     }
 
+    // Saving over what somebody typed into a file would lose it with nobody told.
+    for (auto object : changed) {
+        auto same = unchanged(scene, object);
+        if (same.ok()) continue;
+        back();
+        return same.error();
+    }
+
     // Before the object files, so that no instance is on disk whose prefab never arrived.
     if (prefab) {
         auto saved = project.savePrefab(*prefab);
@@ -415,29 +504,87 @@ Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted)
     for (const auto& step : done) reverse.touched.insert(reverse.touched.end(), step.touched.begin(), step.touched.end());
     reverse.held = notices.holders(reverse.touched);
 
-    for (size_t each = 0; each < wanted.size(); each++) {
-        append(wanted[each], scene);
-        notices.wrote(done[each].touched, wanted[each].maker, latest);
-        for (auto object : done[each].erased) notices.forget(object);
-        for (auto object : done[each].unfiled) notices.forget(object);
-    }
+    for (size_t each = 0; each < wanted.size(); each++) record(scene, wanted[each], done[each], took);
     reverse.seq = latest;
     return made;
+}
+
+// The refusal for a write to an instance of this prefab, while the prefab's file is listed as stale.
+std::optional<Error> Hub::outdated(Id prefab) const {
+    const auto file = platform::spell(Project::prefabFile(prefab).generic_wstring());
+    for (const auto& fault : faults)
+        if (fault.code == "stale" && fault.file == file) return Error{"stale", "", fault.detail, "", prefab.text()};
+
+    return {};
+}
+
+
+// The same for whatever instance a command would write, delete or place.
+std::optional<Error> Hub::outdated(const World& world, const Command& command) const {
+    const bool creating = command.method == "object.create";
+    const auto named = Id::parse(command.params[creating ? "prefab" : "id"].asText());
+    if (!named.ok()) return {};
+    if (creating) return outdated(named.value());
+    if (!world.has(named.value())) return {};
+
+    const auto written = command.method == "object.delete" ? subtree(world, named.value()) : std::set<Id>{named.value()};
+    for (auto object : written)
+        if (const auto origin = world.origin(object))
+            if (auto stale = outdated(origin->prefab)) return stale;
+
+    return {};
+}
+
+
+void Hub::unapply(World& world, const std::vector<Applied>& done) {
+    // An inverse of what just went in can't be refused, and value() throws if one ever is.
+    for (auto step = done.rbegin(); step != done.rend(); ++step)
+        for (const auto& inverse : step->inverse) commands.apply(world, inverse, ids).value();
+}
+
+void Hub::record(Id scene, const Command& command, const Applied& applied, const Json& took) {
+    append(command, scene, took);
+    notices.wrote(applied.touched, command.maker, latest);
+    for (auto object : applied.erased) notices.forget(object);
+    for (auto object : applied.unfiled) notices.forget(object);
+}
+
+Result<Ok> Hub::unchanged(Id scene, Id object) {
+    const auto name = place(scene, object);
+    const auto text = project.text(project.file(scene, object).lexically_relative(project.root()));
+    if (!text.ok() && text.error().code != "notFound") {
+        auto error = text.error();
+        error.path = name;
+        return error;
+    }
+
+    const auto now = text.ok() ? std::optional(fnv(text.value())) : std::nullopt;
+    const auto found = known.find(name);
+    const File file = found == known.end() ? File{} : found->second;
+    if (!file.broken && file.hash == now) return Ok{};
+    return Error{"busy", "",
+                 "The object's file was changed outside the hub. Try again. If status lists the file as a problem, fix it first.", "",
+                 object.text()};
 }
 
 Result<Ok> Hub::store(Id scene, Id object) {
     const World& world = *scenes.at(scene).world;
     Result<Ok> stored = Ok{};
+    std::optional<uint64_t> written;
     if (!world.has(object)) {
         stored = project.erase(scene, object);
     } else {
         auto record = take(world, object, migrations);
         if (!record.ok()) return record.error();
         stored = project.save(scene, record.value());
+        written = fnv(writeObject(record.value()));
     }
     // What was wrong with the old file went with it. A shared ID is the other scene's file too, so it stays.
-    if (stored.ok())
+    if (stored.ok()) {
+        File& noted = known[place(scene, object)];
+        noted = {written, noted.stamp + 1, false};
         std::erase_if(faults, [&, file = place(scene, object)](const Problem& each) { return each.file == file && each.code != "taken"; });
+    }
     return stored;
 }
 
@@ -445,8 +592,10 @@ std::string Hub::place(Id scene, Id object) const {
     return platform::spell(project.file(scene, object).lexically_relative(project.root()).generic_wstring());
 }
 
-void Hub::append(const Command& command, Id scene) {
-    log.push_back(std::make_shared<const Change>(Change{++latest, command.maker, command.method, command.params, scene}));
+void Hub::append(const Command& command, Id scene, const Json& took) {
+    const auto since1970 = std::chrono::system_clock::now().time_since_epoch();
+    const double at = std::chrono::duration<double>(since1970).count();
+    log.push_back(std::make_shared<const Change>(Change{++latest, command.maker, command.method, command.params, scene, at, took}));
     if (log.size() > logLimit) log.pop_front();
     arrived.notify_all();
 }
@@ -459,7 +608,7 @@ Result<Json> Hub::createScene(const Command& command) {
 
     scenes.emplace(id.value(), Opened{name, std::make_unique<World>(schema)});
     folders.push_back(id.value());
-    append({command.method, Json::Map{{"id", id.value().text()}, {"name", name}}, command.maker}, id.value());
+    append({command.method, Json::Map{{"id", id.value().text()}, {"name", name}}, command.maker}, id.value(), {});
     return Json(Json::Map{{"id", id.value().text()}, {"seq", latest}});
 }
 
@@ -468,6 +617,59 @@ Result<Json> Hub::listScenes() const {
     for (const auto& [id, scene] : scenes)
         listed.push_back(Json::Map{{"id", id.text()}, {"name", scene.name}, {"objects", scene.world->count()}});
     return Json(Json::Map{{"scenes", std::move(listed)}});
+}
+
+// A scene as the hub holds it, with the seq and the hash that's true at. It looks at no file.
+Result<Json> Hub::readScene(const Command& command) {
+    auto scene = named(command.params["scene"]);
+    if (!scene.ok()) {
+        return scene.error();
+    }
+
+    const Opened& opened = scenes.at(scene.value());
+    const World& world = *opened.world;
+    const auto every = world.all();
+
+    // Each object is laid out as its file would be, with its values and no prefab, as a reader has no
+    // prefabs to look in.
+    Json::Map objects;
+
+    for (auto id : every) {
+        auto record = plain(world, id, migrations);
+        if (!record.ok()) {
+            return record.error();
+        }
+
+        auto file = parse(writeObject(record.value()));
+        if (!file.ok()) {
+            return file.error();
+        }
+
+        file.value().erase("id");
+        objects.emplace(id.text(), std::move(file.value()));
+    }
+
+    // Measured inside a map under result, as it's sent, since indenting makes every line longer
+    // there.
+    Json reply;
+    reply["result"] = Json::Map{{"id", scene.value().text()},
+                                {"name", opened.name},
+                                {"seq", latest},
+                                {"hash", hex(orrery::hash(world))},
+                                {"objects", std::move(objects)}};
+
+    const size_t size = write(reply).size();
+    if (size > textLimit - replyRoom) {
+        return Error{"range", "scene", "The scene is too big to give in one answer. Split it into smaller scenes.",
+                     "at most " + std::to_string(textLimit - replyRoom) + " bytes", std::to_string(size) + " bytes"};
+    }
+
+    // Every value has been shown. After the size check, as a refused read shows nothing.
+    for (auto id : every) {
+        notices.saw(command.maker, id, latest);
+    }
+
+    return std::move(reply["result"]);
 }
 
 Result<Json> Hub::status() const {
@@ -522,6 +724,14 @@ bool Hub::taken(Id object, Id besides) const {
     if (auto scene = holding(object); scene && scene != besides) return true;
     // A file that didn't load is in no world, and saving over it would destroy what somebody could still repair.
     return std::ranges::any_of(folders, [&](Id scene) { return occupied(project.file(scene, object)); });
+}
+
+// The file of whatever has an ID, for a refusal to name.
+std::string Hub::owner(Id object) const {
+    for (auto scene : folders)
+        if (occupied(project.file(scene, object))) return place(scene, object);
+
+    return place(holding(object), object);
 }
 
 Json listed(const std::vector<Problem>& problems) {

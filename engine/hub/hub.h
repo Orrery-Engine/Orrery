@@ -12,11 +12,16 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace orrery {
+
+// The maker under which edits made to the files are applied. The hub refuses a command that claims it.
+inline const std::string outsideMaker = "outside";
 
 // The one holder of a project while it's being changed. It puts every maker's commands in one order, and each is on disk
 // before run returns.
@@ -31,8 +36,11 @@ public:
     static bool writes(const Commands& commands, std::string_view method); // whether it may change the project
 
     Result<Json> run(const Command& command); // safe to call from any thread
-    uint64_t seq() const;                     // goes up by one for each applied writing command
-    uint64_t hash(Id scene) const;            // throws for a scene the hub doesn't have
+    // Brings the world into line with these files, given in full or from the root. Safe to call from any thread.
+    void outside(const std::vector<std::filesystem::path>& changed);
+    void rescan();                 // the same for every file, for when nobody can say which changed. Takes at least 50 ms.
+    uint64_t seq() const;          // goes up by one for each applied writing command
+    uint64_t hash(Id scene) const; // throws for a scene the hub doesn't have
     std::vector<Problem> problems() const;
     // Ends every wait in changes, and no later call waits. For whoever serves the hub, before it lets go of it.
     void release();
@@ -49,12 +57,31 @@ private:
         std::string maker, method;
         Json params;
         Id scene;
+        double at;     // seconds since 1970, UTC
+        Json replaced; // what it took from other makers, or null when it took nothing
     };
 
     struct Committed {
         Json result; // of the first command
         Undo::Entry reverse;
     };
+
+    // A value of one maker's that another's command is about to take away.
+    struct Loss {
+        std::string maker;
+        Id object;
+        std::string path; // a Touch's path
+        Json yours;
+    };
+
+    // What the hub knows of one object file.
+    struct File {
+        std::optional<uint64_t> hash; // of the bytes the world agrees with, and none when that's no file
+        unsigned stamp = 0;           // goes up each time the hub writes or erases it
+        bool broken = false;          // the world couldn't take what's there, so it's looked at again whatever its bytes
+    };
+
+    using Hashes = std::map<std::string, std::optional<uint64_t>>; // by file, as Problem::file spells it
 
     Hub(Project project, const Schema& schema, const Migrations& migrations);
 
@@ -65,24 +92,53 @@ private:
     Result<Json> listAll(const Command& command);
     Result<Json> createScene(const Command& command);
     Result<Json> listScenes() const;
+    Result<Json> readScene(const Command& command);
     Result<Json> status() const;
     // Lets go of the lock while it waits, and leaves what it found in found, to be laid out without it.
     Result<Json> changes(const Json& params, std::unique_lock<std::mutex>& lock, std::vector<std::shared_ptr<const Change>>& found);
-    Result<Committed> commit(Id scene, const std::vector<Command>& wanted);
+    Result<Committed> commit(Id scene, const std::vector<Command>& wanted, const Json& took);
+    void unapply(World& world, const std::vector<Applied>& done); // takes back what went into the world, last first
+    // Takes the next seq. took is what replaced made of the command's losses.
+    void record(Id scene, const Command& command, const Applied& applied, const Json& took);
+    Result<Ok> unchanged(Id scene, Id object); // busy when the object's file isn't what the world agrees with
     Result<Ok> store(Id scene, Id object);
-    void append(const Command& command, Id scene);
+    // What an object.set, object.remove or object.delete would take from other makers. Ask before commit, which changes both
+    // the values and the record of who wrote them.
+    std::vector<Loss> losses(const World& world, const Command& command) const;
+    void tell(Id scene, const std::vector<Loss>& lost, const std::string& by); // once the command has been committed
+    // A command's losses as changes gives them.
+    static Json replaced(const std::vector<Loss>& lost);
+    void append(const Command& command, Id scene, const Json& took);
     Result<Id> named(const Json& scene) const;
     Id holding(Id object) const; // the scene whose world has it, or empty
     // Whether a file has the ID, or a world other than that of the scene besides.
     bool taken(Id object, Id besides = {}) const;
     std::string place(Id scene, Id object) const; // an object's file as a Problem names it
+    std::string owner(Id object) const;           // the file of whatever has an ID
+    // The stale refusal, when this prefab's file, or that of an instance the command would write, no longer matches.
+    std::optional<Error> outdated(Id prefab) const;
+    std::optional<Error> outdated(const World& world, const Command& command) const;
+
+    // These are in outside.cpp. reconcile takes the lock itself, and the rest are called with it held.
+    void reconcile(const std::vector<Project::Document>& documents, std::set<std::filesystem::path> pending, const Hashes* first);
+    void review(const Project::Document& document);
+    void reviewPrefab(const std::filesystem::path& path); // from the root
+    // Each takes in what one object file now says, and says whether that changed anything. again gets the files to look at.
+    bool accept(const std::filesystem::path& path, const Entry& entry, std::set<std::filesystem::path>& again);
+    bool drop(const std::filesystem::path& path, const Entry& entry, std::set<std::filesystem::path>& again);
+    // All of the commands or, with the world as it was, none.
+    Result<std::vector<Applied>> apply(World& world, const std::vector<Command>& wanted);
+    Result<Ok> adopt(Id scene, const std::vector<Command>& wanted, std::set<std::filesystem::path>& again);
+    void list(const std::string& file, std::vector<Problem> found);   // in place of what was listed for the file
+    void refuse(const std::string& file, std::vector<Problem> found); // lists it as one the world couldn't take
 
     Project project;
     const Schema& schema;
     const Migrations& migrations;
-    Prefabs prefabs; // read once, at open, and each that's made since
+    Prefabs prefabs; // each as it was first read or made, and none changes until the hub is started again
     Commands commands;
 
+    std::mutex reconciling;   // one outside or rescan at a time, so that an older read never lands on a newer one
     mutable std::mutex guard; // over everything below
     std::condition_variable arrived;
     Random ids = Random::fresh();
@@ -92,6 +148,7 @@ private:
     std::vector<Problem> faults;
     Notices notices;
     Undo stacks;
+    std::map<std::string, File> known; // object files, by name as Problem::file spells them
     std::deque<std::shared_ptr<const Change>> log;
     uint64_t latest = 0;
     bool released = false;

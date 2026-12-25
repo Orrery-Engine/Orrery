@@ -29,6 +29,8 @@ The design splits the work into stages, and each stage has a plan in `docs/super
 
 The ledger is the chief engineer's running record of which jobs are finished and what was decided along the way. It's `progress.md` in a folder named after the plan, under `.superpowers/sdd`, and the report files for each job sit beside it. A report file is where a builder or a head writes up a job in full.
 
+The ledger grows with every job, and so does a session that runs for days. Each step of a long session reads the whole of it again, and by its third day the chief engineer's was costing an eighth of what the studio spent. So the chief engineer starts a new session each morning from one page, `.superpowers/status.md`. It says what's running and on which branch, what's waiting and on whom, what the director decided last, and what comes next. The chief engineer writes over it whenever one of those changes, and before stopping for the day. The ledger is the history, opened to look something up.
+
 A job from a stage's plan is a line on that stage's issue on GitHub. A new issue needs a reason, such as a bug, a change to the design, or work of more than a day that no open issue covers.
 
 Each job has a branch named for the issue's number and what's in it, such as `12-edits-from-outside`. It also has a worktree of its own under `.worktrees`, which keeps other people's half-finished work out of your folder. The message that hands you the job says which.
@@ -55,7 +57,7 @@ The builder builds it, commits, and tells the head. The head reads the whole cha
 
 In Editor, anything a person will see goes past the tester and both reviewers as well, before the head is done with it. The head's report says what each of them found.
 
-Once the head is satisfied, one report goes up. The chief engineer checks that CI's gate is green, reads the report beside the brief, writes the job into the ledger and hands out the next one. The line-by-line read is the head's. The chief engineer reads the code where the report points: a choice somebody might question, a risk, a fault that was sent back. A job that sets what every other job is judged by, such as the checks CI runs, gets read in full. A second full read of every job at the top would mean everything is read twice, and the whole stage gets a read from Quality at the end.
+Once the head is satisfied and the pull request is marked ready, one report goes up. The head doesn't wait for CI. The chief engineer watches the gate from there, and hands out the next job without waiting for it either. When the gate is green, the chief engineer reads the report beside the brief, writes the job into the ledger and merges. When it's red, the lines that failed go back to the head as a small job. The line-by-line read is the head's. The chief engineer reads the code where the report points: a choice somebody might question, a risk, a fault that was sent back. A job that sets what every other job is judged by, such as the checks CI runs, gets read in full. A second full read of every job at the top would mean everything is read twice, and the whole stage gets a read from Quality at the end.
 
 ## When to stop and ask
 
@@ -97,6 +99,8 @@ The six that are open each have a page named after the department: `foundation`,
 
 All of these pages are skills in `.claude/skills`. The agents in `.claude/agents` are the department heads, the builder, Editor's team and the three who are brought in for one piece of work, and each one starts with the pages it needs already loaded.
 
+Each agent's file also lists the tools its job uses, and the agent gets those and no others. Without a list, every agent carried in the tools and pages of every other project on the laptop, which came to more than half of what it started with. If your job needs a tool you haven't got, tell the person above you. The chief engineer adds it to the file. `.claude/settings.json` switches off, for Orrery only, the plugins that belong to other projects.
+
 When a job teaches a department something, its head adds it to the department's page under a heading called Lessons, with what happened and what we do now.
 
 What the director has sent back is on a page for the whole team, `what-gets-sent-back`, sorted by kind. Read the part that fits before you hand work up. The chief engineer adds to it the day something new is sent back.
@@ -106,6 +110,22 @@ What the director has sent back is on a page for the whole team, `what-gets-sent
 A finished job comes up as two things. The report file holds the detail: what was built, the commits, what the tests did, what was sent back, and anything later jobs need to know. The message is short. It says whether the job is done, what the person above has to decide or act on now, and where the report is. `team-messages` shows one of each kind.
 
 The director gets five short lines at most. The answer comes first, and bad news comes before good. Questions go up one at a time, each with the option the chief engineer would choose. The director hears from us when there's something to see, something to decide, or bad news.
+
+The director reads a question cold, between other things. One that's wrapped in its own background, or worded in job numbers and our names for things, reads to them as a blob, and they've said they often can't tell what they're being asked. Plain words alone weren't enough. The first try at this was a question on a line by itself with its answers under it, and the director's answer was "Not quite". They want the layout to show them what's going on. So a question goes in a block quote, where it stands apart from the update round it. The question is in bold, each answer starts with its word in bold and says what it would set going, and the pick comes last with one reason.
+
+```markdown
+> **Should the hub have a GitHub login of its own?**
+>
+> **Yes.** Only the hub can put work on the main line. One more login on your account to look after.
+>
+> **No.** Nothing changes, and a push by mistake still goes through.
+>
+> **My pick: yes.** Tonight a pull request merged and nobody could tell which session did it.
+```
+
+The same question had first gone up as a row in a table of eight, headed "Stage 2", with its reason in a second column and "Open. The report gives no pick." in a third.
+
+The rest of an update stays as short plain sentences, with bold on the one thing the director most needs to see. Bullets with a bold label on each are still turned down, as `what-gets-sent-back` says. A block like this is for something to answer or to choose between.
 
 ## Saying what you have
 
