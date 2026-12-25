@@ -14,6 +14,55 @@ namespace orrery::editor {
 // ball 0.25 m across is big enough to click and small enough to leave what's beside it clickable.
 constexpr double reach = 0.125;
 
+// Metres from the middle of the stand-in to each of its faces, in the object's own space. It has to
+// match the box the renderer draws where a model failed, or a click misses what's on screen.
+constexpr float halfSide = 0.5f;
+
+
+// The stand-in as a model, so that met() can take it through any turn and scale.
+static Model cube() {
+    Model model;
+
+    // Each of a corner's three bits picks the low or the high side along one axis.
+    for (int corner = 0; corner < 8; corner++) {
+        float x = corner & 1 ? halfSide : -halfSide;
+        float y = corner & 2 ? halfSide : -halfSide;
+        float z = corner & 4 ? halfSide : -halfSide;
+        model.vertices.push_back({{x, y, z}});
+    }
+
+    // Two triangles a face, a face a line: -X, +X, -Y, +Y, -Z and +Z.
+    model.indices = {
+        0, 2, 6, 0, 6, 4, //
+        1, 3, 7, 1, 7, 5, //
+        0, 1, 5, 0, 5, 4, //
+        2, 3, 7, 2, 7, 6, //
+        0, 1, 3, 0, 3, 2, //
+        4, 5, 7, 4, 7, 6,
+    };
+
+    model.parts.push_back({0, uint32_t(model.indices.size()), 0});
+    model.box = {{-halfSide, -halfSide, -halfSide}, {halfSide, halfSide, halfSide}};
+
+    return model;
+}
+
+
+static const Model standIn = cube();
+
+
+// What an object naming this model is met by: the model once it's in, the stand-in when its import
+// failed, and null while it's still importing.
+static const Model* shape(Models& models, Id asset) {
+    // find comes first, as a model whose next export is broken has a fault and still has its old
+    // triangles.
+    if (const Model* model = models.find(asset)) {
+        return model;
+    }
+
+    return models.fault(asset) ? &standIn : nullptr;
+}
+
 
 // Whether every number in the box is one that can be worked with.
 static bool finite(const Box& box) {
@@ -114,7 +163,7 @@ std::optional<Id> pick(const World& world, Models& models, const Ray& ray) {
         std::optional<double> distance;
 
         if (mesh && mesh->model) {
-            if (const Model* model = models.find(mesh->model)) {
+            if (const Model* model = shape(models, mesh->model)) {
                 distance = met(*model, at, ray);
             }
         } else {
@@ -146,7 +195,7 @@ Box bounds(const World& world, Models& models, Id object) {
         // pose comes first, as it's what throws for an ID that isn't in the world.
         Mat4 at = pose(world, id);
         const Mesh* mesh = world.read<Mesh>(id);
-        const Model* model = mesh && mesh->model ? models.find(mesh->model) : nullptr;
+        const Model* model = mesh && mesh->model ? shape(models, mesh->model) : nullptr;
 
         std::optional<Box> box;
         if (model) {

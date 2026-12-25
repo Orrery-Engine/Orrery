@@ -25,7 +25,7 @@ namespace {
 constexpr double notANumber = std::numeric_limits<double>::quiet_NaN();
 
 
-// The text of the box model that sits beside these tests, a metre each way about its origin.
+// The text of the box model that sits beside these tests, half a metre each way about its origin.
 std::string box() {
     auto file = disk::path(__FILE__).parent_path() / "models" / "box.gltf";
     std::ifstream in(file, std::ios::binary);
@@ -164,6 +164,14 @@ struct Level {
     }
 
     void light(Id id) { REQUIRE(world.add(id, "light").ok()); }
+
+    // A model whose import has failed by the time this returns.
+    Id broken() {
+        Id id = asset("notes.glb", "not a model");
+        REQUIRE_FALSE(models.wait(id).ok());
+
+        return id;
+    }
 };
 
 
@@ -190,6 +198,10 @@ Model triangles(const std::vector<Vec3>& corners) {
 
 // A ray from this point, looking down -Z.
 Ray forward(Vec3 from) { return {from, {0, 0, -1}}; }
+
+
+// A ray from 3 m above this spot on the floor, looking straight down.
+Ray downward(double x, double z) { return {{x, 3, z}, {0, -1, 0}}; }
 
 
 void check(const Box& found, Vec3 least, Vec3 most) {
@@ -353,14 +365,83 @@ TEST_CASE_FIXTURE(Level, "an importing object's bounds are its ball") {
 }
 
 
-TEST_CASE_FIXTURE(Level, "a model that failed to import isn't picked and is bounded by its ball") {
-    Id model = asset("notes.glb", "not a model");
+TEST_CASE_FIXTURE(Level, "an object whose model won't import is picked by its stand-in") {
+    Id crate = place({0, 0, -5});
+    mesh(crate, broken());
+
+    // The stand-in reaches 0.5 m either side of the origin, well past the ball's 0.125.
+    CHECK(pick(world, models, forward({0.49, 0, 0})) == crate);
+    CHECK_FALSE(pick(world, models, forward({0.51, 0, 0})));
+}
+
+
+TEST_CASE_FIXTURE(Level, "a turned stand-in is met where it has turned to") {
+    Id crate = place({0, 0, -5});
+    turn(crate, 45);
+    mesh(crate, broken());
+
+    // Seen from above, a 1 m square turned 45 degrees has its corners on the axes, half its
+    // diagonal out, which is 0.5 * sqrt 2 = 0.707. It covers the spots whose distances from the
+    // middle along X and along Z add up to no more than that.
+    double corner = 0.5 * std::sqrt(2.0);
+
+    // 0.4 and 0.4 add up to 0.8, so this is inside the square box and outside the turned one.
+    CHECK_FALSE(pick(world, models, downward(0.4, -4.6)));
+
+    // Past the square box's side at 0.5, and short of the turned one's corner.
+    CHECK(pick(world, models, downward(0.6, -5)) == crate);
+    CHECK_FALSE(pick(world, models, downward(0.72, -5)));
+
+    check(bounds(world, models, crate), {-corner, -0.5, -5 - corner}, {corner, 0.5, -5 + corner});
+}
+
+
+TEST_CASE_FIXTURE(Level, "a stand-in is stretched along the object's own axis") {
+    Id crate = place({0, 0, 0});
+    turn(crate, 30);
+    scale(crate, {4, 1, 1});
+    mesh(crate, broken());
+
+    // 4 m long, so it reaches 2 m along its own X, which points along (cos 30, 0, -sin 30).
+    Vec3 own{std::sqrt(3.0) / 2, 0, -0.5};
+    Vec3 inside = own * 1.9, past = own * 2.1;
+
+    CHECK(pick(world, models, downward(inside.x, inside.z)) == crate);
+    CHECK_FALSE(pick(world, models, downward(past.x, past.z)));
+}
+
+
+TEST_CASE_FIXTURE(Level, "a failed model's bounds are its stand-in, scaled with the object") {
+    Id crate = place({1, 2, 3});
+    scale(crate, {4, 2, 6});
+    mesh(crate, broken());
+
+    // Half of each scale either side of (1, 2, 3).
+    check(bounds(world, models, crate), {-1, 1, 0}, {3, 3, 6});
+}
+
+
+TEST_CASE_FIXTURE(Level, "a mesh naming a model the project lacks is picked by the stand-in") {
+    Id model = Id::make(Id::Kind::asset, random);
     REQUIRE_FALSE(models.wait(model).ok());
     Id crate = place({0, 0, -5});
     mesh(crate, model);
 
-    CHECK_FALSE(pick(world, models, forward({0, 0, 0})));
-    check(bounds(world, models, crate), {-0.125, -0.125, -5.125}, {0.125, 0.125, -4.875});
+    CHECK(pick(world, models, forward({0.49, 0, 0})) == crate);
+}
+
+
+TEST_CASE_FIXTURE(Level, "a model whose next export is broken is still met by its old triangles") {
+    Id model = loaded("table.gltf", table());
+    Id legs = place({0, 0, 0});
+    mesh(legs, model);
+
+    std::ofstream(root / "project/models/table.gltf", std::ios::binary) << "not a model";
+    models.changed(model);
+    REQUIRE_FALSE(models.wait(model).ok());
+
+    // A front leg, 0.9 m out, where the stand-in doesn't reach.
+    CHECK(pick(world, models, forward({0.9, 0.5, 3})) == legs);
 }
 
 
