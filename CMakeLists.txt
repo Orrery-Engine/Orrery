@@ -26,7 +26,8 @@ file(GLOB_RECURSE renderFiles CONFIGURE_DEPENDS
     engine/render/*.h engine/render/*.cpp engine/window/*.h engine/window/*.cpp)
 add_library(render STATIC ${renderFiles})
 # delayimp is what /DELAYLOAD needs to load a DLL at its first call.
-target_link_libraries(render PUBLIC engine nvrhi nvrhi_d3d12 slang dxc SDL3::SDL3 delayimp)
+target_link_libraries(render PUBLIC engine nvrhi nvrhi_d3d12 slang dxc SDL3::SDL3 delayimp
+    dxgi.lib dxguid.lib)
 # A program that draws nothing in a run, such as a runner that takes no capture, then never loads
 # these.
 target_link_options(render INTERFACE
