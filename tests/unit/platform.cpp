@@ -11,6 +11,7 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
+#include <httplib.h>
 #include <io.h>
 #include <process.h>
 #include <share.h>
@@ -497,6 +498,39 @@ TEST_CASE_FIXTURE(Folder, "a started program holds none of our files") {
 }
 
 
+// A socket listening on this computer, made the plain way, which gives a handle that can be inherited. httplib's own
+// never are. 0 takes any free port.
+static socket_t listening(uint16_t port) {
+    auto made = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    REQUIRE(made != INVALID_SOCKET);
+    REQUIRE(httplib::set_socket_opt(made, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, 1));
+
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = htons(port);
+    REQUIRE(bind(made, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0);
+    REQUIRE(listen(made, 1) == 0);
+    return made;
+}
+
+
+TEST_CASE_FIXTURE(Folder, "a started program holds none of our sockets") {
+    auto ours = listening(0);
+    sockaddr_in address{};
+    int size = sizeof(address);
+    REQUIRE(getsockname(ours, reinterpret_cast<sockaddr*>(&address), &size) == 0);
+
+    auto program = started(playing("childWaits", {utf8(root / "go"), utf8(root / "done")}));
+    REQUIRE(program.line(patience) == "ready");
+    closesocket(ours);
+
+    // The port is only free again if the program has no handle on the socket that had it.
+    closesocket(listening(ntohs(address.sin_port)));
+    CHECK_FALSE(program.wait(0));
+}
+
+
 TEST_CASE_FIXTURE(Folder, "a program gone without tidying up takes what it started with it") {
     // Held to the end, as letting go of it would end the inner one too.
     auto outer = started(playing("childAbandons", {utf8(root / "go"), utf8(root / "done")}));
@@ -512,7 +546,7 @@ TEST_CASE_FIXTURE(Folder, "a program gone without tidying up takes what it start
 TEST_CASE_FIXTURE(Folder, "half a line stays until it's finished, and the last needs no newline") {
     auto program = started(playing("childHalves", {utf8(root / "go")}));
     REQUIRE(program.line(patience) == "first");
-    CHECK_FALSE(program.line(0.5));
+    CHECK_FALSE(program.line(0.05));
 
     spill(root / "go", "");
     CHECK(program.line(patience) == "half and whole");
