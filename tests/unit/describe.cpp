@@ -1,17 +1,22 @@
 #include "describe/describe.h"
 #include "describe/builtin.h"
+#include "project/files.h"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <limits>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 using orrery::Field;
+using orrery::Id;
 using orrery::Json;
 
 TEST_CASE("a vector of the right length is accepted and made of doubles") {
@@ -47,6 +52,13 @@ TEST_CASE("a description lists every field with its kind and default") {
                                                                     "      \"default\": [1.0, 1.0, 1.0],\n"
                                                                     "      \"kind\": \"colour\"\n"
                                                                     "    },\n"
+                                                                    "    \"cone\": {\n"
+                                                                    "      \"default\": 45.0,\n"
+                                                                    "      \"kind\": \"number\",\n"
+                                                                    "      \"least\": 1.0,\n"
+                                                                    "      \"most\": 179.0,\n"
+                                                                    "      \"unit\": \"degrees\"\n"
+                                                                    "    },\n"
                                                                     "    \"kind\": {\n"
                                                                     "      \"choices\": [\n"
                                                                     "        \"point\",\n"
@@ -59,7 +71,14 @@ TEST_CASE("a description lists every field with its kind and default") {
                                                                     "    \"lumens\": {\n"
                                                                     "      \"default\": 800.0,\n"
                                                                     "      \"kind\": \"number\",\n"
-                                                                    "      \"least\": 0.0\n"
+                                                                    "      \"least\": 0.0,\n"
+                                                                    "      \"unit\": \"lm\"\n"
+                                                                    "    },\n"
+                                                                    "    \"lux\": {\n"
+                                                                    "      \"default\": 10000.0,\n"
+                                                                    "      \"kind\": \"number\",\n"
+                                                                    "      \"least\": 0.0,\n"
+                                                                    "      \"unit\": \"lux\"\n"
                                                                     "    }\n"
                                                                     "  },\n"
                                                                     "  \"name\": \"light\",\n"
@@ -297,10 +316,10 @@ TEST_CASE("a value of the wrong kind is refused with what was wanted") {
     CHECK(want("probe", "target", "7") == "an ID or null");
 }
 
-TEST_CASE("a ref takes null or any ID and passes on why text isn't one") {
+TEST_CASE("a ref takes null or an object's ID and says why text isn't one") {
     auto field = orrery::field("target", &Probe::target);
     CHECK(accepted(field, "null"));
-    CHECK(accepted(field, "\"s_7f3k2m9q4d1x\""));
+    CHECK(accepted(field, "\"e_7f3k2m9q4d1x\""));
     auto error = refusal(field, "\"lamp\"");
     auto parsed = orrery::Id::parse("lamp").error();
     CHECK(error.path == "target");
@@ -317,11 +336,13 @@ TEST_CASE("transform is described as these bytes") {
                                                                         "  \"fields\": {\n"
                                                                         "    \"position\": {\n"
                                                                         "      \"default\": [0.0, 0.0, 0.0],\n"
-                                                                        "      \"kind\": \"vec3\"\n"
+                                                                        "      \"kind\": \"vec3\",\n"
+                                                                        "      \"unit\": \"m\"\n"
                                                                         "    },\n"
                                                                         "    \"rotation\": {\n"
                                                                         "      \"default\": [0.0, 0.0, 0.0, 1.0],\n"
-                                                                        "      \"kind\": \"quat\"\n"
+                                                                        "      \"kind\": \"quat\",\n"
+                                                                        "      \"unit\": \"degrees\"\n"
                                                                         "    },\n"
                                                                         "    \"scale\": {\n"
                                                                         "      \"default\": [1.0, 1.0, 1.0],\n"
@@ -360,7 +381,7 @@ TEST_CASE("components and their fields are listed by name") {
     auto schema = everything();
     std::vector<std::string> names;
     for (auto component : schema.all()) names.push_back(component->name);
-    CHECK(names == std::vector<std::string>{"light", "probe", "transform"});
+    CHECK(names == std::vector<std::string>{"camera", "light", "mesh", "probe", "transform"});
     CHECK(std::ranges::is_sorted(schema.find("probe")->fields, {}, &Field::name));
     CHECK(schema.find("probe")->size == sizeof(Probe));
     CHECK(schema.find("probe")->align == alignof(Probe));
@@ -394,6 +415,173 @@ TEST_CASE("a struct registered under a second name is refused") {
 TEST_CASE("a ref holding a kind that doesn't exist reads as the bare number") {
     auto field = orrery::field("target", &Probe::target);
     Probe probe;
-    probe.target.bits = uint64_t{3} << 60;
-    CHECK(field.read(&probe) == Json(uint64_t{3} << 60));
+    probe.target.bits = uint64_t{4} << 60;
+    CHECK(field.read(&probe) == Json(uint64_t{4} << 60));
+}
+
+TEST_CASE("a ref refuses an ID of another kind and says which it wants") {
+    auto field = orrery::field("target", &Probe::target);
+    auto want = [&](Id::Kind target, const char* given) {
+        field.target = target;
+        auto error = refusal(field, given);
+        CHECK(error.code == "mismatch");
+        CHECK(error.path == "target");
+        return error.want;
+    };
+    CHECK(want(Id::Kind::object, "\"s_7f3k2m9q4d1x\"") == "an object's ID");
+    CHECK(want(Id::Kind::scene, "\"p_7f3k2m9q4d1x\"") == "a scene's ID");
+    CHECK(want(Id::Kind::prefab, "\"a_7f3k2m9q4d1x\"") == "a prefab's ID");
+    CHECK(want(Id::Kind::asset, "\"e_7f3k2m9q4d1x\"") == "an asset's ID");
+}
+
+TEST_CASE("a mesh's model has to be an asset") {
+    auto schema = everything();
+    auto model = schema.find("mesh")->field("model");
+    auto error = refusal(*model, "\"e_7f3k2m9q4d1x\"");
+    CHECK(error.code == "mismatch");
+    CHECK(error.want == "an asset's ID");
+    CHECK(accepted(*model, "\"a_7f3k2m9q4d1x\""));
+    CHECK(accepted(*model, "null"));
+}
+
+TEST_CASE("a description says what every kind of ref points at") {
+    auto target = orrery::field("target", &Probe::target);
+    std::vector<std::string> words;
+    for (auto kind : {Id::Kind::object, Id::Kind::scene, Id::Kind::prefab, Id::Kind::asset}) {
+        target.target = kind;
+        orrery::Component probe{"probe", "", 1, 0, 0, {target}};
+        words.push_back(orrery::describe(probe)["fields"]["target"]["target"].asText());
+    }
+    CHECK(words == std::vector<std::string>{"object", "scene", "prefab", "asset"});
+
+    auto schema = everything();
+    CHECK(orrery::describe(*schema.find("mesh"))["fields"]["model"]["target"] == Json("asset"));
+}
+
+TEST_CASE("a spot's cone outside 1 to 179 degrees is refused") {
+    auto schema = everything();
+    auto cone = schema.find("light")->field("cone");
+    CHECK(refusal(*cone, "180").code == "range");
+    CHECK(refusal(*cone, "180").want == "at most 179.0");
+    CHECK(refusal(*cone, "0.5").want == "at least 1.0");
+}
+
+TEST_CASE("camera is described as these bytes") {
+    auto schema = everything();
+    CHECK(orrery::write(orrery::describe(*schema.find("camera"))) == "{\n"
+                                                                     "  \"fields\": {\n"
+                                                                     "    \"angle\": {\n"
+                                                                     "      \"default\": 60.0,\n"
+                                                                     "      \"kind\": \"number\",\n"
+                                                                     "      \"least\": 1.0,\n"
+                                                                     "      \"most\": 179.0,\n"
+                                                                     "      \"unit\": \"degrees\"\n"
+                                                                     "    },\n"
+                                                                     "    \"exposure\": {\n"
+                                                                     "      \"default\": 5.0,\n"
+                                                                     "      \"kind\": \"number\",\n"
+                                                                     "      \"least\": -10.0,\n"
+                                                                     "      \"most\": 24.0,\n"
+                                                                     "      \"unit\": \"EV\"\n"
+                                                                     "    },\n"
+                                                                     "    \"farthest\": {\n"
+                                                                     "      \"default\": 1000.0,\n"
+                                                                     "      \"kind\": \"number\",\n"
+                                                                     "      \"least\": 0.01,\n"
+                                                                     "      \"unit\": \"m\"\n"
+                                                                     "    },\n"
+                                                                     "    \"nearest\": {\n"
+                                                                     "      \"default\": 0.1,\n"
+                                                                     "      \"kind\": \"number\",\n"
+                                                                     "      \"least\": 0.001,\n"
+                                                                     "      \"unit\": \"m\"\n"
+                                                                     "    }\n"
+                                                                     "  },\n"
+                                                                     "  \"name\": \"camera\",\n"
+                                                                     "  \"v\": 1\n"
+                                                                     "}\n");
+}
+
+TEST_CASE("the schema lists camera, light, mesh and transform") {
+    orrery::Schema schema;
+    orrery::builtin(schema);
+    std::vector<std::string> names;
+    for (auto component : schema.all()) names.push_back(component->name);
+    CHECK(names == std::vector<std::string>{"camera", "light", "mesh", "transform"});
+}
+
+TEST_CASE("each field in the table shows its unit") {
+    orrery::Schema schema;
+    orrery::builtin(schema);
+    std::map<std::string, std::string> units;
+    for (auto component : schema.all()) {
+        auto described = orrery::describe(*component);
+        for (const auto& [name, field] : described["fields"].asMap())
+            if (field.has("unit")) units[component->name + "." + name] = field["unit"].asText();
+    }
+    CHECK(units == std::map<std::string, std::string>{{"camera.angle", "degrees"},
+                                                      {"camera.exposure", "EV"},
+                                                      {"camera.farthest", "m"},
+                                                      {"camera.nearest", "m"},
+                                                      {"light.cone", "degrees"},
+                                                      {"light.lumens", "lm"},
+                                                      {"light.lux", "lux"},
+                                                      {"transform.position", "m"},
+                                                      {"transform.rotation", "degrees"}});
+}
+
+// The bytes of an object's file in the sample's one scene.
+static std::string sampleFile(const char* object) {
+    auto root = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path();
+    std::ifstream in(root / "samples" / "minimal" / "scenes" / "s_8xshnvnfwaxp" / "objects" / object, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+// Reads an object's file into the world and gives back the file that object is then written as.
+static std::string rewritten(orrery::World& world, const std::string& file) {
+    orrery::Migrations migrations;
+    auto record = orrery::readObject(file, world.schema, migrations);
+    REQUIRE(record.ok());
+    REQUIRE(orrery::put(world, record.value()).ok());
+    return orrery::writeObject(orrery::take(world, record.value().id, migrations).value());
+}
+
+TEST_CASE("a file written before lights had a cone still loads") {
+    orrery::Schema schema;
+    orrery::builtin(schema);
+    orrery::World world(schema);
+    auto room = sampleFile("e_jjm925ftyp4e.json"), lamp = sampleFile("e_kk91haf11gg0.json");
+    REQUIRE_FALSE(lamp.empty());
+
+    CHECK(rewritten(world, room) == room);
+    CHECK(rewritten(world, lamp) == lamp);
+    CHECK(world.get(Id::parse("e_kk91haf11gg0").value(), "light", "cone").value() == Json(45.0));
+}
+
+TEST_CASE("a mesh with no model is written back with no model line") {
+    orrery::Schema schema;
+    orrery::builtin(schema);
+    orrery::World world(schema);
+    std::string file = "{\n"
+                       "  \"id\": \"e_7f3k2m9q4d1x\",\n"
+                       "  \"mesh\": {},\n"
+                       "  \"name\": \"Crate\",\n"
+                       "  \"v\": 1\n"
+                       "}\n";
+    CHECK(rewritten(world, file) == file);
+}
+
+TEST_CASE("a mesh's model is one line holding the asset's ID") {
+    orrery::Schema schema;
+    orrery::builtin(schema);
+    orrery::World world(schema);
+    std::string file = "{\n"
+                       "  \"id\": \"e_7f3k2m9q4d1x\",\n"
+                       "  \"mesh\": {\n"
+                       "    \"model\": \"a_3c9d1f7b2e5h\"\n"
+                       "  },\n"
+                       "  \"name\": \"Crate\",\n"
+                       "  \"v\": 1\n"
+                       "}\n";
+    CHECK(rewritten(world, file) == file);
 }

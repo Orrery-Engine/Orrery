@@ -9,6 +9,8 @@ namespace orrery {
 constexpr std::string_view reserved[] = {"id", "name", "parent", "prefab", "overrides", "v", "notices"};
 // The kinds as a description spells them, in the order of Field::Kind.
 constexpr const char* kinds[] = {"boolean", "integer", "number", "text", "vec2", "vec3", "vec4", "quat", "colour", "ref", "choice"};
+// What a ref points at, as a description and a refusal spell it, in the order of Id::Kind.
+constexpr const char* targets[] = {"object", "scene", "prefab", "asset"};
 
 const Field* Component::field(std::string_view wanted) const {
     auto found = std::ranges::find(fields, wanted, &Field::name);
@@ -92,10 +94,17 @@ Result<Json> check(const Field& field, const Json& given) {
         if (given.isNull()) return given;
         if (!given.isText()) return mismatch("an ID or null");
         auto id = Id::parse(given.asText());
-        if (id.ok()) return given;
-        auto error = id.error();
-        error.path = field.name;
-        return error;
+        if (!id.ok()) {
+            auto error = id.error();
+            error.path = field.name;
+            return error;
+        }
+        if (id.value().kind() != field.target) {
+            std::string word = targets[static_cast<size_t>(field.target)];
+            auto article = word.front() == 'a' || word.front() == 'o' ? "an " : "a ";
+            return mismatch(article + word + "'s ID");
+        }
+        return given;
     }
     case Field::Kind::integer:
         if (!given.isInt()) return mismatch("an integer with no decimal point");
@@ -146,6 +155,8 @@ Json describe(const Component& component) {
         if (field.most) entry["most"] = bound(field, *field.most);
         if (!field.choices.empty()) entry["choices"] = Json::List(field.choices.begin(), field.choices.end());
         if (!field.note.empty()) entry["note"] = field.note;
+        if (field.kind == Field::Kind::ref) entry["target"] = targets[static_cast<size_t>(field.target)];
+        if (!field.unit.empty()) entry["unit"] = field.unit;
     }
 
     Json description;

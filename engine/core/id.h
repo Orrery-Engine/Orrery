@@ -10,9 +10,9 @@
 
 namespace orrery {
 
-// The name an object, scene or prefab keeps for good.
+// The name an object, scene, prefab or asset keeps for good.
 struct Id {
-    enum class Kind : uint8_t { object, scene, prefab };
+    enum class Kind : uint8_t { object, scene, prefab, asset };
 
     uint64_t bits = 0; // top 4 bits the kind, low 60 random
 
