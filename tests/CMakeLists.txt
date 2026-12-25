@@ -3,8 +3,8 @@
 # The test files compile with no optimising, which is where most of their compile time went. The
 # engine keeps /O2. CMake reads these flags once for a whole folder, which is why the tests have a
 # CMakeLists.txt of their own. The linker can keep a test file's copy of a function in one of our
-# headers, so a time measured in these programs is slower than the engine's: a big scene took the hub
-# three times as long to read. Take a budget's figure from orrery bench.
+# headers, so a time measured in these programs is slower than the engine's. A big scene took the
+# hub three times as long to read. Take a budget's figure from orrery bench.
 set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "/Od /DNDEBUG")
 # Beside orrery-run and the shader DLLs, where the scripts and dev.ps1 look for them.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
