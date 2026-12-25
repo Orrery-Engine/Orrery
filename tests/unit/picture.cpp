@@ -277,26 +277,9 @@ TEST_CASE("a PNG with a wrong sum on its colour profile reads") {
 
 TEST_CASE("a gamma of 1.0 in a PNG leaves its pixels as they were") {
     // Only a wrong sum on a chunk that changes no pixel is safe to let through.
-    Bytes file = edgeWith({
-        0x00,
-        0x00,
-        0x00,
-        0x04,
-        0x67,
-        0x41,
-        0x4d,
-        0x41,
-        0x00,
-        0x01,
-        0x86,
-        0xa0,
-        0x31,
-        0xe8,
-        0x96,
-        0x5f,
-    });
+    Bytes gamma{0x00, 0x00, 0x00, 0x04, 'g', 'A', 'M', 'A', 0x00, 0x01, 0x86, 0xa0, 0x31, 0xe8, 0x96, 0x5f};
 
-    CHECK(pixelsOf(file) == pixelsOf(edgePng()));
+    CHECK(pixelsOf(edgeWith(gamma)) == pixelsOf(edgePng()));
 }
 
 
