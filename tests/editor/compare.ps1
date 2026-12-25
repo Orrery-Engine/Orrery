@@ -1,6 +1,6 @@
-# Weighs the editor's letters against the approved page's, and puts the two side by side with the
-# page on the left. It's a tool and tests nothing: somebody reads what it prints and looks at what
-# it saves.
+# Weighs the editor's letters and its glass against the approved page's, and puts the two side by
+# side with the page on the left. It's a tool and tests nothing: somebody reads what it prints and
+# looks at what it saves.
 #   tests/editor/compare.ps1 [-to <folder>] [-pages <folder>]
 # Build first. The pages are the pictures that prototypes/imgui-check/page.js takes, which are left
 # in the main worktree's prototypes/imgui-check/build.
@@ -33,6 +33,26 @@ $places = [ordered]@{
     'lamp'      = 1628, 60, 88, 36
 }
 
+# Places on the glass with nothing written on them, on the page or on ours.
+$bare = [ordered]@{
+    'top middle' = 880, 140, 60, 24
+    'top right'  = 1140, 140, 60, 24
+    'middle'     = 960, 400, 60, 24
+    'left foot'  = 780, 600, 60, 24
+    'right foot' = 1150, 600, 60, 24
+}
+
+# The glass with some of the room round it.
+$glass = 564, 84, 800, 640
+
+# The icons that are in the same place on both: copy, the fold, the axes' link and the plus from
+# the inspector, and the search from the command box.
+$icons = @(
+    @('inspector', 1870, 76, 24, 24), @('inspector', 1876, 143, 24, 24),
+    @('inspector', 1622, 247, 24, 24), @('inspector', 1670, 476, 24, 24),
+    @('palette', 640, 140, 24, 24)
+)
+
 if (-not $pages) {
     $clone = Split-Path (git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir)
     $pages = "$clone\prototypes\imgui-check\build"
@@ -45,7 +65,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 
-public static class Letters {
+public static class Pictures {
     const int gap = 16;
 
     // The same part of both pictures, side by side and enlarged.
@@ -62,6 +82,42 @@ public static class Letters {
         drawing.DrawImage(ours, new Rectangle(width + gap, 0, width, height), box,
             GraphicsUnit.Pixel);
         pair.Save(path);
+    }
+
+    // Small pieces of the page in a row, and the same pieces of ours in a row under them.
+    public static void Rows(Bitmap[] pages, Bitmap ours, Rectangle[] boxes, int larger,
+        string path) {
+        int side = boxes[0].Width * larger;
+        using var rows = new Bitmap(side * boxes.Length, side * 2 + gap);
+        using var drawing = Graphics.FromImage(rows);
+        drawing.Clear(Color.White);
+        drawing.InterpolationMode = InterpolationMode.NearestNeighbor;
+        drawing.PixelOffsetMode = PixelOffsetMode.Half;
+
+        for (int index = 0; index < boxes.Length; index++) {
+            int left = index * side;
+            drawing.DrawImage(pages[index], new Rectangle(left, 0, side, side), boxes[index],
+                GraphicsUnit.Pixel);
+            drawing.DrawImage(ours, new Rectangle(left, side + gap, side, side), boxes[index],
+                GraphicsUnit.Pixel);
+        }
+        rows.Save(path);
+    }
+
+    // The average red, green and blue in a box.
+    public static double[] Mean(Bitmap from, Rectangle box) {
+        double red = 0, green = 0, blue = 0, count = box.Width * box.Height;
+
+        for (int y = box.Top; y < box.Bottom; y++) {
+            for (int x = box.Left; x < box.Right; x++) {
+                Color colour = from.GetPixel(x, y);
+                red += colour.R;
+                green += colour.G;
+                blue += colour.B;
+            }
+        }
+
+        return new[] { red / count, green / count, blue / count };
     }
 
     static double Light(Color colour) {
@@ -107,8 +163,11 @@ foreach ($scale in 1.0, 1.5) {
         $shot = "$to\sheet-$name.png"
 
         $page = "$pages\page-inspector-$look-$percent.png"
-        if (-not (Test-Path $page)) {
-            throw "There's no $page. Take the page's pictures with prototypes/imgui-check/page.js."
+        $open = "$pages\page-palette-$look-$percent.png"
+        foreach ($each in $page, $open) {
+            if (-not (Test-Path $each)) {
+                throw "There's no $each. Take the page's with prototypes/imgui-check/page.js."
+            }
         }
 
         $flags = @(if ($look -eq 'light') { '--light' })
@@ -117,23 +176,43 @@ foreach ($scale in 1.0, 1.5) {
         if ($LASTEXITCODE) { throw "orrery-editor didn't save $shot." }
 
         $theirs = [System.Drawing.Bitmap]::new($page)
+        $opened = [System.Drawing.Bitmap]::new($open)
         $ours = [System.Drawing.Bitmap]::new($shot)
         try {
             "$look at $percent%"
             foreach ($word in $words.Keys) {
                 $box = Get-Place $words[$word] $scale
-                $weight, $apart, $pageGround, $ourGround = [Letters]::Weigh($theirs, $ours, $box)
+                $weight, $apart, $pageGround, $ourGround = [Pictures]::Weigh($theirs, $ours, $box)
                 '  {0,-24} weight {1,5:p0} of the page, apart by {2,4:p0}, on {3:0} and {4:0}' -f `
                     $word, $weight, $apart, $pageGround, $ourGround
             }
 
             foreach ($place in $places.Keys) {
                 $box = Get-Place $places[$place] $scale
-                [Letters]::Pair($theirs, $ours, $box, $enlarged[$scale],
+                [Pictures]::Pair($theirs, $ours, $box, $enlarged[$scale],
                     "$to\sheet-$name-$place.png")
             }
+
+            "  the glass's red, green and blue, the page's first"
+            foreach ($place in $bare.Keys) {
+                $box = Get-Place $bare[$place] $scale
+                $their = [Pictures]::Mean($opened, $box)
+                $our = [Pictures]::Mean($ours, $box)
+                '  {0,-24} {1,5:0.0} {2,5:0.0} {3,5:0.0}   {4,5:0.0} {5,5:0.0} {6,5:0.0}' -f (
+                    @($place) + $their + $our)
+            }
+
+            $box = Get-Place $glass $scale
+            [Pictures]::Pair($opened, $ours, $box, 1, "$to\sheet-$name-glass.png")
+
+            $from = $icons | ForEach-Object {
+                if ($_[0] -eq 'inspector') { $theirs } else { $opened }
+            }
+            $boxes = $icons | ForEach-Object { Get-Place $_[1..4] $scale }
+            [Pictures]::Rows($from, $ours, $boxes, $enlarged[$scale], "$to\sheet-$name-icons.png")
         } finally {
             $theirs.Dispose()
+            $opened.Dispose()
             $ours.Dispose()
         }
     }
