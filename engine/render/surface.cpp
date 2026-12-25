@@ -2,6 +2,7 @@
 #include "render/scene.h"
 
 #include <cmath>
+#include <cstring>
 #include <utility>
 
 namespace orrery::render {
@@ -14,14 +15,28 @@ struct Instance {
     float normal[3][4];
 };
 
-
-// The camera's own axes and place in the world.
-struct Lens {
-    Vec3 axes[3]; // right, up and back
-    Vec3 position;
-};
-
 } // namespace
+
+
+Lens lens(const View& view, int width, int height) {
+    Quat turn = unit(view.rotation);
+    Lens camera{{}, view.position, {}};
+    camera.axes[0] = rotate(turn, {1, 0, 0});
+    camera.axes[1] = rotate(turn, {0, 1, 0});
+    camera.axes[2] = rotate(turn, {0, 0, 1});
+
+    // Reversed depth with no more than the near and far planes between: 1 at nearest, 0 at
+    // farthest.
+    double high = 1 / std::tan(view.angle * radiansPerDegree / 2);
+    double wide = high * height / width;
+    double deep = view.farthest - view.nearest;
+    camera.projection[0] = float(wide);
+    camera.projection[1] = float(high);
+    camera.projection[2] = float(view.nearest / deep);
+    camera.projection[3] = float(view.nearest * view.farthest / deep);
+
+    return camera;
+}
 
 
 // Where an object is for the card. It's worked out from the camera in doubles and made floats last,
@@ -62,21 +77,17 @@ static Instance place(const Mat4& pose, const Lens& camera) {
 }
 
 
-Result<Ok> surfaces(nvrhi::IDevice& device,
-                    nvrhi::ICommandList& commands, // open, and left open
-                    Scene& scene,                  // what to draw
-                    const Pipelines::Made& pipeline, Buffers& eye, const View& view) {
+Result<Instances> surfaces(nvrhi::IDevice& device,
+                           nvrhi::ICommandList& commands, // open, and left open
+                           Scene& scene,                  // what to draw
+                           const Pipelines::Made& pipeline, Buffers& eye, const View& view) {
     commands.clearTextureFloat(eye.colour, nvrhi::AllSubresources, nvrhi::Color(0));
     commands.clearTextureFloat(eye.normal, nvrhi::AllSubresources, nvrhi::Color(0));
     commands.clearTextureUInt(eye.object, nvrhi::AllSubresources, 0);
     // Nearest is 1 and farthest is 0, which spends a float's precision where a camera needs it.
     commands.clearDepthStencilTexture(eye.depth, nvrhi::AllSubresources, true, 0, false, 0);
 
-    Quat turn = unit(view.rotation);
-    Lens camera{{}, view.position};
-    camera.axes[0] = rotate(turn, {1, 0, 0});
-    camera.axes[1] = rotate(turn, {0, 1, 0});
-    camera.axes[2] = rotate(turn, {0, 0, 1});
+    Lens camera = lens(view, eye.width, eye.height);
 
     // The objects of each model, as each model is drawn once with all of them.
     std::map<Id, std::vector<std::pair<Id, const Mat4*>>> groups;
@@ -88,16 +99,24 @@ Result<Ok> surfaces(nvrhi::IDevice& device,
     std::erase_if(groups, unready);
 
     std::vector<Instance> instances;
+    Instances placed;
     eye.drawn.clear();
     for (const auto& [asset, group] : groups) {
         for (const auto& [object, pose] : group) {
             instances.push_back(place(*pose, camera));
             eye.drawn.push_back(object);
+
+            // The very matrix the surface is drawn with, so that a shadow can't disagree with the
+            // picture. A mask of 0, as it starts, is met by no ray.
+            nvrhi::rt::InstanceDesc traced;
+            std::memcpy(traced.transform, instances.back().view, sizeof(traced.transform));
+            traced.setInstanceMask(0xFF).setBLAS(scene.shapes.at(asset).traced);
+            placed.push_back(traced);
         }
     }
 
     if (instances.empty()) {
-        return Ok{};
+        return placed;
     }
 
     if (instances.size() > scene.capacity) {
@@ -128,16 +147,15 @@ Result<Ok> surfaces(nvrhi::IDevice& device,
 
     commands.writeBuffer(scene.instances, instances.data(), instances.size() * sizeof(Instance));
 
-    // Reversed depth with no more than the near and far planes between: 1 at nearest, 0 at
-    // farthest.
-    double high = 1 / std::tan(view.angle * radiansPerDegree / 2);
-    double wide = high * eye.height / eye.width;
-    double deep = view.farthest - view.nearest;
     SurfacePush push{};
-    push.projection[0] = float(wide);
-    push.projection[1] = float(high);
-    push.projection[2] = float(view.nearest / deep);
-    push.projection[3] = float(view.nearest * view.farthest / deep);
+    for (int number = 0; number < 4; number++) {
+        push.projection[number] = camera.projection[number];
+    }
+    for (int row = 0; row < 3; row++) {
+        push.axes[row][0] = float(camera.axes[row].x);
+        push.axes[row][1] = float(camera.axes[row].y);
+        push.axes[row][2] = float(camera.axes[row].z);
+    }
 
     auto whole = eye.surfaces->getFramebufferInfo().getViewport();
     for (const auto& [asset, group] : groups) {
@@ -172,7 +190,7 @@ Result<Ok> surfaces(nvrhi::IDevice& device,
         push.first += count;
     }
 
-    return Ok{};
+    return placed;
 }
 
 } // namespace orrery::render

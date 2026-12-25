@@ -136,9 +136,9 @@ TEST_CASE_FIXTURE(Drawing, "a red box in front of the "
     open();
 
     CHECK(colour(picture(), 32, 18) == std::vector<int>{255, 0, 0});
-    // There's no light yet.
+    // There's no light in the level. Its light alone is black, and lit keeps the flat colour.
     CHECK(colour(picture(Layer::lit), 32, 18) == std::vector<int>{255, 0, 0});
-    CHECK(colour(picture(Layer::light), 32, 18) == std::vector<int>{255, 0, 0});
+    CHECK(colour(picture(Layer::light), 32, 18) == std::vector<int>{0, 0, 0});
 }
 
 

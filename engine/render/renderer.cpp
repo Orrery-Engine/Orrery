@@ -55,7 +55,19 @@ static std::vector<Listed> listed() {
         nvrhi::BindingLayoutItem::Texture_SRV(2),
     };
 
-    return {surface, layer};
+    Listed light{"light", "light.slang", "vertex", "pixel"};
+    light.colours = {pictureFormat};
+    light.bindings = {
+        nvrhi::BindingLayoutItem::PushConstants(0, sizeof(LightPush)),
+        nvrhi::BindingLayoutItem::Texture_SRV(0),
+        nvrhi::BindingLayoutItem::Texture_SRV(1),
+        nvrhi::BindingLayoutItem::Texture_SRV(2),
+        nvrhi::BindingLayoutItem::Texture_SRV(3),
+        nvrhi::BindingLayoutItem::RayTracingAccelStruct(4),
+        nvrhi::BindingLayoutItem::StructuredBuffer_SRV(5),
+    };
+
+    return {surface, layer, light};
 }
 
 
@@ -208,8 +220,27 @@ std::unique_ptr<Eye> Renderer::eye(int width, int height) {
 }
 
 
-// Draws the surfaces, then puts the layer asked for in the picture. It uses only what open made, so
-// that nothing is compiled while a frame is drawn.
+// Puts an eye's colours or normals in its picture.
+static void plain(nvrhi::ICommandList& commands, // open, and left open
+                  const Pipelines::Made& pipeline, Buffers& eye, Layer layer) {
+    // The viewport and the scissor are no part of a pipeline, so every draw sets them.
+    auto whole = eye.finished->getFramebufferInfo().getViewport();
+    auto drawing = nvrhi::GraphicsState()
+                       .setPipeline(pipeline.pipeline)
+                       .setFramebuffer(eye.finished)
+                       .setViewport(nvrhi::ViewportState().addViewportAndScissorRect(whole))
+                       .addBindingSet(eye.layer);
+    commands.setGraphicsState(drawing);
+
+    LayerPush push{{background.r, background.g, background.b, background.a}, 0};
+    push.normal = layer == Layer::normal;
+    commands.setPushConstants(&push, sizeof(push));
+    commands.draw(nvrhi::DrawArguments().setVertexCount(3));
+}
+
+
+// Draws the surfaces, then lights them or puts the layer asked for in the picture. It uses only
+// what open made, so that nothing is compiled while a frame is drawn.
 Result<Ok> Renderer::draw(Eye& eye, const View& view, Layer layer) {
     nvrhi::IDevice& device = *inside->device.nvrhi;
     nvrhi::ICommandList& commands = *inside->commands;
@@ -226,19 +257,25 @@ Result<Ok> Renderer::draw(Eye& eye, const View& view, Layer layer) {
         return direct3d::removed(device).value_or(filled.error());
     }
 
-    // The viewport and the scissor are no part of a pipeline, so every draw sets them.
-    auto whole = buffers.finished->getFramebufferInfo().getViewport();
-    auto drawing = nvrhi::GraphicsState()
-                       .setPipeline(inside->pipelines.find("layer").pipeline)
-                       .setFramebuffer(buffers.finished)
-                       .setViewport(nvrhi::ViewportState().addViewportAndScissorRect(whole))
-                       .addBindingSet(buffers.layer);
-    commands.setGraphicsState(drawing);
+    // Lamps light nothing until job 49, so until then a level with no sun shows its flat colours as
+    // lit, or a room with only lamps would be black. Job 49 takes this out.
+    bool flat = layer == Layer::lit && inside->scene.suns.empty();
 
-    LayerPush push{{background.r, background.g, background.b, background.a}, 0};
-    push.normal = layer == Layer::normal;
-    commands.setPushConstants(&push, sizeof(push));
-    commands.draw(nvrhi::DrawArguments().setVertexCount(3));
+    // With nothing drawn there's nothing to light or to trace, and the layer pass leaves the
+    // picture blank.
+    bool lit = (layer == Layer::lit || layer == Layer::light) && !flat && !filled.value().empty();
+    if (lit) {
+        const auto& lighting = inside->pipelines.find("light");
+        const auto& placed = filled.value();
+        auto shone = light(device, commands, inside->scene, lighting, buffers, view, placed);
+        if (!shone.ok()) {
+            run(device, commands);
+            return direct3d::removed(device).value_or(shone.error());
+        }
+    } else {
+        plain(commands, inside->pipelines.find("layer"), buffers, layer);
+    }
+
     run(device, commands);
     if (auto gone = direct3d::removed(device)) {
         return *gone;
