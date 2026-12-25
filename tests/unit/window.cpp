@@ -11,6 +11,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -19,6 +20,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace platform = orrery::platform;
@@ -752,12 +754,35 @@ static platform::Program hold(Window& window, const Signal& signal) {
         window.poll();
         said = program.line(0.01);
     }
-    REQUIRE(said == "holding");
+    REQUIRE(said.value_or("nothing") == "holding");
     return program;
 }
 
 
+// Waits until no other run on the machine is holding a title bar, and gives back the turn. They
+// share one desktop, where a hold that starts in one program ends a hold already going in another.
+static platform::Lock turn() {
+    // No process ID, as every run has to find the same file.
+    files::path file = files::temp_directory_path() / "orrery title bar";
+    double deadline = platform::now() + hang;
+
+    auto taken = platform::lock(file);
+    if (!taken.ok()) {
+        MESSAGE("Waiting for another run to let go of its title bar.");
+    }
+
+    while (!taken.ok() && platform::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        taken = platform::lock(file);
+    }
+
+    REQUIRE(taken.ok());
+    return std::move(taken.value());
+}
+
+
 TEST_CASE("a held title bar leaves poll alone" * needsWindow) {
+    auto held = turn();
     auto window = open();
     window->poll();
     Signal signal;
@@ -768,12 +793,13 @@ TEST_CASE("a held title bar leaves poll alone" * needsWindow) {
     }
     signal.give();
 
-    CHECK(program.line(hang) == "still held");
+    CHECK(answer(program) == "still held");
     CHECK(program.wait(hang) == 0);
 }
 
 
 TEST_CASE("what happens during a hold is heard before it ends" * needsWindow) {
+    auto held = turn();
     auto window = open();
     window->poll();
     Signal signal;
@@ -784,12 +810,13 @@ TEST_CASE("what happens during a hold is heard before it ends" * needsWindow) {
     until(*window, Input::Kind::close);
     signal.give();
 
-    CHECK(program.line(hang) == "still held");
+    CHECK(answer(program) == "still held");
     CHECK(program.wait(hang) == 0);
 }
 
 
 TEST_CASE("a window closed during a hold doesn't wait for the person" * needsWindow) {
+    auto held = turn();
     auto window = open();
     Signal signal;
     auto program = hold(*window, signal);
@@ -804,6 +831,6 @@ if ($user::IsWindow($window)) { 'there' } else { 'gone' }
     window.reset();
     signal.give();
 
-    CHECK(program.line(hang) == "still held");
+    CHECK(answer(program) == "still held");
     CHECK(gone.line(hang) == "gone");
 }
