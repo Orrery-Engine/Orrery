@@ -1,5 +1,6 @@
 // orrery, the command line. With a hub running it sends the command there. With none it opens the project itself, holding
 // the claim when the command writes. Results go to stdout and errors to stderr, both as JSON, and it exits with 0 or 1.
+// capture also exits with 2, when there's no graphics card to take the picture on.
 
 #include "bench/bench.h"
 #include "capture.h"
