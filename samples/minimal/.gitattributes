@@ -1,1 +1,5 @@
 *.json text eol=lf
+*.glb binary
+*.png binary
+*.jpg binary
+*.gltf text eol=lf

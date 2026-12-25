@@ -117,7 +117,8 @@ void Hub::rescan() {
     for (const auto& document : documents) {
         if (document.kind != "scene") continue;
         // A folder that can't be listed still has the files the hub knows of looked at.
-        if (auto listed = project.objects(document.scene); listed.ok()) objects.insert(listed.value().begin(), listed.value().end());
+        if (auto listed = project.objects(document.scene); listed.ok())
+            objects.insert(listed.value().files.begin(), listed.value().files.end());
     }
     {
         std::lock_guard lock(guard);
@@ -173,7 +174,9 @@ void Hub::reconcile(const std::vector<Project::Document>& documents, std::set<di
         }
         // Without the lock, so that makers aren't held up by the reading.
         std::vector<Entry> entries(batch.size());
-        each(batch.size(), [&](size_t index) { entries[index] = checkObject(project, batch[index], schema, migrations); });
+        // text and not object, as nobody has asked about links in a path the watcher gave.
+        each(batch.size(),
+             [&](size_t index) { entries[index] = checkObject(batch[index], project.text(batch[index]), schema, migrations); });
 
         std::lock_guard lock(guard);
         pending.clear();

@@ -1,6 +1,7 @@
 #include "project/project.h"
 #include "core/platform.h"
 #include "describe/builtin.h"
+#include "project/validate.h"
 
 #include <doctest/doctest.h>
 
@@ -14,8 +15,10 @@
 #include <share.h>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
+using orrery::Asset;
 using orrery::Id;
 using orrery::Project;
 using orrery::Record;
@@ -127,7 +130,7 @@ TEST_CASE_FIXTURE(Folders, "a new project has the settings, the ignore rule and 
     auto project = Project::create(folder, "Low Water", migrations).value();
     CHECK(slurp(folder / "project.json") == "{\n  \"name\": \"Low Water\",\n  \"v\": 1\n}\n");
     CHECK(slurp(folder / "settings/simulation.json") == "{\n  \"seed\": 1,\n  \"tickRate\": 60,\n  \"v\": 1\n}\n");
-    CHECK(slurp(folder / ".gitattributes") == "*.json text eol=lf\n");
+    CHECK(slurp(folder / ".gitattributes") == "*.json text eol=lf\n*.glb binary\n*.png binary\n*.jpg binary\n*.gltf text eol=lf\n");
     CHECK(slurp(folder / ".gitignore") == ".orrery/\n");
     CHECK(project.root() == folder);
 }
@@ -232,10 +235,19 @@ TEST_CASE_FIXTURE(Folders, "sweeping removes only the temporary files the projec
                                   folder / "settings/simulation.json.tmp",
                                   folder / "scenes" / scene.text() / "scene.json.tmp",
                                   unfinished / "scene.json.tmp",
-                                  objects / "e_2b8d1x0c9k3m.json.tmp"};
-    std::vector<files::path> theirs{
-        folder / "notes.tmp",       folder / "settings/mine.json.tmp",   folder / "scenes/drafts/scene.json.tmp", objects / "notes.tmp",
-        objects / "notes.json.tmp", objects / "s_2b8d1x0c9k3m.json.tmp", objects / "e_2b8d1x0c9k3m.txt.tmp"};
+                                  objects / "e_2b8d1x0c9k3m.json.tmp",
+                                  folder / "models/box.glb.json.tmp",
+                                  folder / "models/old/LAMP.GLTF.json.tmp"};
+    std::vector<files::path> theirs{folder / "models/notes.json.tmp",
+                                    folder / "models/box.glb.tmp",
+                                    folder / "models/box.glb.txt.tmp",
+                                    folder / "notes.tmp",
+                                    folder / "settings/mine.json.tmp",
+                                    folder / "scenes/drafts/scene.json.tmp",
+                                    objects / "notes.tmp",
+                                    objects / "notes.json.tmp",
+                                    objects / "s_2b8d1x0c9k3m.json.tmp",
+                                    objects / "e_2b8d1x0c9k3m.txt.tmp"};
     for (const auto& file : ours) spill(file, "left");
     for (const auto& file : theirs) spill(file, "mine");
 
@@ -539,4 +551,207 @@ TEST_CASE_FIXTURE(Folders, "a scene or settings file from a newer Orrery is not 
     REQUIRE(project.scenes(migrations).size() == 1);
     CHECK(project.scenes(migrations)[0].name == "");
     CHECK(project.settings("simulation", migrations)["tickRate"] == orrery::Json(60));
+}
+
+
+// The text of the small file that holds a model's ID.
+static std::string small(const char* identity) { return "{\n  \"id\": \"" + std::string(identity) + "\",\n  \"v\": 1\n}\n"; }
+
+
+static Asset asset(const files::path& file) { return {id("a_2b8d1x0c9k3m"), file}; }
+
+
+TEST_CASE_FIXTURE(Folders, "adding a model writes its ID beside it") {
+    auto project = Project::create(folder, "Test", migrations).value();
+    spill(folder / "models/box.glb", "model");
+
+    REQUIRE(project.addAsset(asset("models/box.glb")).ok());
+
+    CHECK(slurp(folder / "models/box.glb.json") == small("a_2b8d1x0c9k3m"));
+    CHECK(slurp(folder / "models/box.glb") == "model");
+}
+
+
+TEST_CASE_FIXTURE(Folders, "a path that climbs out of the project is refused") {
+    auto project = Project::create(folder / "project", "Test", migrations).value();
+    spill(folder / "box.glb", "outside");
+
+    for (auto path : {"../box.glb", "C:/box.glb", "/box.glb"}) {
+        CAPTURE(path);
+        refused(project.addAsset(asset(path)), "invalid", path);
+    }
+}
+
+
+TEST_CASE_FIXTURE(Folders, "a path that Windows would read another way is refused and changes nothing") {
+    using namespace std::string_literals;
+
+    // A model and its ID inside the project, and another pair beside it, for a bad path to hit.
+    auto root = folder / "project";
+    auto project = Project::create(root, "Test", migrations).value();
+    for (auto model : {root / "models/box.glb", root / "models/sub/box.glb", folder / "box.glb"}) {
+        spill(model, "model");
+        spill(files::path(model) += ".json", small("a_7f3k2m9q4d1x"));
+    }
+    auto before = snapshot(folder);
+
+    // Each with how a refusal spells it.
+    const std::pair<std::wstring, std::string> paths[] = {
+        {L"../box.glb", "../box.glb"},
+        {L"C:/box.glb", "C:/box.glb"},
+        {L"/box.glb", "/box.glb"},
+        {L"//server/share/box.glb", "//server/share/box.glb"},
+        {L"models\\box.glb", "models/box.glb"},
+        {L"models/box.glb:other", "models/box.glb:other"},
+        {L"models/box.glb\0.glb"s, "models/box.glb\0.glb"s},
+        {L"models/box\x1f.glb", "models/box\x1f.glb"},
+        {L"models/box.glb.", "models/box.glb."},
+        {L"models/box.glb ", "models/box.glb "},
+        {L"models/sub./box.glb", "models/sub./box.glb"},
+        {L"models/sub /box.glb", "models/sub /box.glb"},
+        {L"models/./box.glb", "models/./box.glb"},
+        {L"models/sub/../box.glb", "models/sub/../box.glb"},
+        {L"models//box.glb", "models//box.glb"},
+        {L"models/sub//box.glb", "models/sub//box.glb"},
+        {L"models/box.glb/", "models/box.glb/"},
+        {L"..", ".."},
+        {L"box.glb", "box.glb"},
+        {L"settings/box.glb", "settings/box.glb"},
+    };
+    for (const auto& [path, spelled] : paths) {
+        CAPTURE(spelled);
+        refused(project.addAsset(asset(path)), "invalid", spelled);
+        refused(project.eraseAsset(path), "invalid", spelled);
+        CHECK(snapshot(folder) == before);
+    }
+}
+
+
+TEST_CASE_FIXTURE(Folders, "a file that isn't a model is refused") {
+    auto project = Project::create(folder, "Test", migrations).value();
+    spill(folder / "notes.txt", "mine");
+    spill(folder / "models/notes.txt", "mine");
+
+    refused(project.addAsset(asset("notes.txt")), "mismatch", "notes.txt");
+    refused(project.addAsset(asset("models/notes.txt")), "mismatch", "models/notes.txt");
+    CHECK_FALSE(files::exists(folder / "models/notes.txt.json"));
+}
+
+
+TEST_CASE_FIXTURE(Folders, "erasing something that isn't a model is refused and its json stays") {
+    auto project = Project::create(folder, "Test", migrations).value();
+    spill(folder / "models/readme.json", "mine");
+    auto before = snapshot(folder);
+
+    refused(project.eraseAsset("project"), "mismatch", "project");
+    refused(project.eraseAsset("models/readme"), "mismatch", "models/readme");
+    CHECK(snapshot(folder) == before);
+}
+
+
+TEST_CASE_FIXTURE(Folders, "a model added twice is refused the second time") {
+    auto project = Project::create(folder, "Test", migrations).value();
+    spill(folder / "models/box.glb", "model");
+    REQUIRE(project.addAsset(asset("models/box.glb")).ok());
+
+    refused(project.addAsset({id("a_7f3k2m9q4d1x"), "models/box.glb"}), "taken", "models/box.glb");
+    CHECK(slurp(folder / "models/box.glb.json") == small("a_2b8d1x0c9k3m"));
+}
+
+
+TEST_CASE_FIXTURE(Folders, "a broken small file is never written over") {
+    auto project = Project::create(folder, "Test", migrations).value();
+    spill(folder / "models/box.glb", "model");
+    spill(folder / "models/box.glb.json", "{ not json");
+
+    refused(project.addAsset(asset("models/box.glb")), "taken", "models/box.glb");
+    CHECK(slurp(folder / "models/box.glb.json") == "{ not json");
+}
+
+
+TEST_CASE_FIXTURE(Folders, "a model is added only by the name it has on disk") {
+    auto project = Project::create(folder, "Test", migrations).value();
+    spill(folder / "models/BOX.GLB", "model");
+    files::create_directories(folder / "models/folder.glb");
+
+    for (auto path : {"models/box.glb", "models/gone.glb", "models/folder.glb", "models/BOX.GLB/inner.glb"}) {
+        CAPTURE(path);
+        refused(project.addAsset(asset(path)), "notFound", path);
+    }
+    CHECK_FALSE(files::exists(folder / "models/BOX.GLB.json"));
+    CHECK(project.addAsset(asset("models/BOX.GLB")).ok());
+}
+
+
+TEST_CASE_FIXTURE(Folders, "erasing a model's ID leaves its source") {
+    auto project = Project::create(folder, "Test", migrations).value();
+    spill(folder / "models/box.glb", "model");
+    REQUIRE(project.addAsset(asset("models/box.glb")).ok());
+    REQUIRE(files::exists(folder / "models/box.glb.json"));
+
+    CHECK(project.eraseAsset("models/box.glb").ok());
+    CHECK_FALSE(files::exists(folder / "models/box.glb.json"));
+    CHECK(slurp(folder / "models/box.glb") == "model");
+    CHECK(project.eraseAsset("models/box.glb").ok());
+}
+
+
+TEST_CASE_FIXTURE(Folders, "a listed model in a folder can be erased by the file it's listed with") {
+    auto project = Project::create(folder, "Test", migrations).value();
+    files::path file = u8"models/old lamps/灯 one.gltf";
+    spill(folder / file, "model");
+    REQUIRE(project.addAsset(asset(file)).ok());
+
+    auto listed = project.assets(migrations);
+    REQUIRE(listed.size() == 1);
+    CHECK(listed[0].id == id("a_2b8d1x0c9k3m"));
+    CHECK(listed[0].file.native() == L"models/old lamps/\u706F one.gltf");
+
+    CHECK(project.eraseAsset(listed[0].file).ok());
+    CHECK(project.assets(migrations).empty());
+}
+
+
+TEST_CASE_FIXTURE(Folders, "models list by ID, then by file when two have one ID") {
+    auto project = Project::create(folder, "Test", migrations).value();
+    spill(folder / "models/a.glb.json", small("a_9zzzzzzzzzzz"));
+    spill(folder / "models/c.glb.json", small("a_1aaaaaaaaaaa"));
+    spill(folder / "models/b/copy.glb.json", small("a_1aaaaaaaaaaa"));
+
+    // None of them has its source, and each ID is still taken.
+    auto listed = project.assets(migrations);
+    REQUIRE(listed.size() == 3);
+    CHECK(listed[0].file == "models/b/copy.glb");
+    CHECK(listed[1].file == "models/c.glb");
+    CHECK(listed[2].file == "models/a.glb");
+}
+
+
+TEST_CASE_FIXTURE(Folders, "a small file that can't be used is passed over and the others still list") {
+    auto project = Project::create(folder, "Test", migrations).value();
+    spill(folder / "models/broken.glb.json", "{ not json");
+    spill(folder / "models/object.glb.json", small("e_7f3k2m9q4d1x"));
+    spill(folder / "models/newer.glb.json", "{\"id\": \"a_7f3k2m9q4d1x\", \"v\": 9}");
+    spill(folder / "models/readme.json", small("a_1aaaaaaaaaaa"));
+    spill(folder / "models/good.glb.json", small("a_2b8d1x0c9k3m"));
+    auto before = snapshot(folder);
+
+    auto listed = project.assets(migrations);
+    REQUIRE(listed.size() == 1);
+    CHECK(listed[0].file == "models/good.glb");
+    CHECK(snapshot(folder) == before);
+}
+
+
+TEST_CASE_FIXTURE(Folders, "an old small file is lifted as it's read and stays old on disk") {
+    auto project = Project::create(folder, "Test", migrations).value();
+    spill(folder / "models/box.glb.json", "{\"name\": \"a_2b8d1x0c9k3m\", \"v\": 1}");
+    migrations.add("asset", 1, [](orrery::Json& file) {
+        file["id"] = file["name"];
+        file.erase("name");
+    });
+    auto before = snapshot(folder);
+
+    CHECK(project.assets(migrations).size() == 1);
+    CHECK(snapshot(folder) == before);
 }

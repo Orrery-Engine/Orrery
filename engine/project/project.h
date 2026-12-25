@@ -20,9 +20,25 @@ struct Scene {
     std::string name; // empty when its scene.json can't be read
 };
 
+// A model's source file, from the root with forward slashes, and the ID that stays with it.
+struct Asset {
+    Id id;
+    std::filesystem::path file;
+};
+
+
+// A scene's object files by name, each from the root. A link among them isn't to be read, so it's a
+// refusal here, made when the folder was listed.
+struct Objects {
+    std::vector<std::filesystem::path> files;
+    std::vector<Error> links;
+};
+
+
 // A project on disk, as a folder of small files. Every file is written beside its target and swapped in, so a program killed
 // partway leaves the old file or the new one. The path in an Error is relative to the root, with forward slashes. Opening
-// and reading never change the disk.
+// and reading never change the disk. Nothing is read, written or deleted through a link or a junction below the root: that's
+// refused as invalid with the link in path, and what gives back no Result acts as though nothing were there.
 class Project {
 public:
     // Refuses with taken when a file it would write is there already.
@@ -42,6 +58,13 @@ public:
     Result<Prefab> prefab(Id id, const Schema& schema, const Migrations& migrations) const;
     Result<Ok> savePrefab(const Prefab& prefab);
     Result<Ok> erasePrefab(Id id);
+    // The models that have an ID, by ID and then by file. One whose source has gone is still listed,
+    // as its ID is still taken. A small file that can't be read is passed over.
+    std::vector<Asset> assets(const Migrations& migrations) const;
+    // Writes the small file beside the source, which holds the ID.
+    Result<Ok> addAsset(const Asset& asset);
+    // Removes the small file and leaves the source. Fine when there's none.
+    Result<Ok> eraseAsset(const std::filesystem::path& file);
     // A key the file lacks, or holds a refused value for, has its default. So does every key when the file is absent or can't
     // be used.
     Json settings(std::string_view topic, const Migrations& migrations) const;
@@ -58,14 +81,20 @@ public:
         Id scene; // the folder's, for a scene.json
     };
     struct Contents {
-        // project.json, the settings, the prefabs, then a scene.json for every folder named by a scene ID, whether it's there or not.
+        // project.json, the settings, the prefabs, the models' small files by file, then a scene.json for every folder named by a
+        // scene ID, whether it's there or not.
         std::vector<Document> documents;
         // Folders that couldn't be listed, and ones with a scene.json that aren't named by a scene ID. Each path is the folder.
         std::vector<Error> faults;
+        // Every link among the project's files, by path, which is the link.
+        std::vector<Error> links;
     };
     Contents contents() const;
-    // The object files of a scene, by name. None when there's no folder for them, as Git drops empty ones.
-    Result<std::vector<std::filesystem::path>> objects(Id scene) const;
+    // The object files of a scene. None when there's no folder for them, as Git drops empty ones.
+    Result<Objects> objects(Id scene) const;
+    // The text of one of those files. Its folders and itself were asked about links as they were
+    // listed, so they aren't again, which a big scene would feel.
+    Result<std::string> object(const std::filesystem::path& file) const;
     static std::filesystem::path sceneFile(Id scene);                  // from the root
     static std::filesystem::path prefabFile(Id prefab);                // from the root
     Result<std::string> text(const std::filesystem::path& file) const; // notFound when it isn't there

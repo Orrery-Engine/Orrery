@@ -44,11 +44,13 @@ struct Entry {
     Id parent() const { return reading ? reading->record.parent : Id{}; }
 };
 
-// The checks on one object's file, though not those that need its prefab, and on a prefab's file, project.json, a scene.json or a
-// settings file. path is from the root.
-Entry checkObject(const Project& project, const std::filesystem::path& path, const Schema& schema, const Migrations& migrations);
+// The checks on one object's file, though not those that need its prefab. path is from the root, and
+// text is what the caller read there, or the refusal it got. The caller reads, as only it knows
+// whether links on the way have been asked about.
+Entry checkObject(const std::filesystem::path& path, const Result<std::string>& text, const Schema& schema, const Migrations& migrations);
 // Holds an instance to its prefab, adding what's wrong to object and noting what its inner objects take.
 void fit(const Project& project, Entry& object, const Prefabs& prefabs, const Schema& schema);
+// The checks on a prefab's file, and on project.json, a scene.json or a settings file.
 void checkPrefab(const Project& project, const std::filesystem::path& path, const Schema& schema, const Migrations& migrations,
                  std::vector<Problem>& problems);
 void checkDocument(const Project& project, const Project::Document& document, const Migrations& migrations, std::vector<Problem>& problems);
