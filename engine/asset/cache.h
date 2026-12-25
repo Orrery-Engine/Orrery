@@ -11,7 +11,8 @@
 
 namespace orrery {
 
-// Files every workspace on this machine shares. An entry is written once and read many times.
+// Files every workspace on this machine shares, one for each key. Keeping different bytes under a
+// key replaces what was there.
 class Cache {
 public:
     explicit Cache(std::filesystem::path folder);
@@ -20,6 +21,11 @@ public:
     // opened, invalid for a key that key() wouldn't write.
     Result<std::vector<uint8_t>> find(std::string_view key) const;
 
+    // Keeps bytes under a key. An entry that already holds exactly these is left alone and that's
+    // ok, even while somebody reads it. Anything else there, whole or damaged, is replaced. While a
+    // reader holds it, or it's read-only, replacing is tried again for a short while and then gives
+    // back busy, with the old entry as it was. invalid for a key that key() wouldn't write, or when
+    // the entry can't be written. notFound when the new copy goes missing before it's swapped in.
     Result<Ok> keep(std::string_view key, std::span<const uint8_t> bytes);
 
 private:

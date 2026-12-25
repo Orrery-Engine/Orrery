@@ -167,9 +167,7 @@ Result<std::vector<uint8_t>> Cache::find(std::string_view key) const {
 
 
 // Writes an entry beside its place and swaps it in, so that a reader finds all of it or none.
-// Windows won't replace a file that's open. While a reader holds the entry this tries again for a
-// short while, and then gives back busy and leaves the old entry as it was. An entry that already
-// holds these bytes is left alone, whoever has it open.
+// Windows won't replace a file that's open, so the swap is tried again while a reader has it.
 Result<Ok> Cache::keep(std::string_view key, std::span<const uint8_t> bytes) {
     auto usable = check(key);
     if (!usable.ok()) {
