@@ -1,7 +1,11 @@
 // Stage 0's pass mark: eight makers writing one scene at once through one hub, with every command
-// answered and every value somebody lost told to them once.
+// answered and every value somebody lost told to them once. The hub's watcher is on, as it is in
+// orrery-hub, and it mustn't take any of the hub's own saves for an edit by hand.
+
+#include "../unit/desk.h"
 
 #include "hub/server.h"
+#include "hub/watch.h"
 
 #include "core/platform.h"
 #include "describe/builtin.h"
@@ -12,6 +16,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <future>
 #include <iterator>
@@ -39,8 +44,13 @@ constexpr int appliedCount = makerCount * commandCount - badCount;
 
 const std::string token = "these-words-stand-in-for-a-token";
 
+// The longest the hub gets to take in an edit by hand. The watch waits 50 ms for a file to go
+// still, and the rest is room for a busy machine.
+constexpr std::chrono::milliseconds patience{5000};
 
-// The sample's scene holding 64 lamps of our own, with a hub over it and a server over that.
+
+// The sample's scene holding 64 lamps of our own, with a hub over it, and a watch and a server over
+// that.
 struct Crowd {
     files::path folder = files::temp_directory_path() / ("orrery makers " + std::to_string(orrery::platform::pid()));
     orrery::Schema schema;
@@ -48,7 +58,8 @@ struct Crowd {
     const Id scene = Id::parse("s_8xshnvnfwaxp").value();
     std::vector<std::string> objects;
     std::unique_ptr<orrery::Hub> hub;
-    std::unique_ptr<orrery::Server> server; // after hub, so that it goes first
+    std::unique_ptr<orrery::Watch> watch;
+    std::unique_ptr<orrery::Server> server;
     int port = 0;
 
     Crowd() {
@@ -72,12 +83,14 @@ struct Crowd {
         }
 
         hub = std::move(orrery::Hub::open(folder, schema, migrations).value());
+        watch = std::move(orrery::Watch::open(*hub, folder).value());
         server = std::make_unique<orrery::Server>(*hub, token);
         port = server->listen().value();
     }
 
     ~Crowd() {
         server.reset();
+        watch.reset();
         hub.reset();
         std::error_code ignored;
         files::remove_all(folder, ignored);
@@ -215,6 +228,32 @@ TEST_CASE_FIXTURE(Crowd, "eight makers edit one scene at once and every command 
     REQUIRE(applied.size() == appliedCount);
     CHECK(applied.begin()->first == 1);
     CHECK(applied.rbegin()->first == appliedCount);
+
+    // The watch has been hearing the hub's own saves all along. An edit by hand marks the end of
+    // them: once the hub has it, the watch has shown it was listening and is past what came before.
+    const std::string marked = objects.back();
+    const auto file = folder / "scenes" / scene.text() / "objects" / (marked + ".json");
+    Json edited = orrery::parse(slurp(file)).value();
+    edited["name"] = "Renamed by hand";
+    const uint64_t since = hub->seq();
+    spill(file, orrery::write(edited));
+    REQUIRE(send("reader", "changes", Json::Map{{"since", since}, {"wait", patience.count()}}).ok());
+
+    auto logged = send("reader", "changes", Json::Map{{"since", 0}});
+    REQUIRE(logged.ok());
+    const auto& changes = logged.value()["changes"].asList();
+    std::vector<std::string> mistaken; // the hub's own saves taken for edits, by object and path
+    for (const auto& change : changes) {
+        const Json& params = change["params"];
+        const bool ours = params["id"] == Json(marked) && params["path"] == Json("name");
+        if (change["maker"] == Json("outside") && !ours) {
+            mistaken.push_back(orrery::write(params["id"]) + " " + orrery::write(params["path"]));
+        }
+    }
+    INFO("first save taken for an edit: ", mistaken.empty() ? "" : mistaken.front());
+    CHECK(mistaken.size() == 0);
+    CHECK(changes.size() == appliedCount + 1);
+    CHECK(changes.back()["maker"] == Json("outside"));
 
     // A notice comes on whatever its maker is answered next, so some are still waiting.
     for (int maker = 0; maker < makerCount; maker++) {
