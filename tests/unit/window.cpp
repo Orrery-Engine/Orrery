@@ -99,14 +99,27 @@ static std::string variable(const char* name) {
 
 // Whether a case may take the keyboard from whoever is at the machine.
 static bool keyboard() {
-    return variable("GITHUB_ACTIONS") == "true" || variable("ORRERY_TAKE_KEYBOARD") == "1";
+    if (variable("GITHUB_ACTIONS") == "true") {
+        return true;
+    }
+
+    return variable("ORRERY_TAKE_KEYBOARD") == "1";
 }
+
+
+// What a case is left out for: a machine that can't open a window, or a keyboard it may not take.
+static const doctest::skip needsWindow(!Window::possible());
+static const doctest::skip needsFront(!Window::possible() || !keyboard());
+
+// The clipboard may hold somebody's password, so its case runs only on GitHub's machines. Never set
+// GITHUB_ACTIONS to run it anywhere else.
+static const doctest::skip needsGitHub(!Window::possible() || variable("GITHUB_ACTIONS") != "true");
 
 
 // Starts PowerShell on a script about a window.
 static platform::Program script(const Window& window, const std::string& body) {
-    auto powershell =
-        files::path(variable("windir")) / "System32/WindowsPowerShell/v1.0/powershell.exe";
+    files::path windows = variable("windir");
+    auto powershell = windows / "System32/WindowsPowerShell/v1.0/powershell.exe";
     auto number = std::to_string(reinterpret_cast<std::uintptr_t>(window.handle()));
     std::string whole = "$window = " + number + "\n" + prelude + body;
 
@@ -142,8 +155,9 @@ static std::unique_ptr<Window> open(int width = 640, int height = 360) {
 
 // How many of the inputs are of this kind.
 static int count(const std::vector<Input>& inputs, Input::Kind kind) {
-    return static_cast<int>(std::count_if(inputs.begin(), inputs.end(),
-                                          [&](const Input& input) { return input.kind == kind; }));
+    auto same = [&](const Input& input) { return input.kind == kind; };
+
+    return static_cast<int>(std::count_if(inputs.begin(), inputs.end(), same));
 }
 
 
@@ -163,7 +177,7 @@ static std::vector<Input> until(Window& window, Input::Kind kind) {
 }
 
 
-TEST_CASE("a window opened 640 by 360 is that many pixels" * doctest::skip(!Window::possible())) {
+TEST_CASE("a window opened 640 by 360 is that many pixels" * needsWindow) {
     auto window = open();
 
     CHECK(window->width() == 640);
@@ -179,7 +193,7 @@ $null = $user::GetClientRect($window, [ref]$rect)
 }
 
 
-TEST_CASE("closing a window gives one close" * doctest::skip(!Window::possible())) {
+TEST_CASE("closing a window gives one close" * needsWindow) {
     auto window = open();
     window->poll();
 
@@ -206,7 +220,7 @@ $null = $user::PostMessage($window, 0x10, 0, 0)
 )~";
 
 
-TEST_CASE("a close sent while the window is busy is heard" * doctest::skip(!Window::possible())) {
+TEST_CASE("a close sent while the window is busy is heard" * needsWindow) {
     auto window = open();
     window->poll();
 
@@ -228,7 +242,7 @@ $null = $user::SetWindowPos($window, 0, 0, 0, $wide, $high, 0x16)
 )~";
 
 
-TEST_CASE("a window made smaller gives its new size" * doctest::skip(!Window::possible())) {
+TEST_CASE("a window made smaller gives its new size" * needsWindow) {
     auto window = open();
     window->poll();
 
@@ -246,7 +260,7 @@ TEST_CASE("a window made smaller gives its new size" * doctest::skip(!Window::po
 }
 
 
-TEST_CASE("a minimised window is 0 by 0 until it comes back" * doctest::skip(!Window::possible())) {
+TEST_CASE("a minimised window is 0 by 0 until it comes back" * needsWindow) {
     auto window = open();
     window->poll();
 
@@ -298,8 +312,7 @@ static void front(Window& window) {
 }
 
 
-TEST_CASE("a window gives front when it comes forward and when it goes back" *
-          doctest::skip(!Window::possible() || !keyboard())) {
+TEST_CASE("a window gives front when it comes forward and when it goes back" * needsFront) {
     auto first = open();
     auto second = open();
     first->poll();
@@ -343,8 +356,7 @@ Send 0x10 0 0
 }
 
 
-TEST_CASE("a moved and clicked mouse says where, which button and how many clicks" *
-          doctest::skip(!Window::possible())) {
+TEST_CASE("a moved and clicked mouse says where, which button and how many clicks" * needsWindow) {
     auto window = open();
     window->poll();
 
@@ -382,8 +394,7 @@ Send 0x20C 0x10000 (At 100 50)
 }
 
 
-TEST_CASE("a pointer held down is followed past the left edge" *
-          doctest::skip(!Window::possible())) {
+TEST_CASE("a pointer held down is followed past the left edge" * needsWindow) {
     auto window = open();
     window->poll();
 
@@ -395,13 +406,12 @@ Send 0x202 0 (At -20 50)
 )~");
 
     auto pointers = only(heard, Input::Kind::pointer);
-    CHECK(std::any_of(pointers.begin(), pointers.end(),
-                      [](const Input& pointer) { return pointer.x == -20; }));
+    auto outside = [](const Input& pointer) { return pointer.x == -20; };
+    CHECK(std::any_of(pointers.begin(), pointers.end(), outside));
 }
 
 
-TEST_CASE("a wheel gives parts of a notch, over 0 away from the person" *
-          doctest::skip(!Window::possible())) {
+TEST_CASE("a wheel gives parts of a notch, over 0 away from the person" * needsWindow) {
     auto window = open();
     window->poll();
 
@@ -422,8 +432,7 @@ Send 0x20E (120 -shl 16) 0
 }
 
 
-TEST_CASE("a wheel and a click say which of ctrl, shift and alt are held" *
-          doctest::skip(!Window::possible())) {
+TEST_CASE("a wheel and a click say which of ctrl, shift and alt are held" * needsWindow) {
     auto window = open();
     window->poll();
 
@@ -468,7 +477,7 @@ struct Dropped {
 };
 
 
-TEST_CASE("a dropped file gives its path" * doctest::skip(!Window::possible())) {
+TEST_CASE("a dropped file gives its path" * needsWindow) {
     auto window = open();
     window->poll();
     Dropped dropped;
@@ -496,8 +505,7 @@ $null = $user::PostMessageW($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
 }
 
 
-TEST_CASE("a key gives its name, whether it went down and whether it's repeating" *
-          doctest::skip(!Window::possible() || !keyboard())) {
+TEST_CASE("a key gives its name, whether it went down and whether it's repeating" * needsFront) {
     auto window = open();
     front(*window);
 
@@ -523,8 +531,7 @@ Release 0x25 0x14B
 }
 
 
-TEST_CASE("Ctrl+Shift+Z arrives as Z with both held" *
-          doctest::skip(!Window::possible() || !keyboard())) {
+TEST_CASE("Ctrl+Shift+Z arrives as Z with both held" * needsFront) {
     auto window = open();
     front(*window);
 
@@ -546,8 +553,7 @@ Release 0x11 0x1D
 }
 
 
-TEST_CASE("a key held while the window loses the front is let go" *
-          doctest::skip(!Window::possible() || !keyboard())) {
+TEST_CASE("a key held while the window loses the front is let go" * needsFront) {
     auto first = open();
     auto second = open();
     front(*first);
@@ -561,8 +567,7 @@ TEST_CASE("a key held while the window loses the front is let go" *
 }
 
 
-TEST_CASE("typed text arrives as UTF-8, an emoji in one piece" *
-          doctest::skip(!Window::possible() || !keyboard())) {
+TEST_CASE("typed text arrives as UTF-8, an emoji in one piece" * needsFront) {
     auto window = open();
     front(*window);
 
@@ -580,10 +585,7 @@ Send 0x102 0xDE00 1
 }
 
 
-// The clipboard may hold somebody's password, so this runs only on GitHub's machines. Never set
-// GITHUB_ACTIONS to run it anywhere else.
-TEST_CASE("a copied line is pasted back as it was" *
-          doctest::skip(!Window::possible() || variable("GITHUB_ACTIONS") != "true")) {
+TEST_CASE("a copied line is pasted back as it was" * needsGitHub) {
     auto window = open();
     const std::string line = "caf\xC3\xA9 \xF0\x9F\x98\x80";
 
@@ -595,7 +597,7 @@ TEST_CASE("a copied line is pasted back as it was" *
 }
 
 
-TEST_CASE("waiting on a quiet window returns nothing" * doctest::skip(!Window::possible())) {
+TEST_CASE("waiting on a quiet window returns nothing" * needsWindow) {
     auto window = open();
     window->poll();
 
@@ -604,7 +606,7 @@ TEST_CASE("waiting on a quiet window returns nothing" * doctest::skip(!Window::p
 }
 
 
-TEST_CASE("an input wakes a wait that has no end" * doctest::skip(!Window::possible())) {
+TEST_CASE("an input wakes a wait that has no end" * needsWindow) {
     auto window = open();
     window->poll();
     auto program = script(*window, "$null = $user::PostMessage($window, 0x10, 0, 0)");
@@ -616,8 +618,7 @@ TEST_CASE("an input wakes a wait that has no end" * doctest::skip(!Window::possi
 }
 
 
-TEST_CASE("each of two windows hears only what happened to it" *
-          doctest::skip(!Window::possible())) {
+TEST_CASE("each of two windows hears only what happened to it" * needsWindow) {
     auto first = open();
     auto second = open();
     first->poll();
@@ -646,8 +647,7 @@ TEST_CASE("a window with no width or height is refused") {
 }
 
 
-TEST_CASE("a hundred windows opened and closed leave the process no bigger" *
-          doctest::skip(!Window::possible())) {
+TEST_CASE("a hundred windows opened and closed leave the process no bigger" * needsWindow) {
     // The first window of a process loads about 9 MB of Windows' own that stays.
     open();
     open();
@@ -669,8 +669,8 @@ TEST_CASE("a hundred windows opened and closed leave the process no bigger" *
 // A file whose arrival tells a script to let go.
 struct Signal {
     // The process ID keeps two worktrees testing at once out of each other's way.
-    files::path file =
-        files::temp_directory_path() / ("orrery window " + std::to_string(platform::pid()));
+    std::string name = "orrery window " + std::to_string(platform::pid());
+    files::path file = files::temp_directory_path() / name;
 
     Signal() { files::remove(file); }
     ~Signal() {
@@ -709,8 +709,8 @@ while ((Test-Held) -and (Get-Date) -lt $limit.AddSeconds(30)) { Start-Sleep -Mil
 
 // Starts the script above, and comes back once the window is held.
 static platform::Program hold(Window& window, const Signal& signal) {
-    std::string values = "$signal = '" + platform::spell(signal.file) + "'\n" +
-                         "$grip = " + std::to_string(grip) + "\n";
+    std::string values = "$signal = '" + platform::spell(signal.file) + "'\n";
+    values += "$grip = " + std::to_string(grip) + "\n";
     auto program = script(window, values + holding);
 
     // Polled all the while, as a game would be, since a hold starts when the message is taken.
@@ -725,7 +725,7 @@ static platform::Program hold(Window& window, const Signal& signal) {
 }
 
 
-TEST_CASE("a held title bar leaves poll alone" * doctest::skip(!Window::possible())) {
+TEST_CASE("a held title bar leaves poll alone" * needsWindow) {
     auto window = open();
     window->poll();
     Signal signal;
@@ -741,8 +741,7 @@ TEST_CASE("a held title bar leaves poll alone" * doctest::skip(!Window::possible
 }
 
 
-TEST_CASE("what happens during a hold is heard before it ends" *
-          doctest::skip(!Window::possible())) {
+TEST_CASE("what happens during a hold is heard before it ends" * needsWindow) {
     auto window = open();
     window->poll();
     Signal signal;
@@ -758,8 +757,7 @@ TEST_CASE("what happens during a hold is heard before it ends" *
 }
 
 
-TEST_CASE("a window closed during a hold doesn't wait for the person" *
-          doctest::skip(!Window::possible())) {
+TEST_CASE("a window closed during a hold doesn't wait for the person" * needsWindow) {
     auto window = open();
     Signal signal;
     auto program = hold(*window, signal);

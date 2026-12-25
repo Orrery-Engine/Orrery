@@ -370,22 +370,21 @@ static std::string start() {
 
 
 // Makes the SDL window for a state. Gives back why it couldn't. Window thread only.
-static std::string create(const std::shared_ptr<State>& state, const std::string& title, int width,
-                          int height) {
+static std::string create(std::shared_ptr<State> state, const char* title, int width, int height) {
     if (std::string why = start(); !why.empty()) {
         return why;
     }
 
     // Hidden until it's listed, so that hear gets everything that showing it does.
-    SDL_Window* sdl =
-        SDL_CreateWindow(title.c_str(), width, height, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN);
+    SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN;
+    SDL_Window* sdl = SDL_CreateWindow(title, width, height, flags);
     if (!sdl) {
         return SDL_GetError();
     }
 
     state->sdl = sdl;
-    state->handle = SDL_GetPointerProperty(SDL_GetWindowProperties(sdl),
-                                           SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
+    SDL_PropertiesID properties = SDL_GetWindowProperties(sdl);
+    state->handle = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
     state->shape = measure(sdl);
 
     host().windows[SDL_GetWindowID(sdl)] = state;
@@ -424,16 +423,16 @@ bool Window::possible() {
 
 Result<std::unique_ptr<Window>> Window::open(std::string title, int width, int height) {
     if (width < 1) {
-        return Error{"range", "width", "A window is at least 1 pixel wide. Ask for 1 or more.",
-                     "at least 1", std::to_string(width)};
+        std::string given = std::to_string(width);
+        return Error{"range", "width", "A window is at least 1 pixel wide.", "at least 1", given};
     }
     if (height < 1) {
-        return Error{"range", "height", "A window is at least 1 pixel high. Ask for 1 or more.",
-                     "at least 1", std::to_string(height)};
+        std::string given = std::to_string(height);
+        return Error{"range", "height", "A window is at least 1 pixel high.", "at least 1", given};
     }
 
     auto state = std::make_shared<State>();
-    std::string why = ask([&] { return create(state, title, width, height); });
+    std::string why = ask([&] { return create(state, title.c_str(), width, height); });
     if (!why.empty()) {
         return Error{"notFound", "window", "SDL couldn't open a window: " + why, "", ""};
     }
@@ -463,8 +462,8 @@ std::vector<Input> Window::poll() {
 
 std::vector<Input> Window::wait(double seconds) {
     std::unique_lock guard(host().lock);
-    host().changed.wait_for(guard, std::chrono::duration<double>(seconds),
-                            [&] { return !state->inputs.empty(); });
+    std::chrono::duration<double> time(seconds);
+    host().changed.wait_for(guard, time, [&] { return !state->inputs.empty(); });
 
     return std::exchange(state->inputs, {});
 }

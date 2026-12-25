@@ -10,17 +10,31 @@
 
 namespace orrery::window {
 
+// Something that happened in a window. Which of the rest is filled in depends on the kind.
 struct Input {
     enum class Kind { key, text, pointer, button, wheel, size, scale, front, drop, close };
     Kind kind;
-    std::string name;   // key: "K", "Escape", "Left". text: what was typed. drop: the file's path
-    bool down = false;  // key and button: pressed or let go. front: whether it's in front now
-    bool again = false; // key: Windows repeated it, because it's being held
-    bool ctrl = false, shift = false, alt = false; // key, button and wheel
-    int button = 0;                                // 1 left, 2 middle, 3 right
-    int clicks = 0;                                // button: 2 for a double click
-    double x = 0, y = 0; // pointer, button, wheel and drop: pixels from the window's top left
-    double notches = 0;  // wheel: over 0 is away from the person
+
+    // key: "K", "Escape", "Left". text: what was typed. drop: the file's path, as UTF-8.
+    std::string name;
+
+    // key and button: pressed or let go. front: whether the window is the one in front now.
+    bool down = false;
+
+    // key: Windows repeated it, because it's being held.
+    bool again = false;
+
+    // key, button and wheel.
+    bool ctrl = false, shift = false, alt = false;
+
+    int button = 0; // 1 left, 2 middle, 3 right
+    int clicks = 0; // button: 2 for a double click
+
+    // pointer, button, wheel and drop: pixels from the window's top left.
+    double x = 0, y = 0;
+
+    // wheel: over 0 is away from the person.
+    double notches = 0;
 };
 
 
