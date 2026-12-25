@@ -693,6 +693,97 @@ TEST_CASE_FIXTURE(House, "a small file's ID is checked, and its layout") {
     }
 }
 
+static const Id hall = Id::parse("p_1r00m0000000").value();
+
+// The prefab that prefab.create writes of the room, keyed by the old objects' IDs.
+static void keepRoom(const House& house) {
+    orrery::Prefab made{hall, "Room", room, {}};
+    made.objects[room] = House::record(room, "Room");
+    made.objects[lamp] = House::record(lamp, "Lamp", room);
+    made.objects[door] = House::record(door, "Door", room);
+    REQUIRE(house.project().savePrefab(made).ok());
+}
+
+static Record placed(Id id) {
+    auto made = House::record(id, "Room");
+    made.prefab = hall;
+    return made;
+}
+
+TEST_CASE_FIXTURE(House, "the files a stopped prefab.create leaves are reported, the instance isn't") {
+    keepRoom(*this);
+    put(placed(room));
+
+    auto found = problems();
+    REQUIRE(brief(found) == Lines{at(lamp) + " invalid ", at(door) + " invalid "});
+    CHECK(found[0].detail == "The prefab " + hall.text() + " already makes this object, as part of " + room.text() +
+                                 ", so this is a second copy. A prefab.create that was stopped partway leaves these, and so can "
+                                 "a merge. Delete this file. If somebody has changed it since, make the same change to the "
+                                 "instance first.");
+
+    // What's left over still loads, as somebody may have worked on it.
+    CHECK(brief(loaded().problems) == brief(found));
+    CHECK(names() == Lines{"Room", "Lamp", "Door"});
+
+    files::remove(file(lamp));
+    files::remove(file(door));
+    CHECK(brief(problems()) == Lines{});
+}
+
+TEST_CASE_FIXTURE(House, "a leftover whose parent is already erased is told only to go") {
+    keepRoom(*this);
+    put(placed(room));
+    put(record(door, "Door", lamp));
+    files::remove(file(lamp));
+
+    CHECK(brief(problems()) == Lines{at(door) + " invalid "});
+}
+
+TEST_CASE_FIXTURE(House, "a prefab beside the objects it was made of is no problem") {
+    keepRoom(*this);
+
+    CHECK(brief(problems()) == Lines{});
+}
+
+TEST_CASE_FIXTURE(House, "a second instance under its own ID leaves the old objects alone") {
+    keepRoom(*this);
+    put(placed(spare));
+
+    CHECK(brief(problems()) == Lines{});
+}
+
+TEST_CASE_FIXTURE(House, "an instance in one scene says nothing about objects in another") {
+    keepRoom(*this);
+    put(placed(room));
+    files::remove(file(lamp));
+    files::remove(file(door));
+    addScene(attic);
+    put(record(lamp, "Lamp"), attic);
+
+    CHECK(brief(problems()) == Lines{});
+}
+
+TEST_CASE_FIXTURE(House, "a file whose name and ID differ is never called a leftover") {
+    keepRoom(*this);
+    put(placed(room));
+    files::remove(file(door));
+    // Somebody's new object under an old name, and a copy of an old file whose ID they haven't changed yet.
+    spill(file(lamp), orrery::writeObject(record(spare, "Spare")));
+    spill(file(spare), orrery::writeObject(record(door, "Door", room)));
+
+    CHECK(brief(problems()) == Lines{at(lamp) + " invalid id", at(spare) + " invalid id"});
+}
+
+TEST_CASE_FIXTURE(House, "an instance with a faulty file has nothing called a leftover") {
+    keepRoom(*this);
+    auto broken = placed(room);
+    broken.components["light"]["lumens"] = -1.0;
+    put(broken);
+
+    CHECK(brief(problems()) ==
+          Lines{at(room) + " range light.lumens", at(lamp) + " invalid parent", at(door) + " invalid parent"});
+}
+
 TEST_CASE_FIXTURE(House, "migrating brings a model's small file up to date") {
     model("models/box.glb", "a_2b8d1x0c9k3m");
     migrations.add("asset", 1, [](Json&) {});

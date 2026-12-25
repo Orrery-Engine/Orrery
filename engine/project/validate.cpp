@@ -223,6 +223,40 @@ struct Scan {
     std::vector<Use> uses;
 };
 
+// The objects of a scene that a stopped prefab.create didn't get round to erasing, each with what
+// its file is told. The command gives the instance the top object's ID. One under any other ID was
+// placed later, and the objects the prefab was made of are then the level's own.
+static std::map<Id, std::string> leftovers(const std::vector<Entry>& objects, const Prefabs& prefabs) {
+    std::map<Id, std::string> found;
+
+    for (const auto& object : objects) {
+        if (!object.reading || !object.reading->faults.empty()) {
+            continue;
+        }
+
+        const Record& instance = object.reading->record;
+        const auto prefab = prefabs.find(instance.prefab);
+        if (instance.id != object.name || prefab == prefabs.end() || prefab->second.root != instance.id) {
+            continue;
+        }
+
+        const auto detail = "The prefab " + instance.prefab.text() +
+                            " already makes this object, as part of " + instance.id.text() +
+                            ", so this is a second copy. A prefab.create that was stopped partway "
+                            "leaves these, and so can a merge. Delete this file. If somebody has "
+                            "changed it since, make the same change to the instance first.";
+
+        for (const auto& [inner, each] : prefab->second.objects) {
+            if (inner != instance.id) {
+                found.emplace(inner, detail);
+            }
+        }
+    }
+
+    return found;
+}
+
+
 static Scan scan(const Project& project, Id scene, const Schema& schema, const Migrations& migrations, const Prefabs& prefabs) {
     Scan found;
     auto& problems = found.loaded.problems;
@@ -294,6 +328,8 @@ static Scan scan(const Project& project, Id scene, const Schema& schema, const M
         if (sound && fits && (!parent || kept.contains(parent))) kept.insert(id);
     }
 
+    const auto copies = leftovers(objects, prefabs);
+
     for (size_t index = 0; index < objects.size(); index++) {
         auto& object = objects[index];
         auto claim = object.claim();
@@ -323,7 +359,13 @@ static Scan scan(const Project& project, Id scene, const Schema& schema, const M
                    "Its prefab gives it an object with the ID " + both.text() + ", which " + other + " has. Give one of them a new ID.");
         }
 
-        if (parent) {
+        // A file whose name and ID differ may be somebody's new object, so it's never one to delete.
+        const auto copy = claim == object.name ? copies.find(claim) : copies.end();
+
+        // A leftover's parent may already be erased, and changing parent wouldn't help.
+        if (copy != copies.end()) {
+            report("invalid", "", copy->second);
+        } else if (parent) {
             if (!holder.contains(parent) && inner.contains(parent))
                 report("invalid", "parent",
                        "The object " + parent.text() +
