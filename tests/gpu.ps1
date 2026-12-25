@@ -6,17 +6,18 @@ $ErrorActionPreference = 'Stop'
 
 $program = "$PSScriptRoot\..\build\dev\gpuTests.exe"
 
-# The tests that draw are skipped when no card opens, and doctest counts that as a pass. Windows goes on listing a card
-# whose driver has failed, so the two together tell a broken card from a machine that has none. Only a real card is on
-# the PCI bus. The displays that remote desktops and virtual machines add aren't.
-$listed = & $program '--test-case=every GPU here is listed with whether it traces rays'
-if (-not ($listed -match 'gpu\(\) says yes')) {
-    $cards = @(Get-CimInstance Win32_VideoController | Where-Object PNPDeviceID -Like 'PCI\*')
-    if ($cards) {
+# The tests that draw are skipped when no card opens, and doctest counts that as a pass. That's right with no card, or
+# with one too old to trace rays, which the program lists by name. A card whose driver has failed is one that Windows
+# still lists and the program doesn't. Only a real card is on the PCI bus. The displays that remote desktops and virtual
+# machines add aren't.
+$listed = (& $program '--test-case=every GPU here is listed with whether it traces rays') -join "`n"
+if (-not $listed.Contains('gpu() says yes')) {
+    $lost = @(Get-CimInstance Win32_VideoController |
+            Where-Object { $_.PNPDeviceID -like 'PCI\*' -and $listed -notmatch "$([regex]::Escape($_.Name)), \d+ MB" })
+    if ($lost) {
         $listed
-        "This machine has $($cards.Name -join ' and '), and the renderer opened no card, so no picture would be checked."
-        'Restart, or install its driver again. If the card is too old to trace rays, set ORRERY_SOFTWARE=1, and the'
-        "tests draw with Windows' software renderer."
+        "This machine has $($lost.Name -join ' and '), which Direct3D can't open, so no picture would be checked."
+        'Restart, or install the driver again.'
         exit 1
     }
 }

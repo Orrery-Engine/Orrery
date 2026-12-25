@@ -52,7 +52,7 @@ It costs little so far. The graphics tests took about 0.1 seconds without the de
 
 A run that was meant to check pictures and checked none fails, and the job summary says so. That's one where `gpuTests.exe` doesn't print `gpu() says yes`. Look first for `ORRERY_SOFTWARE=1` on the test step in `ci-build.yml`. If it's still there, the runner's image may have changed.
 
-On a laptop the same thing is caught by `tests/gpu.ps1`. When no card opens, it asks Windows whether there's one on the PCI bus, where a card stays listed after its driver has failed, and fails if there is. A machine with a card too old to trace rays fails too, and `ORRERY_SOFTWARE=1` lets its tests draw in software. If a laptop has two cards and only one opens, the tests draw on that one and pass.
+On a laptop the same thing is caught by `tests/gpu.ps1`. When no card opens, it asks Windows for the cards on the PCI bus, where one stays listed after its driver has failed, and fails if Direct3D doesn't list one of them. A card too old to trace rays is listed by both, so there the tests that draw are skipped, as they are with no card at all. If a laptop has two cards and only one opens, the tests draw on that one and pass.
 
 One test is now run nowhere. "with no GPU that traces rays, opening says so" is skipped on the laptop and on CI alike. That's still open, and Graphics is being asked for a way to run it that needs no machine without a card.
 
