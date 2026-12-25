@@ -39,11 +39,13 @@ public:
     // The device has to outlive this.
     Pipelines(nvrhi::IDevice& device, Shaders shaders, std::vector<Listed> list);
 
-    // Makes every pipeline on the list. Gives back the first failure.
+    // Makes every pipeline on the list. Gives back the first failure. One whose shaders compile and
+    // still can't be made into a pipeline is invalid, with the shader's file in path.
     Result<Ok> make();
 
     // Makes again the pipelines whose shaders have changed on disk, and gives back whether any had.
-    // One that fails stays as it was.
+    // One that fails stays as it was. When several do, the error has the first one's code and path,
+    // and everybody's words in detail.
     Result<bool> reload();
 
     // The pipeline of that name. Throws std::logic_error when it isn't on the list, as drawing with

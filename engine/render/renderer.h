@@ -54,7 +54,8 @@ public:
     // Opens the card with the most memory that traces rays. With software set, or
     // ORRERY_SOFTWARE=1, Windows' software renderer counts too. notFound with path gpu when none
     // will do or it can't use a shader, and with path debug when ORRERY_GRAPHICS_DEBUG=1 and
-    // there's no debug layer.
+    // there's no debug layer. invalid with a shader's file in path when no pipeline can be made of
+    // it.
     //
     // Every pipeline is made here, from the shaders in the folder ORRERY_SHADERS names, or else in
     // shaders beside the program. A shader that's missing or doesn't compile gives Shaders::find's
@@ -89,8 +90,9 @@ public:
     Result<Picture> capture(const View& view, int width, int height, Layer layer = Layer::lit);
 
     // Makes again the pipelines whose shaders have changed on disk, and gives back whether any had.
-    // One that fails keeps drawing as it was and its error comes back, and it isn't tried again
-    // until its file changes. It compiles, so call it between frames, on the thread that draws.
+    // One that fails keeps drawing as it was and its error comes back, with every failure's words
+    // in detail, and it isn't tried again until its file changes. It compiles, so call it between
+    // frames, on the thread that draws.
     Result<bool> reload();
 
 private:

@@ -19,6 +19,20 @@ static Error unusable(const char* file) {
 }
 
 
+// What's said when the card takes both shaders and makes no pipeline of them. It's invalid and not
+// the card's notFound, as the shader is the likely cause and the card is there.
+static Error unfit(const char* file) {
+    auto advice = std::format("The graphics card couldn't make a pipeline from {}. Most "
+                              "likely the shader reads something that its entry on the list "
+                              "in engine/render/renderer.cpp doesn't bind. Run with "
+                              "ORRERY_GRAPHICS_DEBUG=1 for Direct3D's own reason. If the "
+                              "shader hasn't changed, restart the program or update the "
+                              "graphics driver.",
+                              file);
+    return {"invalid", file, advice, "", ""};
+}
+
+
 Pipelines::Pipelines(nvrhi::IDevice& device, Shaders shaders, std::vector<Listed> list)
     // Moved, as Slang's session and what has been read go with the shaders.
     : device(device), shaders(std::move(shaders)) {
@@ -98,7 +112,7 @@ Result<Ok> Pipelines::make(Made& made) {
 
     auto pipeline = device.createGraphicsPipeline(description, target);
     if (!pipeline) {
-        return unusable(listed.file);
+        return unfit(listed.file);
     }
 
     made.pipeline = std::move(pipeline);
@@ -118,8 +132,8 @@ Result<Ok> Pipelines::make() {
 }
 
 
-// A pipeline that fails is left as it was, and the others still get their turn. The first failure
-// is the one given back.
+// A pipeline that fails is left as it was, and the others still get their turn. What each had to
+// say is given back under the first one's code and path.
 Result<bool> Pipelines::reload() {
     auto changed = shaders.stale();
     std::optional<Error> failed;
@@ -130,8 +144,16 @@ Result<bool> Pipelines::reload() {
         }
 
         auto outcome = make(made);
-        if (!outcome.ok() && !failed) {
-            failed = outcome.error();
+        if (outcome.ok()) {
+            continue;
+        }
+
+        // Two pipelines from one broken file have the same words, which are said once.
+        const Error& error = outcome.error();
+        if (!failed) {
+            failed = error;
+        } else if (failed->detail.find(error.detail) == std::string::npos) {
+            failed->detail += "\n\n" + error.detail;
         }
     }
 

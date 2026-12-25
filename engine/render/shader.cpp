@@ -56,16 +56,60 @@ static ISlangBlob* blob(const std::string& text) {
 }
 
 
+bool inside(std::string_view name) {
+    // A colon is a drive or a hidden stream. A slash in front starts at the top of a drive or names
+    // another machine.
+    if (name.find(':') != name.npos || name.starts_with('/') || name.starts_with('\\')) {
+        return false;
+    }
+
+    int depth = 0;
+    size_t start = 0;
+    while (start < name.size()) {
+        size_t end = std::min(name.find_first_of("/\\", start), name.size());
+        auto part = name.substr(start, end - start);
+        start = end + 1;
+
+        if (part == "..") {
+            depth--;
+        } else if (!part.empty() && part != ".") {
+            // Windows drops a dot or a space from the end of a name, so ".. " is read as "..".
+            if (part.ends_with('.') || part.ends_with(' ')) {
+                return false;
+            }
+            depth++;
+        }
+
+        // Out of the folder, even if a later part would lead back in.
+        if (depth < 0) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+
 // The file system Slang reads through, so that the bytes in a key are the bytes it compiled. It
-// reads each file once and remembers what it gave.
+// reads each file once and remembers what it gave. A name that leads out of the folder is neither
+// opened nor remembered as a file, only noted as refused.
 struct Reader : ISlangFileSystem {
     explicit Reader(const disk::path& folder) : folder(folder) {}
 
     const disk::path& folder;
     Files files;
+    std::optional<std::string> outside; // the first name that was refused
 
     // A file from the folder, as it was when first asked for.
     const std::optional<std::string>& read(const std::string& name) {
+        if (!inside(name)) {
+            static const std::optional<std::string> nothing;
+            if (!outside) {
+                outside = name;
+            }
+            return nothing;
+        }
+
         auto found = files.find(name);
         if (found == files.end()) {
             found = files.emplace(name, slurp(folder / name)).first;
@@ -223,7 +267,8 @@ Result<Bytes> Shaders::find(std::string_view file, std::string_view entry) {
     if (!main) {
         last = reader.files;
         auto looked = platform::spell(folder);
-        auto detail = "There's no shader of this name to read. Looked in " + looked + ".";
+        auto missing = "There's no shader called {} to read. Looked in {}.";
+        auto detail = std::vformat(missing, std::make_format_args(name, looked));
         return Error{"notFound", name, detail, "", ""};
     }
 
@@ -258,6 +303,15 @@ Result<Bytes> Shaders::find(std::string_view file, std::string_view entry) {
 
     auto code = compile(*global, reader, asked);
     last = reader.files;
+
+    // Said in place of Slang's words, which only have it that the file couldn't be opened.
+    if (reader.outside) {
+        auto detail = std::format("{} leads to an include of {}, which is outside the shaders "
+                                  "folder. An include has to stay in the shaders folder.",
+                                  name, *reader.outside);
+        return Error{"invalid", name, detail, "", ""};
+    }
+
     if (!code.ok()) {
         return code;
     }

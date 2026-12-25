@@ -134,10 +134,11 @@ struct Edited {
         renderer->refresh(level.world);
     }
 
-    // Saves the surface shader with one piece of its text changed for another, and gives back the
-    // line it was on.
-    int save(const std::string& from, const std::string& to) const {
-        auto file = folder.path / "surface.slang";
+    // Saves a shader, the surface one unless named, with one piece of its text changed for another,
+    // and gives back the line it was on.
+    int save(const std::string& from, const std::string& to, // the two pieces
+             const char* name = "surface.slang") const {
+        auto file = folder.path / name;
         std::string text = slurp(file);
 
         auto at = text.find(from);
@@ -208,6 +209,98 @@ TEST_CASE_FIXTURE(Edited, "a broken shader isn't tried "
     auto second = renderer->reload();
     REQUIRE(second.ok());
     CHECK_FALSE(second.value());
+}
+
+
+TEST_CASE_FIXTURE(Edited, "two shaders broken in one save "
+                          "are both told of" *
+                              doctest::skip(!gpu())) {
+    int first = save(ownText, "missing");
+    int second = save("return push.blank", "return missing", "layer.slang");
+
+    auto changed = renderer->reload();
+    REQUIRE_FALSE(changed.ok());
+    CHECK(changed.error().code == "invalid");
+    CHECK(changed.error().path == "surface.slang");
+
+    const auto& detail = changed.error().detail;
+    CAPTURE(detail);
+    CHECK(detail.starts_with("surface.slang, line " + std::to_string(first) + "."));
+    CHECK(detail.find("\nlayer.slang, line " + std::to_string(second) + ".") != std::string::npos);
+
+    auto next = renderer->reload();
+    REQUIRE(next.ok());
+    CHECK_FALSE(next.value());
+}
+
+
+TEST_CASE("two pipelines from one broken file say it once" * doctest::skip(!gpu())) {
+    Quiet quiet;
+    Temporary folder(L"orrery gpu twice");
+    disk::create_directories(folder.path);
+    disk::copy(repository() / "tests/gpu/shaders/unbound.slang", folder.path);
+
+    auto device = direct3d::open(false);
+    REQUIRE(device.ok());
+    Listed one{"one", "unbound.slang", "vertex", "plain"};
+    Listed other{"other", "unbound.slang", "vertex", "plain"};
+    Pipelines pipelines(*device.value().nvrhi, Shaders(folder.path, shared()), {one, other});
+    REQUIRE(pipelines.make().ok());
+
+    std::ofstream(folder.path / "unbound.slang", std::ios::app) << "float broken = missing;\n";
+    auto changed = pipelines.reload();
+    REQUIRE_FALSE(changed.ok());
+
+    const auto& detail = changed.error().detail;
+    CAPTURE(detail);
+    CHECK(detail.find("unbound.slang, line") != std::string::npos);
+    CHECK(detail.find("unbound.slang, line") == detail.rfind("unbound.slang, line"));
+}
+
+
+// A pipeline whose shader reads a texture that its entry doesn't bind, so the card refuses it.
+static Result<Ok> unbound(nvrhi::IDevice& device) {
+    Listed listed{"unbound", "unbound.slang", "vertex", "reads"};
+    Pipelines pipelines(device, Shaders(repository() / "tests/gpu/shaders", shared()), {listed});
+
+    return pipelines.make();
+}
+
+
+TEST_CASE("a shader that can't be made into a pipeline is invalid" * doctest::skip(!gpu())) {
+    Quiet quiet;
+    auto device = direct3d::open(false);
+    REQUIRE(device.ok());
+
+    auto outcome = unbound(*device.value().nvrhi);
+
+    // Both layers complain, as they should.
+    direct3d::said();
+
+    REQUIRE_FALSE(outcome.ok());
+    CHECK(outcome.error().code == "invalid");
+    CHECK(outcome.error().path == "unbound.slang");
+    CAPTURE(outcome.error().detail);
+    CHECK(outcome.error().detail.find("engine/render/renderer.cpp") != std::string::npos);
+    CHECK(outcome.error().detail.find("ORRERY_GRAPHICS_DEBUG=1") != std::string::npos);
+}
+
+
+// The words are Direct3D's own. NVRHI reports the failure through the same list and doesn't use
+// them.
+TEST_CASE("Direct3D's debug layer is heard" * doctest::skip(!gpu() || !listening())) {
+    Quiet quiet;
+    auto device = direct3d::open(false);
+    REQUIRE(device.ok());
+
+    CHECK_FALSE(unbound(*device.value().nvrhi).ok());
+
+    std::string said;
+    for (const auto& message : direct3d::said()) {
+        said += message + "\n";
+    }
+    CAPTURE(said);
+    CHECK(said.find("Root Signature doesn't match") != std::string::npos);
 }
 
 
