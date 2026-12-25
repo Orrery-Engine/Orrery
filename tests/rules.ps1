@@ -1,6 +1,7 @@
 # Proves what CI's rules job reads with: the engine's rules, the commit hook, the issue line, what needs a build and
 # the build's summary. Each rule is broken in a small tree of its own to see it turned away, and the near misses are
-# there to see them let through. What a pull request's changes reach is tried here too. tools/dev.ps1 test rules runs it, and so does the rules job.
+# there to see them let through. What a pull request's changes reach is tried here too. tools/dev.ps1 test rules runs
+# it, and so does the rules job.
 
 $ErrorActionPreference = 'Stop'
 
@@ -46,6 +47,7 @@ $clean = @{
         'world/world.h', 'command/command.h'
     'engine/asset/models.h'     = Join-Include 'core/platform.h', 'project/files.h'
     'engine/window/window.h'    = Join-Include 'core/platform.h'
+    'engine/window/window.cpp'  = "#include <SDL3/SDL.h>"
     'engine/render/renderer.h'  = (Join-Include 'core/platform.h', 'describe/shape.h',
         'world/world.h', 'asset/models.h', 'window/window.h') + "`n#include <nvrhi/d3d12.h>"
     'engine/render/direct3d.cpp' = "#include <windows.h>`n#include <directx/d3d12.h>`n" +
@@ -161,6 +163,66 @@ try {
         @{ 'editor/uikit/draw.cpp' = '#include <nvrhi/nvrhi.h>' } 'editor/uikit/draw.cpp:1' $nvrhi
     Confirm-Allowed 'a header with nvrhi further down its path is let through' `
         @{ 'engine/sim/step.cpp' = '#include <other/nvrhi/nvrhi.h>' }
+
+    $sdl = 'includes SDL'
+    foreach ($header in 'SDL3/SDL.h', 'sdl3/sdl_video.h', 'SDL2/SDL.h', 'SDL.h', 'Sdl_Keycode.h') {
+        Confirm-Refused "$header outside window.cpp is turned away" `
+            @{ 'engine/window/keys.cpp' = "#include <$header>" } 'engine/window/keys.cpp:1' $sdl
+    }
+    Confirm-Refused 'SDL in a test is turned away' `
+        @{ 'tests/unit/hub.cpp' = '#include "SDL.h"' } 'tests/unit/hub.cpp:1' $sdl
+    Confirm-Refused 'SDL in a window.cpp of another folder is turned away' `
+        @{ 'engine/sim/window.cpp' = '#include <SDL3/SDL.h>' } 'engine/sim/window.cpp:1' $sdl
+    Confirm-Allowed 'headers of our own whose names start with sdl are let through' `
+        @{ 'engine/sim/step.cpp' = "#include `"sim/sdl_keys.h`"`n#include `"sdlnames.h`"" }
+
+    $spelled = 'spells a path into engine'
+    foreach ($header in 'engine/hub/hub.h', '../engine/hub/hub.h', '../../engine/hub/hub.h', './../Engine/hub/hub.h',
+            '..\..\engine\hub\hub.h') {
+        Confirm-Refused "a test including $header is turned away" `
+            @{ 'tests/unit/hub.cpp' = "#include `"$header`"" } 'tests/unit/hub.cpp:1' $spelled
+    }
+    foreach ($path in 'editor/ui/draw.cpp', 'editor/pick.cpp', 'apps/hub/more.cpp', 'bench/time.cpp') {
+        Confirm-Refused "$path reaching into engine is turned away" `
+            @{ $path = '#include "../../engine/hub/hub.h"' } "${path}:1" $spelled
+    }
+    Confirm-Allowed 'a folder whose name only ends in engine is let through' `
+        @{ 'tests/unit/hub.cpp' = "#include `"../myengine/hub.h`"`n#include <other/engine/hub.h>" }
+
+    foreach ($path in 'tests/unit/hub.cpp', 'apps/hub/more.cpp', 'bench/time.cpp') {
+        Confirm-Refused "$path reaching editor with dots is turned away" `
+            @{ $path = '#include "../../editor/session.h"' } "${path}:1" 'reaches editor by dots'
+    }
+    Confirm-Allowed 'editor spelled from the library, and dots inside editor, are let through' `
+        @{ 'tests/unit/hub.cpp' = '#include "editor/session.h"'; 'editor/ui/more.cpp' = '#include "../session.h"' }
+
+    # Two test files with a type of one name.
+    function Confirm-Clash($name, $first, $second, $place) {
+        $files = @{ 'tests/unit/a.cpp' = $first; 'tests/unit/b.cpp' = $second }
+        if ($place) {
+            Confirm-Refused $name $files $place 'tests/unit/a.cpp'
+        } else {
+            Confirm-Allowed $name $files
+        }
+    }
+
+    $folders = "struct Folders {`n    int count;`n};"
+    $hidden = "namespace {`n`n$folders`n`n} // namespace"
+    Confirm-Clash 'one type name in two test files is turned away' $folders $folders 'tests/unit/b.cpp:1'
+    foreach ($start in 'class Folders {', 'union Folders {', 'enum Folders { one };', 'enum class Folders : int {',
+            'template <int number> struct Folders {', 'struct Folders final : Base {') {
+        Confirm-Clash "a second $start is turned away" $folders $start 'tests/unit/b.cpp:1'
+    }
+    Confirm-Clash 'a type after a closed unnamed namespace is turned away' $folders "$hidden`n$folders" 'tests/unit/b.cpp:8'
+    Confirm-Clash 'a type after a one-line unnamed namespace is turned away' $folders "namespace {`nint count;`n}`n$folders" 'tests/unit/b.cpp:4'
+    Confirm-Clash 'a type in an unnamed namespace is let through' $folders $hidden
+    Confirm-Clash 'a function closing inside an unnamed namespace doesn''t end it' $folders "namespace {`n`nvoid run() {`n}`n$folders`n} // namespace"
+    foreach ($near in 'struct Folders;', 'enum class Folders : int;', 'struct Folders folders;', 'struct Folders made{};',
+            '    struct Folders {', '// struct Folders {', 'struct folders {', 'struct FoldersToo {') {
+        Confirm-Clash "$near beside the type is let through" $folders $near
+    }
+    Confirm-Allowed 'one type name in a test and in the engine is let through' `
+        @{ 'tests/unit/a.cpp' = $folders; 'engine/hub/more.cpp' = $folders }
 
     Confirm-Refused 'core including from describe is turned away' `
         @{ 'engine/core/json.h' = '#include "describe/shape.h"' } 'engine/core/json.h:1' "core can't include from describe"
@@ -459,7 +521,7 @@ try {
     Confirm-Build 'no change builds nothing' @() 'false'
     foreach ($path in 'engine/core/id.cpp', 'CMakeLists.txt', 'tools/dev.ps1', 'samples/minimal/project.json',
             '.github/workflows/ci.yml', '.github/workflows/ci-build.yml', '.github/scripts/summary.ps1', '.github/scripts/reach.ps1',
-            '.github/scripts/run.ps1', 'a-new-folder/x.txt',
+            '.github/scripts/run.ps1', '.github/scripts/builds.ps1', 'a-new-folder/x.txt',
             'engine/docs/x.cpp') {
         Confirm-Build "$path builds" 'README.md', $path 'true'
     }
@@ -558,7 +620,7 @@ renderer.cpp(84): MESSAGE: gpu() says yes
 
     function Confirm-Everything($name, [string[]]$paths, $words, $asked = $ctest) {
         $said = & $reach $paths $asked $ninja
-        $passed = $said.full -and -not $said.build -and $said.why.StartsWith('Ran everything') -and $said.why.Contains($words)
+        $passed = $said.full -and -not $said.build -and $said.why.StartsWith('Covers everything') -and $said.why.Contains($words)
         Confirm-That $passed $name ($said | ConvertTo-Json -Compress)
     }
 
@@ -570,20 +632,20 @@ renderer.cpp(84): MESSAGE: gpu() says yes
     Confirm-Reach 'a document beside a change is passed over' 'docs/ci.md', 'engine/hub/notes.md', 'tests/unit/hub.cpp' 'hubTests' 'hubTests'
 
     $said = & $reach 'engine/hub/hub.cpp' $ctest $ninja
-    $sentence = 'Ran hubTests, cli and links, as this changes engine/hub. Skipped editorTests and gpu, which nothing changed here can reach.'
-    Confirm-That ($said.why -ceq $sentence) 'a narrowed run says what it ran and skipped' $said.why
+    $sentence = 'Covers hubTests, cli and links, as this changes engine/hub. Skips editorTests and gpu, which nothing changed here can reach.'
+    Confirm-That ($said.why -ceq $sentence) 'a narrowed run says what it covers and skips' $said.why
 
     foreach ($path in 'engine/pch.h', 'apps/hub/main.cpp', 'samples/minimal/project.json', 'shaders/mesh.slang',
             'tests/pch.h', 'tests/unit/models/box.gltf', 'CMakeLists.txt', 'tests/CMakeLists.txt', 'cmake/deps.cmake',
             'engine/hub/CMakeLists.txt', 'engine/render/slang.cmake', 'tools/dev.ps1', '.github/workflows/ci.yml',
-            '.github/scripts/reach.ps1', 'a-new-folder/x.cpp', 'Engine/hub/hub.cpp', 'engine/Hub/hub.cpp',
+            '.github/scripts/reach.ps1', '.github/scripts/builds.ps1', 'a-new-folder/x.cpp', 'Engine/hub/hub.cpp', 'engine/Hub/hub.cpp',
             'engine/physics/body.cpp', 'tests/unit/main.cpp', 'tests/unit/gone.cpp') {
         Confirm-Everything "$path runs everything" $path "this changes $path"
     }
     Confirm-Everything 'one unknown path beside a known one runs everything' 'engine/hub/hub.cpp', 'tools/dev.ps1' 'tools/dev.ps1'
     Confirm-Everything 'no path left runs everything' 'README.md' 'no changed file'
     Confirm-Everything 'text from ctest that can''t be read runs everything' 'engine/hub/hub.cpp' "couldn't be worked out" 'not json'
-    Confirm-Everything 'a ctest that names no test runs everything' 'engine/hub/hub.cpp' 'Ran everything' '{"tests":[]}'
+    Confirm-Everything 'a ctest that names no test runs everything' 'engine/hub/hub.cpp' 'Covers everything' '{"tests":[]}'
 
     # The summary, with what run.ps1 leaves behind. Each log is a run of the named tests.
     function Get-Summary($full, $planned, $logged) {

@@ -10,7 +10,7 @@ $all = @()
 
 # The answer that leaves nothing out, with the reason.
 function Get-Everything($reason) {
-    [pscustomobject]@{ full = $true; why = "Ran everything, as $reason."; build = @(); run = $all; skipped = @() }
+    [pscustomobject]@{ full = $true; why = "Covers everything, as $reason."; build = @(); run = $all; skipped = @() }
 }
 
 
@@ -73,8 +73,8 @@ try {
 
     $skipped = @($all | Where-Object { $_ -cnotin $run })
     $run = @($all | Where-Object { $_ -cin $run })
-    $why = "Ran $(Join-Name $run), as this changes $(Join-Name @($changed | Select-Object -Unique))."
-    if ($skipped) { $why += " Skipped $(Join-Name $skipped), which nothing changed here can reach." }
+    $why = "Covers $(Join-Name $run), as this changes $(Join-Name @($changed | Select-Object -Unique))."
+    if ($skipped) { $why += " Skips $(Join-Name $skipped), which nothing changed here can reach." }
 
     [pscustomobject]@{ full = $false; why = $why; build = @($build | Select-Object -Unique); run = $run; skipped = $skipped }
 } catch {

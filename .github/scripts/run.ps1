@@ -28,7 +28,7 @@ if ($env:GITHUB_EVENT_NAME -cne 'pull_request') {
 $tests = (ctest --preset dev --show-only=json-v1) -join "`n"
 $targets = (ninja -C build/dev -t targets all) -join "`n"
 $reach = & "$PSScriptRoot/reach.ps1" $paths $tests $targets
-if ($unread) { $reach.why = "Ran everything, as $unread." }
+if ($unread) { $reach.why = "Covers everything, as $unread." }
 
 $reach.why
 $reach | ConvertTo-Json | Set-Content build/dev/reach.json -Encoding utf8

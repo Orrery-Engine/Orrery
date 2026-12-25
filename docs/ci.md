@@ -4,7 +4,7 @@
 
 ## How it's laid out
 
-`.github/workflows/ci.yml` is what runs on a pull request, and `main.yml` is what runs on a push to `main`. It calls one workflow for each suite, `ci-rules.yml`, `ci-lint.yml` and `ci-build.yml`, and ends in a job called `gate`. The rule on `main` asks for `gate` and nothing else, so suites can come and go without anybody touching that rule.
+`.github/workflows/ci.yml` is what runs on a pull request. It calls one workflow for each suite, `ci-rules.yml`, `ci-lint.yml` and `ci-build.yml`, and ends in a job called `gate`. The rule on `main` asks for `gate` and nothing else, so suites can come and go without anybody touching that rule. `main.yml` is what runs on a push to `main`.
 
 The scripts the jobs run are in `.github/scripts`, and `tests/rules.ps1` breaks each rule on purpose to see it turned away. `labels.yml` puts department labels on pull requests and has no say in a merge.
 
@@ -14,7 +14,7 @@ A ready pull request builds and tests only what its changed files can reach. `ru
 
 A file in `engine/<name>` or `editor` runs the tests labelled with that library and builds its `<name>Reach` target. The labels and targets are made in `tests/CMakeLists.txt` from what each program links, and no other list of them exists. A `.cpp` under `tests` runs the one program ninja says it's compiled into. A file that `builds.ps1` says can't change the build is passed over. Any other path runs everything, CMake files in an engine folder included, and so does anything the script can't read.
 
-The summary opens with what was run and skipped, and `gate` prints the same line as a notice. It fails a run where a test that was meant to run isn't in ctest's log.
+The summary opens with what the run covers and skips, and `gate` prints the same line as a notice. It fails a run where a test that was meant to run isn't in ctest's log.
 
 ## What's kept between runs
 
