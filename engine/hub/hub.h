@@ -97,10 +97,10 @@ private:
     // Lets go of the lock while it waits, and leaves what it found in found, to be laid out without it.
     Result<Json> changes(const Json& params, std::unique_lock<std::mutex>& lock, std::vector<std::shared_ptr<const Change>>& found);
     Result<Committed> commit(Id scene, const std::vector<Command>& wanted, const Json& took);
-    void unapply(World& world, const std::vector<Applied>& done);          // takes back what went into the world, last first
+    void unapply(World& world, const std::vector<Applied>& done); // takes back what went into the world, last first
     // Takes the next seq. took is what replaced made of the command's losses.
     void record(Id scene, const Command& command, const Applied& applied, const Json& took);
-    Result<Ok> unchanged(Id scene, Id object);                             // busy when the object's file isn't what the world agrees with
+    Result<Ok> unchanged(Id scene, Id object); // busy when the object's file isn't what the world agrees with
     Result<Ok> store(Id scene, Id object);
     // What an object.set, object.remove or object.delete would take from other makers. Ask before commit, which changes both
     // the values and the record of who wrote them.

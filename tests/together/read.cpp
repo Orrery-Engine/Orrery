@@ -43,20 +43,12 @@ struct Field : Desk {
         for (int each = 2; each <= fieldSize; each++) {
             const Json position = Json::List{1.0, 2.0, static_cast<double>(each)};
             objects[Id{static_cast<uint64_t>(each)}.text()] =
-                Json::Map{
-                    {"name", name},
-                    {"parent", root},
-                    {"transform", Json::Map{{"position", position}}}};
+                Json::Map{{"name", name}, {"parent", root}, {"transform", Json::Map{{"position", position}}}};
         }
 
-        const Json prefab = Json::Map{
-            {"id", "p_222222222222"},
-            {"name", "Field"},
-            {"objects", std::move(objects)},
-            {"root", root},
-            {"v", 1}};
-        const Json instance = Json::Map{
-            {"id", box}, {"name", "Field"}, {"prefab", "p_222222222222"}, {"v", 1}};
+        const Json prefab =
+            Json::Map{{"id", "p_222222222222"}, {"name", "Field"}, {"objects", std::move(objects)}, {"root", root}, {"v", 1}};
+        const Json instance = Json::Map{{"id", box}, {"name", "Field"}, {"prefab", "p_222222222222"}, {"v", 1}};
         spill(folder / "prefabs" / "p_222222222222.json", orrery::write(prefab));
         spill(file(box), orrery::write(instance));
 
@@ -66,9 +58,7 @@ struct Field : Desk {
         port = server->listen().value();
     }
 
-    orrery::Result<Json> overHttp() const {
-        return orrery::ask(port, token, {"scene.read", Json::Map{{"scene", "Room"}}, "kit"});
-    }
+    orrery::Result<Json> overHttp() const { return orrery::ask(port, token, {"scene.read", Json::Map{{"scene", "Room"}}, "kit"}); }
 
     ~Field() { server.reset(); }
 };
@@ -155,8 +145,7 @@ TEST_CASE_FIXTURE(Desk, "a read taken while eight makers write catches up to the
     REQUIRE(changes.size() == writers * setsEach);
 
     auto apply = [&](orrery::World& world, const Json& change) {
-        const orrery::Command command{
-            change["method"].asText(), change["params"], change["maker"].asText()};
+        const orrery::Command command{change["method"].asText(), change["params"], change["maker"].asText()};
         return commands.apply(world, command, ids).ok();
     };
 
@@ -245,6 +234,6 @@ TEST_CASE_FIXTURE(Field, "ten thousand objects are read over HTTP") {
     const size_t bytes = orrery::write(sent).size();
     const size_t count = read.value()["objects"].asMap().size();
     // The build job's summary shows a line that starts with "timed:".
-    MESSAGE("timed: scene.read of ", count, " objects: ", took * 1000, " ms over HTTP, ", held * 1000,
-            " ms in hub->run, ", bytes, " bytes");
+    MESSAGE("timed: scene.read of ", count, " objects: ", took * 1000, " ms over HTTP, ", held * 1000, " ms in hub->run, ", bytes,
+            " bytes");
 }

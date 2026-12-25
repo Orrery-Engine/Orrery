@@ -184,9 +184,8 @@ Result<Json> Hub::run(const Command& command) {
         Json::List listed;
         for (const auto& change : found) {
             const Json scene = change->scene ? Json(change->scene.text()) : Json();
-            Json entry = Json::Map{
-                {"seq", change->seq}, {"maker", change->maker}, {"method", change->method}, {"params", change->params}, {"scene", scene},
-                {"at", change->at}};
+            Json entry = Json::Map{{"seq", change->seq},       {"maker", change->maker}, {"method", change->method},
+                                   {"params", change->params}, {"scene", scene},         {"at", change->at}};
             if (!change->replaced.isNull()) entry["replaced"] = change->replaced;
             listed.push_back(std::move(entry));
         }
@@ -332,11 +331,7 @@ Json Hub::replaced(const std::vector<Loss>& lost) {
     Json::List every;
 
     for (const auto& loss : lost) {
-        every.push_back(Json::Map{
-            {"by", loss.maker},
-            {"object", loss.object.text()},
-            {"path", loss.path},
-            {"value", loss.yours}});
+        every.push_back(Json::Map{{"by", loss.maker}, {"object", loss.object.text()}, {"path", loss.path}, {"value", loss.yours}});
     }
 
     return every;
@@ -600,8 +595,7 @@ std::string Hub::place(Id scene, Id object) const {
 void Hub::append(const Command& command, Id scene, const Json& took) {
     const auto since1970 = std::chrono::system_clock::now().time_since_epoch();
     const double at = std::chrono::duration<double>(since1970).count();
-    log.push_back(std::make_shared<const Change>(
-        Change{++latest, command.maker, command.method, command.params, scene, at, took}));
+    log.push_back(std::make_shared<const Change>(Change{++latest, command.maker, command.method, command.params, scene, at, took}));
     if (log.size() > logLimit) log.pop_front();
     arrived.notify_all();
 }
@@ -658,21 +652,16 @@ Result<Json> Hub::readScene(const Command& command) {
     // Measured inside a map under result, as it's sent, since indenting makes every line longer
     // there.
     Json reply;
-    reply["result"] = Json::Map{
-        {"id", scene.value().text()},
-        {"name", opened.name},
-        {"seq", latest},
-        {"hash", hex(orrery::hash(world))},
-        {"objects", std::move(objects)}};
+    reply["result"] = Json::Map{{"id", scene.value().text()},
+                                {"name", opened.name},
+                                {"seq", latest},
+                                {"hash", hex(orrery::hash(world))},
+                                {"objects", std::move(objects)}};
 
     const size_t size = write(reply).size();
     if (size > textLimit - replyRoom) {
-        return Error{
-            "range",
-            "scene",
-            "The scene is too big to give in one answer. Split it into smaller scenes.",
-            "at most " + std::to_string(textLimit - replyRoom) + " bytes",
-            std::to_string(size) + " bytes"};
+        return Error{"range", "scene", "The scene is too big to give in one answer. Split it into smaller scenes.",
+                     "at most " + std::to_string(textLimit - replyRoom) + " bytes", std::to_string(size) + " bytes"};
     }
 
     // Every value has been shown. After the size check, as a refused read shows nothing.

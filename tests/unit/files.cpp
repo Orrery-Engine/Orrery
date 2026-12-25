@@ -593,7 +593,8 @@ TEST_CASE_FIXTURE(Files, "objects from a read go in parents first, whatever orde
         "e_2b8d1x0c9k3m": {"name": "Lamp", "parent": "e_7f3k2m9q4d1x",
                            "light": {"lumens": 450.0}, "v": 1},
         "e_7f3k2m9q4d1x": {"name": "Room", "v": 1}
-    })").value();
+    })")
+                       .value();
     REQUIRE(orrery::fill(world, objects, migrations).ok());
     auto lit = parsed("e_2b8d1x0c9k3m");
     CHECK(world.count() == 2);
@@ -603,13 +604,9 @@ TEST_CASE_FIXTURE(Files, "objects from a read go in parents first, whatever orde
 
 TEST_CASE_FIXTURE(Files, "a read that holds something wrong is refused and says which object") {
     orrery::World world(schema);
-    auto filled = [&](const char* objects) {
-        return orrery::fill(world, orrery::parse(objects).value(), migrations);
-    };
+    auto filled = [&](const char* objects) { return orrery::fill(world, orrery::parse(objects).value(), migrations); };
 
-    SUBCASE("a bad ID") {
-        refused(filled(R"({"lamp": {"name": "Lamp", "v": 1}})"), "invalid", "objects.lamp.id");
-    }
+    SUBCASE("a bad ID") { refused(filled(R"({"lamp": {"name": "Lamp", "v": 1}})"), "invalid", "objects.lamp.id"); }
     SUBCASE("a parent that isn't there") {
         auto orphan = R"({"e_7f3k2m9q4d1x": {"name": "Lamp", "parent": "e_2b8d1x0c9k3m", "v": 1}})";
         refused(filled(orphan), "notFound", "objects.e_7f3k2m9q4d1x.parent");
@@ -618,10 +615,6 @@ TEST_CASE_FIXTURE(Files, "a read that holds something wrong is refused and says 
         auto bright = R"({"e_7f3k2m9q4d1x": {"name": "Lamp", "light": {"lumens": "x"}, "v": 1}})";
         refused(filled(bright), "mismatch", "objects.e_7f3k2m9q4d1x.light.lumens");
     }
-    SUBCASE("an object that isn't a map") {
-        refused(filled(R"({"e_7f3k2m9q4d1x": 3})"), "mismatch", "objects.e_7f3k2m9q4d1x");
-    }
-    SUBCASE("objects that aren't a map") {
-        refused(filled("[]"), "mismatch", "objects");
-    }
+    SUBCASE("an object that isn't a map") { refused(filled(R"({"e_7f3k2m9q4d1x": 3})"), "mismatch", "objects.e_7f3k2m9q4d1x"); }
+    SUBCASE("objects that aren't a map") { refused(filled("[]"), "mismatch", "objects"); }
 }

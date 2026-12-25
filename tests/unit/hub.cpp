@@ -1455,11 +1455,7 @@ Json sceneRead(Desk& desk, const std::string& maker, const std::string& scene = 
 }
 
 // The hash of a world filled from what scene.read gave.
-std::string rebuilt(
-    const Json& read,
-    const orrery::Schema& schema,
-    const orrery::Migrations& migrations
-) {
+std::string rebuilt(const Json& read, const orrery::Schema& schema, const orrery::Migrations& migrations) {
     orrery::World world(schema);
     REQUIRE(orrery::fill(world, read["objects"], migrations).ok());
     return orrery::hex(orrery::hash(world));
@@ -1524,8 +1520,7 @@ TEST_CASE_FIXTURE(Desk, "a set on an instance's inner object applies to a world 
     REQUIRE(since["changes"].asList().size() == 1);
 
     for (const auto& change : since["changes"].asList()) {
-        const orrery::Command command{
-            change["method"].asText(), change["params"], change["maker"].asText()};
+        const orrery::Command command{change["method"].asText(), change["params"], change["maker"].asText()};
         REQUIRE(commands.apply(world, command, ids).ok());
     }
 
@@ -1619,9 +1614,7 @@ TEST_CASE_FIXTURE(Desk, "a scene that isn't there is refused") {
 
 namespace {
 
-Json::List logged(Desk& desk) {
-    return desk.call("kit", "changes", R"({"since": 0})").value()["changes"].asList();
-}
+Json::List logged(Desk& desk) { return desk.call("kit", "changes", R"({"since": 0})").value()["changes"].asList(); }
 
 double secondsSince1970() {
     const auto since = std::chrono::system_clock::now().time_since_epoch();
@@ -1649,8 +1642,7 @@ TEST_CASE_FIXTURE(Desk, "a set that replaced a value says whose it was") {
     auto set = call("otis", "object.set", setting(lamp, "light.lumens", "500")).value();
 
     const auto log = logged(*this);
-    const Json lumens = Json::Map{
-        {"by", "wren"}, {"object", lamp}, {"path", "light.lumens"}, {"value", 300.0}};
+    const Json lumens = Json::Map{{"by", "wren"}, {"object", lamp}, {"path", "light.lumens"}, {"value", 300.0}};
     CHECK(log[1]["replaced"] == Json(Json::List{lumens}));
     CHECK_FALSE(log[0].has("replaced"));
     // The set's own maker is given the one value, as before.
@@ -1666,8 +1658,7 @@ TEST_CASE_FIXTURE(Desk, "a delete that took two makers' values names them both")
     CHECK_FALSE(deleted.has("replaced"));
 
     const Json gate = Json::Map{{"by", "remy"}, {"object", door}, {"path", "name"}, {"value", "Gate"}};
-    const Json lumens = Json::Map{
-        {"by", "wren"}, {"object", lamp}, {"path", "light.lumens"}, {"value", 300.0}};
+    const Json lumens = Json::Map{{"by", "wren"}, {"object", lamp}, {"path", "light.lumens"}, {"value", 300.0}};
     CHECK(logged(*this)[2]["replaced"] == Json(Json::List{gate, lumens}));
 }
 
@@ -1677,10 +1668,8 @@ TEST_CASE_FIXTURE(Desk, "a delete that took two values from one maker lists both
     call("wren", "object.set", setting(lamp, "light.lumens", "300"));
     REQUIRE(call("otis", "object.delete", idOnly(lamp)).ok());
 
-    const Json lumens = Json::Map{
-        {"by", "wren"}, {"object", lamp}, {"path", "light.lumens"}, {"value", 300.0}};
-    const Json torch = Json::Map{
-        {"by", "wren"}, {"object", lamp}, {"path", "name"}, {"value", "Torch"}};
+    const Json lumens = Json::Map{{"by", "wren"}, {"object", lamp}, {"path", "light.lumens"}, {"value", 300.0}};
+    const Json torch = Json::Map{{"by", "wren"}, {"object", lamp}, {"path", "name"}, {"value", "Torch"}};
     CHECK(logged(*this)[2]["replaced"] == Json(Json::List{lumens, torch}));
 }
 
@@ -1691,8 +1680,7 @@ TEST_CASE_FIXTURE(Desk, "a remove names the maker whose value it took") {
     auto removed = call("otis", "object.remove", light).value();
     CHECK_FALSE(removed.has("replaced"));
 
-    const Json lumens = Json::Map{
-        {"by", "wren"}, {"object", lamp}, {"path", "light.lumens"}, {"value", 300.0}};
+    const Json lumens = Json::Map{{"by", "wren"}, {"object", lamp}, {"path", "light.lumens"}, {"value", 300.0}};
     CHECK(logged(*this)[1]["replaced"] == Json(Json::List{lumens}));
 }
 
@@ -1708,10 +1696,8 @@ TEST_CASE_FIXTURE(Desk, "an edit from outside says whose value it took, and is n
     const auto log = logged(*this);
     REQUIRE(log.size() == 3);
     CHECK(log[1]["maker"] == Json("outside"));
-    const Json wrens = Json::Map{
-        {"by", "wren"}, {"object", lamp}, {"path", "light.lumens"}, {"value", 300.0}};
-    const Json outsides = Json::Map{
-        {"by", "outside"}, {"object", lamp}, {"path", "light.lumens"}, {"value", 450.0}};
+    const Json wrens = Json::Map{{"by", "wren"}, {"object", lamp}, {"path", "light.lumens"}, {"value", 300.0}};
+    const Json outsides = Json::Map{{"by", "outside"}, {"object", lamp}, {"path", "light.lumens"}, {"value", 450.0}};
     CHECK(log[1]["replaced"] == Json(Json::List{wrens}));
     CHECK(log[2]["replaced"] == Json(Json::List{outsides}));
 }
