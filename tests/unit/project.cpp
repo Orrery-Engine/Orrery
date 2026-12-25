@@ -610,6 +610,9 @@ TEST_CASE_FIXTURE(Folders, "a path that Windows would read another way is refuse
         {L"models/sub /box.glb", "models/sub /box.glb"},
         {L"models/./box.glb", "models/./box.glb"},
         {L"models/sub/../box.glb", "models/sub/../box.glb"},
+        {L"models//box.glb", "models//box.glb"},
+        {L"models/sub//box.glb", "models/sub//box.glb"},
+        {L"models/box.glb/", "models/box.glb/"},
         {L"..", ".."},
         {L"box.glb", "box.glb"},
         {L"settings/box.glb", "settings/box.glb"},
@@ -723,7 +726,7 @@ TEST_CASE_FIXTURE(Folders, "models list by ID, then by file when two have one ID
 }
 
 
-TEST_CASE_FIXTURE(Folders, "a small file that isn't JSON is passed over and the other models still list") {
+TEST_CASE_FIXTURE(Folders, "a small file that can't be used is passed over and the others still list") {
     auto project = Project::create(folder, "Test", migrations).value();
     spill(folder / "models/broken.glb.json", "{ not json");
     spill(folder / "models/object.glb.json", small("e_7f3k2m9q4d1x"));
@@ -750,4 +753,20 @@ TEST_CASE_FIXTURE(Folders, "an old small file is lifted as it's read and stays o
 
     CHECK(project.assets(migrations).size() == 1);
     CHECK(snapshot(folder) == before);
+}
+
+
+TEST_CASE_FIXTURE(Folders, "a junction that points back at models isn't gone round") {
+    auto project = Project::create(folder, "Test", migrations).value();
+    spill(folder / "models/box.glb.json", small("a_2b8d1x0c9k3m"));
+    auto link = (folder / "models/round").make_preferred();
+    auto target = (folder / "models").make_preferred();
+
+    auto command = L"mklink /J \"" + link.native() + L"\" \"" + target.native() + L"\" >nul";
+    REQUIRE(_wsystem(command.c_str()) == 0);
+
+    CHECK(files::exists(link / "box.glb.json"));
+    CHECK(project.assets(migrations).size() == 1);
+    // Taken away here, so that cleaning the folder up can't follow it.
+    files::remove(link);
 }

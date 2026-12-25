@@ -72,7 +72,8 @@ public:
         Id scene; // the folder's, for a scene.json
     };
     struct Contents {
-        // project.json, the settings, the prefabs, then a scene.json for every folder named by a scene ID, whether it's there or not.
+        // project.json, the settings, the prefabs, the models' small files by file, then a scene.json for every folder named by a
+        // scene ID, whether it's there or not.
         std::vector<Document> documents;
         // Folders that couldn't be listed, and ones with a scene.json that aren't named by a scene ID. Each path is the folder.
         std::vector<Error> faults;

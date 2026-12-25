@@ -137,20 +137,34 @@ static bool isModel(const disk::path& file) {
 }
 
 
+// The files a walk found that are a model's small file, in order of file.
+static std::vector<disk::path> smallFiles(std::vector<disk::path> files) {
+    std::erase_if(files, [](const disk::path& file) {
+        auto model = file;
+        model.replace_extension();
+        return file.extension() != ".json" || !isModel(model);
+    });
+
+    std::ranges::sort(files);
+    return files;
+}
+
+
 // Whether a model can be at this path, going by its text alone. It decides which file gets written
 // or deleted, so both ask before the disk is touched.
 static Result<Ok> checkModel(const disk::path& file) {
     const auto& text = file.native();
 
     // Windows would read these as another path than the one typed. It stops at a zero, and drops a dot
-    // or a space from the end of a folder's name or a file's, which takes in . and .. too.
+    // or a space from the end of a folder's name or a file's, which takes in . and .. too. An empty
+    // part would give one model two spellings.
     bool misread = text.find_first_of(L"\\:") != text.npos || text.starts_with(L'/') ||
                    std::ranges::any_of(text, [](wchar_t letter) { return letter < 32; }) || text.ends_with(L'.') || text.ends_with(L' ') ||
-                   text.find(L"./") != text.npos || text.find(L" /") != text.npos;
+                   text.find(L"./") != text.npos || text.find(L" /") != text.npos || text.find(L"//") != text.npos || text.ends_with(L'/');
     if (misread) {
         return refusal("invalid", file,
                        "Write the path from the project's folder, like models/box.glb, with forward slashes, "
-                       "no colon and no name ending in a dot or a space.");
+                       "no colon, no doubled or closing slash and no name ending in a dot or a space.");
     }
 
     if (!isModel(file)) {
@@ -407,13 +421,7 @@ Result<Ok> Project::erasePrefab(Id id) { return discard(base, prefabFile(id)); }
 std::vector<Asset> Project::assets(const Migrations& migrations) const {
     std::vector<Asset> found;
 
-    for (const auto& file : walk(base).files) {
-        auto model = file;
-        model.replace_extension();
-        if (file.extension() != ".json" || !isModel(model)) {
-            continue;
-        }
-
+    for (const auto& file : smallFiles(walk(base).files)) {
         auto text = slurp(base / file);
         if (!text.ok()) {
             continue;
@@ -426,6 +434,8 @@ std::vector<Asset> Project::assets(const Migrations& migrations) const {
 
         auto id = Id::parse(std::as_const(held.value())["id"].asText());
         if (id.ok() && id.value().kind() == Id::Kind::asset) {
+            auto model = file;
+            model.replace_extension();
             found.push_back({id.value(), std::move(model)});
         }
     }
@@ -506,6 +516,12 @@ Project::Contents Project::contents() const {
         found.faults.push_back(prefabs.error());
     else
         for (const auto& file : prefabs.value()) found.documents.push_back({file, "prefab", {}});
+
+    auto models = walk(base);
+    found.faults.insert(found.faults.end(), models.faults.begin(), models.faults.end());
+    for (const auto& file : smallFiles(std::move(models.files))) {
+        found.documents.push_back({file, "asset", {}});
+    }
 
     auto scenes = entries(base, "scenes");
     if (!scenes.ok()) {

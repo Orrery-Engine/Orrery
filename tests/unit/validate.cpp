@@ -1,6 +1,7 @@
 #include "project/validate.h"
 #include "core/platform.h"
 #include "describe/builtin.h"
+#include "project/prefab.h"
 
 #include <doctest/doctest.h>
 
@@ -98,6 +99,12 @@ struct House {
 
     std::vector<Problem> problems() const { return orrery::validate(project(), schema, migrations); }
     orrery::Loaded loaded() const { return orrery::gather(project(), scene, schema, migrations); }
+
+    // A model and its small file, as addAsset leaves them.
+    void model(const std::string& file, const char* identity) {
+        spill(folder / file, "model");
+        spill(folder / (file + ".json"), "{\n  \"id\": \"" + std::string(identity) + "\",\n  \"v\": 1\n}\n");
+    }
 
     Lines names() const {
         Lines found;
@@ -328,6 +335,10 @@ TEST_CASE_FIXTURE(House, "a folder with a scene.json and no scene ID for a name 
 }
 
 TEST_CASE_FIXTURE(House, "a folder that can't be listed is busy") {
+    spill(folder / "models", "a file where the folder goes");
+    CHECK(brief(problems()) == Lines{"models busy "});
+    files::remove(folder / "models");
+
     auto settings = folder / "settings";
     files::remove_all(settings);
     spill(settings, "a file where the folder goes");
@@ -376,6 +387,23 @@ TEST_CASE_FIXTURE(House, "an object erased while its scene is gathered is no pro
     CHECK(seen == Lines{});
 }
 
+static const Id boxed = Id::parse("p_1amp00000000").value(), lid = Id::parse("e_51d000000000").value();
+
+// An object whose mesh points at a model, or at none when none is given.
+static Record meshed(Id id, const std::string& name, const char* model = nullptr) {
+    auto made = House::record(id, name, room);
+    made.components["mesh"] = Json::Map();
+    if (model) made.components["mesh"]["model"] = model;
+    return made;
+}
+
+// A prefab of one object with a mesh.
+static orrery::Prefab crate(const char* model = nullptr) {
+    auto inner = meshed(lid, "Lid", model);
+    inner.parent = {};
+    return {boxed, "Crate", lid, {{lid, inner}}};
+}
+
 // One of every fault, across two scenes.
 static void wreck(House& house) {
     spill(house.folder / "project.json", "{\"v\": 1}");
@@ -388,6 +416,14 @@ static void wreck(House& house) {
     house.put(House::record(door, "Door", door), attic);
     spill(house.file(spare), orrery::writeObject(House::record(lamp, "Lamp", room)));
     spill(house.file(room), "{\"id\": \"" + room.text() + "\", \"light\": {\"mass\": 1}, \"name\": 2, \"v\": 1}");
+    house.model("models/twin.glb", "a_2b8d1x0c9k3m");
+    house.model("models/copy.glb", "a_2b8d1x0c9k3m");
+    house.model("models/left.glb", "a_7f3k2m9q4d1x");
+    files::remove(house.folder / "models/left.glb");
+    spill(house.folder / "models/broken.glb.json", "{");
+    house.put(meshed(spare, "Gone", "a_1aaaaaaaaaaa"), attic);
+    spill(house.folder / "prefabs/p_1amp00000000.json", orrery::writePrefab(crate("a_9zzzzzzzzzzz")));
+
     auto random = orrery::Random(13);
     Id above = door;
     for (int number = 0; number < 130; number++) {
@@ -526,4 +562,138 @@ TEST_CASE("the sample project has no problems and its objects are rewritten byte
         objects++;
     }
     CHECK(objects == 3);
+}
+
+
+TEST_CASE_FIXTURE(House, "a model in good order is no problem, and neither is a mesh with none chosen") {
+    model("models/box.glb", "a_2b8d1x0c9k3m");
+    put(meshed(door, "Door", "a_2b8d1x0c9k3m"));
+    put(meshed(lamp, "Lamp"));
+
+    CHECK(whole(problems()) == Lines{});
+}
+
+TEST_CASE_FIXTURE(House, "validate reports a mesh whose model has gone") {
+    put(meshed(door, "Door", "a_2b8d1x0c9k3m"));
+
+    CHECK(brief(problems()) == Lines{at(door) + " notFound mesh.model"});
+    CHECK(loaded().problems.empty());
+    CHECK(names() == Lines{"Room", "Lamp", "Door"});
+}
+
+TEST_CASE_FIXTURE(House, "an instance's override that points at a model that has gone is reported") {
+    REQUIRE(project().savePrefab(crate()).ok());
+    auto instance = record(spare, "Crate", room);
+    instance.prefab = boxed;
+    instance.overrides[lid.text()]["mesh"]["model"] = "a_2b8d1x0c9k3m";
+    put(instance);
+
+    CHECK(brief(problems()) == Lines{at(spare) + " notFound overrides." + lid.text() + ".mesh.model"});
+    CHECK(loaded().records.size() == 4);
+}
+
+TEST_CASE_FIXTURE(House, "a prefab's object that points at a model that has gone is reported") {
+    REQUIRE(project().savePrefab(crate("a_2b8d1x0c9k3m")).ok());
+
+    CHECK(brief(problems()) == Lines{"prefabs/p_1amp00000000.json notFound objects." + lid.text() + ".mesh.model"});
+}
+
+// No component of the engine's has two refs, and the schema has to be asked about each.
+struct Cart {
+    Id carrier, shape;
+};
+
+TEST_CASE_FIXTURE(House, "any field that takes a model is checked, and no other ref is") {
+    schema.add<Cart>("cart", "", {orrery::field("carrier", &Cart::carrier), orrery::asset("shape", &Cart::shape)});
+    auto made = record(door, "Door", room);
+    made.components["cart"]["carrier"] = lamp.text();
+    made.components["cart"]["shape"] = "a_2b8d1x0c9k3m";
+    put(made);
+
+    CHECK(brief(problems()) == Lines{at(door) + " notFound cart.shape"});
+}
+
+TEST_CASE_FIXTURE(House, "an object with another fault is still told that its model has gone") {
+    auto broken = meshed(door, "Door", "a_2b8d1x0c9k3m");
+    broken.components["light"]["lumens"] = -1.0;
+    put(broken);
+
+    CHECK(brief(problems()) == Lines{at(door) + " range light.lumens", at(door) + " notFound mesh.model"});
+}
+
+TEST_CASE_FIXTURE(House, "a source gone from beside its small file is reported there and on the object") {
+    model("models/box.glb", "a_2b8d1x0c9k3m");
+    files::remove(folder / "models/box.glb");
+    put(meshed(door, "Door", "a_2b8d1x0c9k3m"));
+
+    auto found = problems();
+    REQUIRE(brief(found) == Lines{"models/box.glb.json notFound ", at(door) + " notFound mesh.model"});
+    CHECK(found[1].detail.find("models/box.glb") != std::string::npos);
+}
+
+TEST_CASE_FIXTURE(House, "a model copied with its ID is reported on both files") {
+    model("models/box.glb", "a_2b8d1x0c9k3m");
+    model("models/old/box.glb", "a_2b8d1x0c9k3m");
+
+    auto found = problems();
+    REQUIRE(brief(found) == Lines{"models/box.glb.json taken id", "models/old/box.glb.json taken id"});
+    CHECK(found[0].detail.find("models/old/box.glb.json") != std::string::npos);
+    CHECK(found[1].detail.find("models/box.glb.json") != std::string::npos);
+}
+
+TEST_CASE_FIXTURE(House, "an object pointing at an ID two models carry is told both") {
+    model("models/box.glb", "a_2b8d1x0c9k3m");
+    model("models/crate.glb", "a_2b8d1x0c9k3m");
+    put(meshed(door, "Door", "a_2b8d1x0c9k3m"));
+
+    auto found = problems();
+    REQUIRE(brief(found) == Lines{"models/box.glb.json taken id", "models/crate.glb.json taken id", at(door) + " taken mesh.model"});
+    CHECK(found[2].detail.find("models/box.glb") != std::string::npos);
+    CHECK(found[2].detail.find("models/crate.glb") != std::string::npos);
+}
+
+TEST_CASE_FIXTURE(House, "a small file that isn't JSON is reported and the other models still list") {
+    model("models/box.glb", "a_2b8d1x0c9k3m");
+    model("models/broken.glb", "a_7f3k2m9q4d1x");
+    spill(folder / "models/broken.glb.json", "{ not json");
+
+    auto found = problems();
+    REQUIRE(brief(found) == Lines{"models/broken.glb.json invalid "});
+    CHECK(found[0].line == 1);
+    auto listed = project().assets(migrations);
+    REQUIRE(listed.size() == 1);
+    CHECK(listed[0].file == "models/box.glb");
+}
+
+TEST_CASE_FIXTURE(House, "a small file's ID is checked, and its layout") {
+    struct Case {
+        std::string text;
+        Lines want;
+    };
+    const Case cases[] = {
+        {"{\n  \"v\": 1\n}\n", {"invalid id"}},
+        {"{\n  \"id\": 4,\n  \"v\": 1\n}\n", {"mismatch id"}},
+        {"{\n  \"id\": \"" + door.text() + "\",\n  \"v\": 1\n}\n", {"invalid id"}},
+        {"{\n  \"id\": \"box\",\n  \"v\": 1\n}\n", {"invalid id"}},
+        {"{\n  \"v\": 1,\n  \"id\": \"a_2b8d1x0c9k3m\"\n}\n", {"invalid "}},
+        {"{\n  \"id\": \"a_2b8d1x0c9k3m\",\n  \"scale\": 2,\n  \"v\": 1\n}\n", {}},
+    };
+    spill(folder / "models/box.glb", "model");
+    for (const auto& each : cases) {
+        CAPTURE(each.text);
+        spill(folder / "models/box.glb.json", each.text);
+
+        Lines want;
+        for (const auto& fault : each.want) want.push_back("models/box.glb.json " + fault);
+        CHECK(brief(problems()) == want);
+    }
+}
+
+TEST_CASE_FIXTURE(House, "migrating brings a model's small file up to date") {
+    model("models/box.glb", "a_2b8d1x0c9k3m");
+    migrations.add("asset", 1, [](Json&) {});
+
+    auto opened = project();
+    CHECK(orrery::migrate(opened, schema, migrations).value() == 1);
+    CHECK(contents(folder / "models/box.glb.json") == "{\n  \"id\": \"a_2b8d1x0c9k3m\",\n  \"v\": 2\n}\n");
 }
