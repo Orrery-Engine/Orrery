@@ -1,5 +1,6 @@
 #include "asset/gltf.h"
 #include "core/maths.h"
+#include "core/picture.h"
 #include "core/platform.h"
 
 #include <doctest/doctest.h>
@@ -12,6 +13,7 @@
 #include <limits>
 #include <stop_token>
 #include <string>
+#include <utility>
 #include <vector>
 
 using orrery::Gltf;
@@ -859,7 +861,7 @@ TEST_CASE("the same files give the same key, and any byte changed or moved gives
     CHECK(keyed(folders, "12", "3") == first);
     CHECK(keyed(folders, "12", "4") != first);
     CHECK(keyed(folders, "1", "23") != first);
-    CHECK(first.starts_with("model-1%2e1-"));
+    CHECK(first.starts_with("model-2%2e1-"));
 }
 
 
@@ -875,4 +877,316 @@ TEST_CASE("a bake told to stop gives busy") {
     REQUIRE_FALSE(model.ok());
     CHECK(model.error().code == "busy");
     CHECK(model.error().path == "box.glb");
+}
+
+
+// A picture with a value of its own in every byte but alpha's, counted up from first.
+static orrery::Picture counted(int width, int height, int first) {
+    orrery::Picture picture{width, height, {}};
+    for (int at = 0; at < width * height * 4; at++) {
+        picture.pixels.push_back(at % 4 == 3 ? 255 : uint8_t(first + at));
+    }
+
+    return picture;
+}
+
+
+static std::string png(const orrery::Picture& picture) {
+    auto file = orrery::platform::encode(picture);
+    REQUIRE(file.ok());
+
+    return {file.value().begin(), file.value().end()};
+}
+
+
+static std::string inlined(const std::string& bytes, const char* type = "image/png") {
+    return std::string("data:") + type + ";base64," + encode(bytes.data(), bytes.size());
+}
+
+
+// The text with these materials, textures and images in it, each a list without its brackets.
+static std::string pictured(const std::string& text,      //
+                            const std::string& materials, //
+                            const std::string& textures,  //
+                            const std::string& images) {
+    std::string added = "\"materials\":[" + materials + "],";
+    added += "\"textures\":[" + textures + "],";
+    added += "\"images\":[" + images + "],\"asset\"";
+
+    return change(text, "\"asset\"", added);
+}
+
+
+// A material whose colour is the first texture, and a texture of the first image.
+constexpr const char* paint = "{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}}";
+constexpr const char* source = "{\"source\":0}";
+
+
+// The box with one material, whose colour is the one image.
+static std::string coloured(const std::string& image) {
+    std::string text = box();
+    return pictured(text, paint, source, image);
+}
+
+
+// The box with its picture in a buffer of its own, which claims this many bytes, and a view of it.
+static std::string viewing(const std::string& picture, size_t claimed, const std::string& view) {
+    std::string held = inlined(picture, "application/octet-stream");
+    std::string buffer = "{\"byteLength\":" + std::to_string(claimed);
+    buffer += ",\"uri\":\"" + held + "\"}";
+
+    std::string text = coloured("{\"bufferView\":5,\"mimeType\":\"image/png\"}");
+    std::string views = "\n  ],\n  \"buffers\"";
+    text = change(text, views, ",{\"buffer\":5," + view + "}" + views);
+
+    return change(text, "\"}\n  ]\n}", "\"}," + buffer + "\n  ]\n}");
+}
+
+
+// Refused by our own look at the view. Another refusal would be invalid too, as whatever lies where
+// a wrong view points is no picture.
+static void checkPastEnd(const std::string& text) {
+    auto model = read(text);
+    REQUIRE_FALSE(model.ok());
+    CHECK(model.error().code == "invalid");
+    CHECK(model.error().detail.find("past the end of its buffer") != std::string::npos);
+}
+
+
+// A .glb of the box whose one material's colour is the picture, held in the binary chunk.
+static std::string binary(const std::string& picture) {
+    std::string whole = slurp(sample("box.glb"));
+    uint32_t length = 0;
+    std::memcpy(&length, &whole[12], sizeof(length));
+
+    std::string held = data();
+    std::string view = "},{\"buffer\":0,\"byteOffset\":" + std::to_string(held.size()) +
+                       ",\"byteLength\":" + std::to_string(picture.size()) + "}],\"buffers\"";
+    std::string json = change(whole.substr(20, length), "}],\"buffers\"", view);
+    size_t total = held.size() + picture.size();
+    json = change(json, std::to_string(held.size()) + "}]}", std::to_string(total) + "}]}");
+    std::string image = "{\"bufferView\":5,\"mimeType\":\"image/png\"}";
+    json = pictured(json, paint, source, image);
+
+    held += picture;
+    held.resize((held.size() + 3) / 4 * 4, '\0');
+    json.resize((json.size() + 3) / 4 * 4, ' ');
+
+    auto number = [](size_t value) {
+        auto small = uint32_t(value);
+        return std::string(reinterpret_cast<const char*>(&small), sizeof(small));
+    };
+
+    std::string header = "glTF" + number(2) + number(28 + json.size() + held.size());
+    std::string first = number(json.size()) + "JSON" + json;
+    std::string second = number(held.size()) + std::string("BIN\0", 4) + held;
+
+    return header + first + second;
+}
+
+
+static void checkPicture(const Model& model, int at, const orrery::Picture& expected) {
+    REQUIRE(at >= 0);
+    REQUIRE(size_t(at) < model.pictures.size());
+    CHECK(model.pictures[at].width == expected.width);
+    CHECK(model.pictures[at].height == expected.height);
+    CHECK(model.pictures[at].pixels == expected.pixels);
+}
+
+
+TEST_CASE("a surface points at the picture beside its model") {
+    auto picture = counted(4, 4, 7);
+    spill(png(picture), "beside.png");
+
+    auto model = read(coloured("{\"uri\":\"beside.png\"}"));
+    REQUIRE(model.ok());
+
+    const auto& maps = model.value().surfaces[0].maps;
+    CHECK(maps.colour == 0);
+    CHECK(maps.normal == -1);
+    CHECK(maps.rough == -1);
+    CHECK(maps.glow == -1);
+    checkPicture(model.value(), 0, picture);
+}
+
+
+TEST_CASE("a picture comes in the same from beside, inline and from a .glb") {
+    auto picture = counted(4, 4, 7);
+    std::string file = png(picture);
+
+    // Far longer than the picture needs, so that Windows takes the memory back the moment it's let
+    // go, and reading it after that ends the test.
+    spill(file + std::string(8 << 20, '\0'), "long.png");
+
+    auto beside = read(coloured("{\"uri\":\"long.png\"}"));
+    // The type is wrong on purpose, as the bytes say what a picture is.
+    auto inside = read(coloured("{\"uri\":\"" + inlined(file, "image/jpeg") + "\"}"));
+    auto viewed = read(viewing(file, file.size(), "\"byteLength\":" + std::to_string(file.size())));
+    auto packed = orrery::import(spill(binary(file), "pictured.glb"));
+    REQUIRE(beside.ok());
+    REQUIRE(inside.ok());
+    REQUIRE(viewed.ok());
+    REQUIRE(packed.ok());
+
+    checkPicture(beside.value(), 0, picture);
+    auto bytes = orrery::pack(beside.value());
+    CHECK(orrery::pack(inside.value()) == bytes);
+    CHECK(orrery::pack(viewed.value()) == bytes);
+    CHECK(orrery::pack(packed.value()) == bytes);
+}
+
+
+TEST_CASE("a picture's view that runs past what its buffer holds is refused") {
+    std::string file = png(counted(4, 4, 7));
+    size_t size = file.size();
+
+    // One byte over, in a buffer that claims that byte too.
+    std::string over = "\"byteLength\":" + std::to_string(size + 1);
+    checkPastEnd(viewing(file, size + 1, over));
+}
+
+
+TEST_CASE("a picture's view whose end wraps round is refused") {
+    std::string file = png(counted(4, 4, 7));
+    size_t size = file.size();
+
+    // An offset and a length whose sum wraps round to 16.
+    const char* round = "\"byteOffset\":18446744073709551600,\"byteLength\":32";
+    checkPastEnd(viewing(file, size, round));
+}
+
+
+TEST_CASE("a changed picture gives another key") {
+    auto keyOf = [](int first) {
+        spill(png(counted(4, 4, first)), "keyed.png");
+        auto opened = Gltf::open(spill(coloured("{\"uri\":\"keyed.png\"}")));
+        REQUIRE(opened.ok());
+
+        return opened.value().key();
+    };
+
+    CHECK(keyOf(1) != keyOf(2));
+}
+
+
+// Four images inline, each 2 by 2 and counted from a value of its own.
+static std::string four() {
+    std::string images;
+    for (int first : {10, 60, 110, 160}) {
+        images += images.empty() ? "" : ",";
+        images += "{\"uri\":\"" + inlined(png(counted(2, 2, first))) + "\"}";
+    }
+
+    // Each map names the texture at the other end of the list from where it'd be kept.
+    const char* material = "{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":3},"
+                           "\"metallicRoughnessTexture\":{\"index\":1}},"
+                           "\"normalTexture\":{\"index\":2},\"emissiveTexture\":{\"index\":0}}";
+    const char* textures = "{\"source\":0},{\"source\":1},{\"source\":2},{\"source\":3}";
+
+    return pictured(box(), material, textures, images);
+}
+
+
+TEST_CASE("each of the four maps gets the picture its material names for it") {
+    auto model = read(four());
+    REQUIRE(model.ok());
+    const auto& maps = model.value().surfaces[0].maps;
+
+    checkPicture(model.value(), maps.colour, counted(2, 2, 160));
+    checkPicture(model.value(), maps.normal, counted(2, 2, 110));
+    checkPicture(model.value(), maps.rough, counted(2, 2, 60));
+    checkPicture(model.value(), maps.glow, counted(2, 2, 10));
+}
+
+
+TEST_CASE("a model with several pictures packs to the same bytes every time") {
+    auto first = read(four());
+    auto second = read(four());
+    REQUIRE(first.ok());
+    REQUIRE(second.ok());
+
+    CHECK(orrery::pack(first.value()) == orrery::pack(second.value()));
+}
+
+
+TEST_CASE("one picture used by two surfaces is kept once") {
+    std::string image = "{\"uri\":\"" + inlined(png(counted(4, 4, 7))) + "\"}";
+    const char* materials = "{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}},"
+                            "{\"emissiveTexture\":{\"index\":1}}";
+    const char* textures = "{\"source\":0},{\"source\":0}";
+
+    auto model = read(pictured(box(), materials, textures, image));
+    REQUIRE(model.ok());
+
+    CHECK(model.value().pictures.size() == 1);
+    CHECK(model.value().surfaces[0].maps.colour == 0);
+    CHECK(model.value().surfaces[1].maps.glow == 0);
+}
+
+
+TEST_CASE("a picture no material names isn't decoded") {
+    std::string images = "{\"uri\":\"" + inlined("not a picture") + "\"},";
+    images += "{\"uri\":\"" + inlined(png(counted(4, 4, 7))) + "\"}";
+    const char* material = "{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":1}}}";
+    const char* textures = "{\"source\":0},{\"source\":1}";
+
+    auto model = read(pictured(box(), material, textures, images));
+    REQUIRE(model.ok());
+
+    CHECK(model.value().pictures.size() == 1);
+}
+
+
+TEST_CASE("a picture that won't decode is refused with its name") {
+    spill("not a picture", "bad.png");
+
+    // Each pair is an image and what the refusal calls it.
+    const std::pair<std::string, const char*> cases[] = {
+        {"{\"uri\":\"bad.png\"}", "bad.png"},
+        {"{\"name\":\"paint\",\"uri\":\"" + inlined("not a picture") + "\"}", "paint"},
+        {"{\"uri\":\"" + inlined("not a picture") + "\"}", "picture 1"},
+    };
+
+    for (const auto& [image, name] : cases) {
+        CAPTURE(name);
+        auto model = read(coloured(image));
+        REQUIRE_FALSE(model.ok());
+
+        CHECK(model.error().code == "invalid");
+        CHECK(model.error().path == "model.gltf");
+        CHECK(model.error().detail.find(name) != std::string::npos);
+    }
+}
+
+
+TEST_CASE("a picture 8192 wide comes in 4096 wide") {
+    std::string image = "{\"uri\":\"" + inlined(png(counted(8192, 2, 0))) + "\"}";
+    auto model = read(coloured(image));
+    REQUIRE(model.ok());
+
+    CHECK(model.value().pictures[0].width == 4096);
+    CHECK(model.value().pictures[0].height == 1);
+}
+
+
+TEST_CASE("see-through blends and maps on a second set of coordinates are named") {
+    std::string image = "{\"uri\":\"" + inlined(png(counted(4, 4, 7))) + "\"}";
+    std::string material = "{\"alphaMode\":\"BLEND\",";
+    material += "\"emissiveTexture\":{\"index\":0,\"texCoord\":1}}";
+
+    auto once = read(pictured(box(), material, "{\"source\":0}", image));
+    REQUIRE(once.ok());
+    CHECK(once.value().surfaces[0].maps.glow == -1);
+    CHECK(once.value().pictures.empty());
+    CHECK(once.value().skipped == std::vector<std::string>{
+                                      "1 see-through blend",
+                                      "1 picture on a second set of coordinates",
+                                  });
+
+    auto twice = read(pictured(box(), material + "," + material, "{\"source\":0}", image));
+    REQUIRE(twice.ok());
+    CHECK(twice.value().skipped == std::vector<std::string>{
+                                       "2 see-through blends",
+                                       "2 pictures on a second set of coordinates",
+                                   });
 }
