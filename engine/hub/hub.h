@@ -106,8 +106,8 @@ private:
     // the values and the record of who wrote them.
     std::vector<Loss> losses(const World& world, const Command& command) const;
     void tell(Id scene, const std::vector<Loss>& lost, const std::string& by); // once the command has been committed
-    // A command's losses as its own maker and whoever reads changes are given them.
-    static Json replaced(const std::string& method, const std::vector<Loss>& lost);
+    // A command's losses as changes gives them.
+    static Json replaced(const std::vector<Loss>& lost);
     void append(const Command& command, Id scene, const Json& took);
     Result<Id> named(const Json& scene) const;
     Id holding(Id object) const; // the scene whose world has it, or empty

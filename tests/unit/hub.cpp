@@ -1580,10 +1580,10 @@ TEST_CASE_FIXTURE(Desk, "a scene too large for one answer is refused") {
     open();
     call("remy", "object.set", setting(lamp, "light.lumens", "450"));
     // Three names of 3 MiB are more than any answer can hold, and make no thousands of files.
-    const std::string long3(3 * 1024 * 1024, 'a');
+    const std::string longName(3 * 1024 * 1024, 'a');
 
     for (int each = 0; each < 3; each++) {
-        const Json named = Json::Map{{"name", long3}, {"scene", "Room"}};
+        const Json named = Json::Map{{"name", longName}, {"scene", "Room"}};
         REQUIRE(hub->run({"object.create", named, "otis"}).ok());
     }
 
@@ -1649,13 +1649,17 @@ TEST_CASE_FIXTURE(Desk, "a set that replaced a value says whose it was") {
     auto set = call("otis", "object.set", setting(lamp, "light.lumens", "500")).value();
 
     const auto log = logged(*this);
-    CHECK(log[1]["replaced"] == Json(Json::Map{{"by", "wren"}, {"value", 300.0}}));
-    CHECK(log[1]["replaced"] == set["replaced"]);
+    const Json lumens = Json::Map{
+        {"by", "wren"}, {"object", lamp}, {"path", "light.lumens"}, {"value", 300.0}};
+    CHECK(log[1]["replaced"] == Json(Json::List{lumens}));
     CHECK_FALSE(log[0].has("replaced"));
+    // The set's own maker is given the one value, as before.
+    CHECK(set["replaced"] == Json(Json::Map{{"by", "wren"}, {"value", 300.0}}));
 }
 
 TEST_CASE_FIXTURE(Desk, "a delete that took two makers' values names them both") {
     open();
+    // Listed by object, so the door comes first though the lamp was written first.
     call("wren", "object.set", setting(lamp, "light.lumens", "300"));
     call("remy", "object.set", setting(door, "name", "\"Gate\""));
     auto deleted = call("otis", "object.delete", idOnly(room)).value();
@@ -1665,6 +1669,19 @@ TEST_CASE_FIXTURE(Desk, "a delete that took two makers' values names them both")
     const Json lumens = Json::Map{
         {"by", "wren"}, {"object", lamp}, {"path", "light.lumens"}, {"value", 300.0}};
     CHECK(logged(*this)[2]["replaced"] == Json(Json::List{gate, lumens}));
+}
+
+TEST_CASE_FIXTURE(Desk, "a delete that took two values from one maker lists both, by path") {
+    open();
+    call("wren", "object.set", setting(lamp, "name", "\"Torch\""));
+    call("wren", "object.set", setting(lamp, "light.lumens", "300"));
+    REQUIRE(call("otis", "object.delete", idOnly(lamp)).ok());
+
+    const Json lumens = Json::Map{
+        {"by", "wren"}, {"object", lamp}, {"path", "light.lumens"}, {"value", 300.0}};
+    const Json torch = Json::Map{
+        {"by", "wren"}, {"object", lamp}, {"path", "name"}, {"value", "Torch"}};
+    CHECK(logged(*this)[2]["replaced"] == Json(Json::List{lumens, torch}));
 }
 
 TEST_CASE_FIXTURE(Desk, "a remove names the maker whose value it took") {
@@ -1691,6 +1708,10 @@ TEST_CASE_FIXTURE(Desk, "an edit from outside says whose value it took, and is n
     const auto log = logged(*this);
     REQUIRE(log.size() == 3);
     CHECK(log[1]["maker"] == Json("outside"));
-    CHECK(log[1]["replaced"] == Json(Json::Map{{"by", "wren"}, {"value", 300.0}}));
-    CHECK(log[2]["replaced"] == Json(Json::Map{{"by", "outside"}, {"value", 450.0}}));
+    const Json wrens = Json::Map{
+        {"by", "wren"}, {"object", lamp}, {"path", "light.lumens"}, {"value", 300.0}};
+    const Json outsides = Json::Map{
+        {"by", "outside"}, {"object", lamp}, {"path", "light.lumens"}, {"value", 450.0}};
+    CHECK(log[1]["replaced"] == Json(Json::List{wrens}));
+    CHECK(log[2]["replaced"] == Json(Json::List{outsides}));
 }

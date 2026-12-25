@@ -454,7 +454,7 @@ Result<Ok> Hub::adopt(Id scene, const std::vector<Command>& wanted, std::set<dis
         const auto lost = losses(world, command);
         const auto done = apply(world, {command}).value();
         const Applied& applied = done.front();
-        record(scene, command, applied, replaced(command.method, lost));
+        record(scene, command, applied, replaced(lost));
         // No commands to run, as outside never undoes. What it touched is there to stop another maker's undo.
         stacks.did(command.maker, {scene, latest, {}, applied.touched, {}});
         tell(scene, lost, command.maker);

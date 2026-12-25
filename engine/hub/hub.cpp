@@ -32,8 +32,9 @@ struct Own {
 
 static const std::map<std::string, Own, std::less<>> own = {
     {"changes",
-     {"Lists what has been applied after since. Each has at, in seconds since 1970 UTC, and replaced when it took another "
-      "maker's value. A client that holds a scene goes on from the seq scene.read gave it. One that "
+     {"Lists what has been applied after since. Each has at, in seconds since 1970 UTC. One that took another maker's value "
+      "has replaced, a list with a map for each value: by (that maker), object, path and value. A client "
+      "that holds a scene goes on from the seq scene.read gave it. One that "
       "starts from the seq in status hasn't been shown anything older, and may be sent a notice about a value it already knew. "
       "Ask from 0 to avoid that.",
       {{"since", "A seq, 0 or more."}, {"wait", "Optional. Milliseconds to wait for a change, 30000 at most."}},
@@ -277,16 +278,16 @@ Result<Json> Hub::object(const Command& command) {
     }
 
     auto lost = losses(*scenes.at(scene).world, sent);
-    const Json took = replaced(sent.method, lost);
-    auto done = commit(scene, {sent}, took);
+    auto done = commit(scene, {sent}, replaced(lost));
     if (!done.ok()) return done.error();
     stacks.did(sent.maker, std::move(done.value().reverse));
     tell(scene, lost, sent.maker);
 
     Json result = std::move(done.value().result);
     result["seq"] = latest;
-    // A delete and a remove give their own maker nothing, and only changes says what they took.
-    if (sent.method == "object.set" && !took.isNull()) result["replaced"] = took;
+    // A set takes one value, so it has one loser at most.
+    if (sent.method == "object.set" && !lost.empty())
+        result["replaced"] = Json::Map{{"by", lost.front().maker}, {"value", lost.front().yours}};
     return result;
 }
 
@@ -321,15 +322,11 @@ void Hub::tell(Id scene, const std::vector<Loss>& lost, const std::string& by) {
     }
 }
 
-// What a command took from other makers, or null when it took nothing. A set takes one value, so it
-// has one loser at most and gives a map. A delete or a remove can take several, and gives a list.
-Json Hub::replaced(const std::string& method, const std::vector<Loss>& lost) {
+// What a command took from other makers, as a list by object and then path, which is the order losses
+// finds them in. Null when it took nothing.
+Json Hub::replaced(const std::vector<Loss>& lost) {
     if (lost.empty()) {
         return {};
-    }
-
-    if (method == "object.set") {
-        return Json::Map{{"by", lost.front().maker}, {"value", lost.front().yours}};
     }
 
     Json::List every;
