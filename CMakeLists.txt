@@ -22,9 +22,15 @@ set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,RelWithDebInfo>:Embedd
 
 # Adds the library for one folder under parent. Its headers are reached through an include folder of
 # its own, holding a one-line header for each real one, so a file that doesn't link the library
-# can't include them. A real header's folder is on nobody's path.
+# can't include them. A real header's folder is on nobody's path. What follows parent names the
+# folders inside this one that are libraries of their own.
 function(addLibrary name parent)
     file(GLOB_RECURSE files CONFIGURE_DEPENDS ${parent}/${name}/*.h ${parent}/${name}/*.cpp)
+    foreach(inner IN LISTS ARGN)
+        file(GLOB_RECURSE theirs CONFIGURE_DEPENDS
+            ${parent}/${name}/${inner}/*.h ${parent}/${name}/${inner}/*.cpp)
+        list(REMOVE_ITEM files ${theirs})
+    endforeach()
     add_library(${name} STATIC ${files})
     set_property(GLOBAL APPEND PROPERTY orreryLibraries ${name})
 
@@ -130,11 +136,15 @@ endforeach()
 add_custom_target(shaderFiles DEPENDS ${shaderCopies})
 add_dependencies(render shaderFiles)
 
-# Programs include editor/session.h, and the files in editor/ui include session.h by its name. It
-# links no renderer, as nothing in it draws yet. The job that puts a viewport in it will link render.
-addLibrary(editor ${CMAKE_SOURCE_DIR})
+# The editor's rules. Programs include editor/session.h, and the files in editor/panels will include
+# session.h by its name. It links no renderer, as nothing in it draws.
+addLibrary(editor ${CMAKE_SOURCE_DIR} ui)
 target_include_directories(editor PRIVATE editor)
 target_link_libraries(editor PUBLIC core describe world asset)
+
+# What the editor draws with. dwrite is Windows' own, for the letters.
+addLibrary(ui ${CMAKE_SOURCE_DIR}/editor)
+target_link_libraries(ui PUBLIC core window render imgui PRIVATE nvrhi dwrite)
 
 add_executable(orrery-hub apps/hub/main.cpp)
 target_link_libraries(orrery-hub PRIVATE core describe hub project)
