@@ -3,6 +3,9 @@
 #include "asset/model.h"
 
 #include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
 #include <string_view>
 
 namespace orrery {
@@ -102,8 +105,36 @@ static Error refused(std::string_view wrong) {
 }
 
 
-// What the model points at and hasn't got, or nothing when all of it is there.
+// Whether none of the numbers is infinite or NaN.
+template <class Numbers> static bool finite(const Numbers& numbers) {
+    return std::ranges::all_of(numbers, [](auto number) { return std::isfinite(number); });
+}
+
+
+// What the model points at and hasn't got, or has as a number that isn't finite. Nothing when
+// all of it is there.
 static const char* fault(const Model& model) {
+    // The renderer is handed these as they are, and the importer's own look at them was before
+    // they were stored.
+    const char* endless = "A number in the model isn't finite.";
+
+    for (const Vertex& vertex : model.vertices) {
+        if (!finite(std::bit_cast<std::array<float, 12>>(vertex))) {
+            return endless;
+        }
+    }
+
+    for (const Surface& surface : model.surfaces) {
+        float rest[]{surface.metal, surface.rough};
+        if (!finite(surface.colour) || !finite(surface.glow) || !finite(rest)) {
+            return endless;
+        }
+    }
+
+    if (!finite(std::bit_cast<std::array<double, 6>>(model.box))) {
+        return endless;
+    }
+
     for (uint32_t index : model.indices) {
         if (index >= model.vertices.size()) {
             return "An index points past the last vertex.";
