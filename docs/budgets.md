@@ -7,9 +7,9 @@ Measured on an Intel Core Ultra 9 185H (16 cores), 31.5 GB of memory and an NVMe
 | Benchmark | Budget | Measured | Met | Date | Commit | What else was running |
 | --- | --- | --- | --- | --- | --- | --- |
 | `hubMemory` | 200 MB | 20.6 MB | yes | 26 December 2026 | `faa6dde` | other people's graphics and runtime tests, and another job's program on most of a core |
-| `roundTrip` | 1 ms median | 8.6 ms | no | 26 December 2026 | `faa6dde` | another job's program on up to one core, and a network tool (ExitLag) |
+| `roundTrip` | 1 ms median | 8.6 ms | no | 26 December 2026 | `faa6dde` | another job's program on up to one core, and another program using the network |
 | `roundTrip` | 16.6 ms at the 99th percentile | 33.2 ms | no | 26 December 2026 | `faa6dde` | the same |
-| `runnerStart` | 300 ms median | 145 ms | yes | 26 December 2026 | `faa6dde` | another job's program on up to one core, the network tool, and an editor somebody had open |
+| `runnerStart` | 300 ms median | 145 ms | yes | 26 December 2026 | `faa6dde` | another job's program on up to one core, the program using the network, and an editor somebody had open |
 | `rebuild` | 5 s median | 8.6 s | no | 26 December 2026 | `faa6dde` | the same, with no other build able to start |
 
 These figures have no budget:
