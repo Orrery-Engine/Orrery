@@ -38,8 +38,9 @@ using Lock = std::unique_ptr<void, Unlock>;
 // Makes the file when it isn't there, and leaves it there. busy when somebody else has it.
 Result<Lock> lock(const std::filesystem::path& file);
 
-// Reads a PNG or a JPEG. invalid for bytes that are neither or stop short, range for a side over
-// sideLimit. path in a refusal is empty, as only the caller knows where the bytes came from.
+// Reads a PNG or a JPEG. invalid for bytes that are neither or stop short, and for a PNG damaged
+// where its picture is, range for a side over sideLimit. path in a refusal is empty, as only the
+// caller knows where the bytes came from.
 Result<Picture> decode(std::span<const uint8_t> file);
 
 // Writes a PNG. invalid for a picture with no pixels or not filled, range for a side over
