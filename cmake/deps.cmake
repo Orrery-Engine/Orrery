@@ -1,7 +1,8 @@
-# The libraries the engine builds on. Each is pinned to the commit of a release tag.
+# The libraries the engine builds on. Each is pinned to the commit of a release tag, or to the
+# SHA256 of a release's download. NVRHI tags no releases, so it has a commit alone.
 include(FetchContent)
 
-# Seconds one worktree waits while another fetches, long enough for all six on a busy laptop.
+# Seconds one worktree waits while another fetches, long enough for all of them on a busy laptop.
 set(lockWait 3600)
 
 # The sources are fetched once for the whole clone, into the main worktree's build/shared, and each
@@ -18,11 +19,12 @@ if(NOT DEFINED ENV{CI} AND EXISTS ${CMAKE_SOURCE_DIR}/.git)
         COMMAND_ERROR_IS_FATAL ANY)
     cmake_path(GET gitDir PARENT_PATH clone)
 
-    # Named after the repositories and commits declared below, so a branch with other pins can't
-    # change the sources under a build. Nothing else in this file counts, as a new name costs a
-    # quarter of an hour of fetching.
+    # Named after the repositories, commits, addresses and hashes declared below, so a branch with
+    # other pins can't change the sources under a build. Nothing else in this file counts, comments
+    # included, as a new name costs a quarter of an hour of fetching.
     file(READ ${CMAKE_CURRENT_LIST_FILE} pins)
-    string(REGEX MATCHALL "GIT_(REPOSITORY|TAG) +[^ \r\n]+" pins "${pins}")
+    string(REGEX REPLACE "#[^\n]*" "" pins "${pins}")
+    string(REGEX MATCHALL "(GIT_REPOSITORY|GIT_TAG|URL|URL_HASH) +[^ \r\n]+" pins "${pins}")
     string(SHA256 pins "${pins}")
     string(SUBSTRING ${pins} 0 12 pins)
 
@@ -48,6 +50,22 @@ set(HTTPLIB_USE_ZSTD_IF_AVAILABLE OFF CACHE BOOL "")
 # nothing but [ would run out of stack and take the hub down. A plain variable, because a build folder made earlier has
 # this cached as OFF and a cache default wouldn't replace it.
 set(YYJSON_READER_DEPTH_LIMIT 64)
+# simdutf builds its tests and its tools unless it's told not to.
+set(SIMDUTF_TESTS OFF CACHE BOOL "")
+set(SIMDUTF_TOOLS OFF CACHE BOOL "")
+# We draw with Direct3D 12 only.
+set(NVRHI_WITH_VULKAN OFF CACHE BOOL "")
+# NVRHI would fetch a DirectX-Headers of its own choosing. It uses ours, declared ahead of it.
+set(NVRHI_FETCH_DIRECTX_HEADERS OFF CACHE BOOL "")
+set(NVRHI_INSTALL OFF CACHE BOOL "")
+# Linked into our programs. A runner with no window would still load an SDL3.dll every time.
+set(SDL_SHARED OFF CACHE BOOL "")
+set(SDL_STATIC ON CACHE BOOL "")
+set(SDL_TEST_LIBRARY OFF CACHE BOOL "")
+# fastgltf would download a simdjson and a simdutf itself. Off, it can only use the two below.
+set(FASTGLTF_DOWNLOAD_SIMDJSON OFF CACHE BOOL "")
+set(FASTGLTF_DOWNLOAD_SIMDUTF OFF CACHE BOOL "")
+set(FASTGLTF_ENABLE_INSTALL OFF CACHE BOOL "")
 
 # SYSTEM keeps their headers out of our warnings. EXCLUDE_FROM_ALL builds only what we link.
 FetchContent_Declare(flecs
@@ -81,6 +99,45 @@ FetchContent_Declare(tracy
     GIT_TAG 460c346d4ffae20469ce628e102ba13aace947e7 # v0.15.1
     BINARY_DIR ${compiled}/tracy-build
     SYSTEM EXCLUDE_FROM_ALL)
+FetchContent_Declare(directxheaders
+    GIT_REPOSITORY https://github.com/microsoft/DirectX-Headers
+    GIT_TAG 6064ae312901a77e8700e84a2341470d050fcbca # v1.721.2
+    BINARY_DIR ${compiled}/directxheaders-build
+    SYSTEM EXCLUDE_FROM_ALL)
+FetchContent_Declare(nvrhi
+    GIT_REPOSITORY https://github.com/NVIDIA-RTX/NVRHI
+    GIT_TAG 648f745142a929a1a61c91799a3be1f6969bbcf8
+    BINARY_DIR ${compiled}/nvrhi-build
+    SYSTEM EXCLUDE_FROM_ALL)
+FetchContent_Declare(sdl
+    GIT_REPOSITORY https://github.com/libsdl-org/SDL
+    GIT_TAG 4efb4a0d95e8187a77f2574d197e6843e483c5bf # release-3.4.22
+    BINARY_DIR ${compiled}/sdl-build
+    SYSTEM EXCLUDE_FROM_ALL)
+FetchContent_Declare(simdjson
+    GIT_REPOSITORY https://github.com/simdjson/simdjson
+    GIT_TAG a4d43ea3620344f64e058a896ed9c9237f57d924 # v5.5.0
+    BINARY_DIR ${compiled}/simdjson-build
+    SYSTEM EXCLUDE_FROM_ALL)
+FetchContent_Declare(simdutf
+    GIT_REPOSITORY https://github.com/simdutf/simdutf
+    GIT_TAG 63c6779587cefaf043442fb248c594b71557336c # v9.6.0
+    BINARY_DIR ${compiled}/simdutf-build
+    SYSTEM EXCLUDE_FROM_ALL)
+FetchContent_Declare(fastgltf
+    GIT_REPOSITORY https://github.com/spnda/fastgltf
+    GIT_TAG 9a4233aec7d4f275fe7d56c5ed91c57ff605a007 # v1.0.3
+    BINARY_DIR ${compiled}/fastgltf-build
+    SYSTEM EXCLUDE_FROM_ALL)
+# The two shader compilers come already built, so they're only unpacked.
+FetchContent_Declare(slang
+    URL https://github.com/shader-slang/slang/releases/download/v2026.24.2/slang-2026.24.2-windows-x86_64.zip
+    URL_HASH SHA256=fb138ece3d9d67ecd34006a19cd08e60e089e3bbe2fab6949f6ae7f09bada757 # v2026.24.2
+    BINARY_DIR ${compiled}/slang-build)
+FetchContent_Declare(dxc
+    URL https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.10.2611/dxc_2026_11_26.zip
+    URL_HASH SHA256=c3a3a2ae487b80907671eb2b141749a875fe316f50de228d1bf20eb96374f113 # v1.10.2611
+    BINARY_DIR ${compiled}/dxc-build)
 
 message(STATUS "Libraries come from ${FETCHCONTENT_BASE_DIR}.")
 
@@ -105,9 +162,25 @@ if(DEFINED ready AND EXISTS ${ready})
     file(LOCK ${FETCHCONTENT_BASE_DIR}/lock RELEASE)
 endif()
 
-FetchContent_MakeAvailable(flecs yyjson httplib enkits doctest tracy)
+# The order matters. NVRHI looks for the DirectX-Headers targets, and fastgltf for simdjson's and
+# simdutf's, at the moment each is configured.
+FetchContent_MakeAvailable(flecs yyjson httplib enkits doctest tracy
+    directxheaders nvrhi sdl simdjson simdutf fastgltf slang dxc)
 
 if(DEFINED ready AND NOT FETCHCONTENT_FULLY_DISCONNECTED)
     file(TOUCH ${ready})
     file(LOCK ${FETCHCONTENT_BASE_DIR}/lock RELEASE)
 endif()
+
+# The shader compilers have no build of their own, so they're described here. Slang's own
+# slangConfig.cmake isn't used: it saves where it found slangc in the cache, and a later pin would
+# go on running the old one.
+add_library(slang SHARED IMPORTED)
+set_target_properties(slang PROPERTIES
+    IMPORTED_LOCATION ${slang_SOURCE_DIR}/bin/slang.dll
+    IMPORTED_IMPLIB ${slang_SOURCE_DIR}/lib/slang.lib
+    INTERFACE_INCLUDE_DIRECTORIES ${slang_SOURCE_DIR}/include)
+
+# Only its headers. Slang loads dxcompiler.dll itself.
+add_library(dxc INTERFACE IMPORTED)
+set_target_properties(dxc PROPERTIES INTERFACE_INCLUDE_DIRECTORIES ${dxc_SOURCE_DIR}/inc)

@@ -1407,7 +1407,7 @@ TEST_CASE_FIXTURE(Described, "describe lists the hub's methods beside the world'
     auto all = describe("{}").value();
     for (auto name : {"changes", "notices", "redo", "scene.create", "scene.list", "status", "undo", "object.set"})
         CHECK_MESSAGE(all["methods"][name].isText(), name);
-    CHECK(all["components"] == Json(Json::List{"light", "transform"}));
+    CHECK(all["components"] == Json(Json::List{"camera", "light", "mesh", "transform"}));
 }
 
 TEST_CASE_FIXTURE(Described, "describe gives a method's params, the scene one included") {
