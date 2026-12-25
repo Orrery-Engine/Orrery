@@ -109,8 +109,11 @@ for (let each = 0; each < padded - now; each++) {
 }
 mkdirSync(join(options.out, 'padding'), { recursive: true });
 paths.forEach((path, number) => writeFileSync(path, `padding ${number}\n`));
-await git(full, ['hash-object', '-w', '--stdin-paths', '--no-filters'],
-    { input: paths.join('\n') + '\n' });
+// A long run is past the threshold already and needs none.
+if (paths.length > 0) {
+    await git(full, ['hash-object', '-w', '--stdin-paths', '--no-filters'],
+        { input: paths.join('\n') + '\n' });
+}
 
 const head = await git(full, ['rev-parse', 'HEAD']);
 const tree = await git(full, ['rev-parse', 'HEAD^{tree}']);
