@@ -22,6 +22,9 @@ namespace disk = std::filesystem;
 // How long a busy file is tried again for, in seconds. The same wait as the project's files get.
 constexpr double patience = 0.05;
 
+// Bytes of an entry read at a time when it's compared, small beside any entry worth sparing.
+constexpr size_t pieceBytes = 1024 * 1024;
+
 // What every entry ends in: the fnv of the bytes before it, little end first as it lies in memory.
 using Ending = std::array<uint8_t, sizeof(uint64_t)>;
 
@@ -105,6 +108,17 @@ template <class Attempt> static auto patiently(const Attempt& attempt) {
 }
 
 
+// Why an entry's file couldn't be read: notFound when there isn't one, and busy when there is.
+static Error unread(const disk::path& entry) {
+    std::error_code failed;
+    if (disk::status(entry, failed).type() == disk::file_type::not_found) {
+        return refusal("notFound", entry, "Nothing is kept under this key. Keep it first.");
+    }
+
+    return refusal("busy", entry, "The entry couldn't be opened. Close what has it open.");
+}
+
+
 // The whole of an entry's file, ending and all. notFound at once when there isn't one.
 static Result<std::vector<uint8_t>> load(const disk::path& entry) {
     return patiently([&]() -> Result<std::vector<uint8_t>> {
@@ -119,20 +133,51 @@ static Result<std::vector<uint8_t>> load(const disk::path& entry) {
             }
         }
 
-        std::error_code failed;
-        if (disk::status(entry, failed).type() == disk::file_type::not_found) {
-            return refusal("notFound", entry, "Nothing is kept under this key. Keep it first.");
-        }
-
-        return refusal("busy", entry, "The entry couldn't be opened. Close what has it open.");
+        return unread(entry);
     });
 }
 
 
-// Whether the entry's file is there and holds exactly this.
-static bool holds(const disk::path& entry, const std::vector<uint8_t>& whole) {
-    auto held = load(entry);
-    return held.ok() && held.value() == whole;
+// Whether the stream's next bytes are these, read a piece at a time. A read that fails says no and
+// leaves the stream failed.
+static bool follows(std::istream& in, std::span<const uint8_t> bytes) {
+    std::vector<char> piece(std::min(bytes.size(), pieceBytes));
+
+    while (!bytes.empty()) {
+        size_t size = std::min(bytes.size(), piece.size());
+        in.read(piece.data(), std::streamsize(size));
+        if (!in || std::string_view(piece.data(), size) != text(bytes.first(size))) {
+            return false;
+        }
+
+        bytes = bytes.subspan(size);
+    }
+
+    return true;
+}
+
+
+// Whether the entry's file is there and holds exactly these bytes and then this ending. The file
+// isn't loaded, as an entry can be as big as a model and the model is already in memory twice.
+static bool holds(const disk::path& entry, std::span<const uint8_t> bytes, const Ending& end) {
+    auto same = patiently([&]() -> Result<bool> {
+        std::ifstream in(entry, std::ios::binary | std::ios::ate);
+        if (in) {
+            if (static_cast<size_t>(in.tellg()) != bytes.size() + end.size()) {
+                return false;
+            }
+
+            in.seekg(0);
+            bool alike = follows(in, bytes) && follows(in, end);
+            if (in) {
+                return alike;
+            }
+        }
+
+        return unread(entry);
+    });
+
+    return same.ok() && same.value();
 }
 
 
@@ -175,11 +220,9 @@ Result<Ok> Cache::keep(std::string_view key, std::span<const uint8_t> bytes) {
     }
 
     auto entry = folder / key;
-    std::vector<uint8_t> whole(bytes.begin(), bytes.end());
     auto end = ending(bytes);
-    whole.insert(whole.end(), end.begin(), end.end());
 
-    if (holds(entry, whole)) {
+    if (holds(entry, bytes, end)) {
         return Ok{};
     }
 
@@ -195,7 +238,7 @@ Result<Ok> Cache::keep(std::string_view key, std::span<const uint8_t> bytes) {
     temporary += std::format(".{}.{}.tmp", platform::pid(), written++);
 
     // It refuses a link or a second name put there, which a stream would have written through.
-    auto stored = platform::overwrite(temporary, text(whole));
+    auto stored = platform::overwrite(temporary, text(bytes), text(end));
     if (!stored.ok()) {
         disk::remove(temporary, failed);
         auto error = stored.error();
@@ -211,7 +254,7 @@ Result<Ok> Cache::keep(std::string_view key, std::span<const uint8_t> bytes) {
     disk::remove(temporary, failed);
 
     // Somebody else may have kept the same bytes first, which is as good.
-    if (swapped.error().code == "busy" && holds(entry, whole)) {
+    if (swapped.error().code == "busy" && holds(entry, bytes, end)) {
         return Ok{};
     }
 
