@@ -1,5 +1,6 @@
 #include "gpu.h"
 
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -18,14 +19,14 @@ static Gpu made(uint64_t memory, bool traces, bool software = false) {
 TEST_CASE("the card with the most memory that traces rays is chosen") {
     std::vector<Gpu> cards{made(2, true), made(16, false), made(8, true), made(4, true)};
 
-    CHECK(chosen(cards, true) == 2);
+    CHECK(chosen(cards, true).value() == 2);
 }
 
 
 TEST_CASE("the software card is chosen when nothing else will do") {
     std::vector<Gpu> cards{made(8, false), made(0, true, true)};
 
-    CHECK(chosen(cards, true) == 1);
+    CHECK(chosen(cards, true).value() == 1);
 }
 
 
@@ -33,14 +34,19 @@ TEST_CASE("a real card is chosen ahead of a software one") {
     // The software one is given more memory, so that memory alone would pick it.
     std::vector<Gpu> cards{made(8, true, true), made(2, true)};
 
-    CHECK(chosen(cards, true) == 1);
+    CHECK(chosen(cards, true).value() == 1);
 }
 
 
 TEST_CASE("nothing is chosen when no card traces rays") {
     std::vector<Gpu> cards{made(8, false), made(0, false, true)};
 
-    CHECK_FALSE(chosen(cards, true).has_value());
+    auto refusal = chosen(cards, true);
+
+    REQUIRE_FALSE(refusal.ok());
+    CHECK(refusal.error().code == "notFound");
+    CHECK(refusal.error().path == "gpu");
+    CHECK(refusal.error().detail.find("RTX 20-series") != std::string::npos);
 }
 
 
@@ -75,8 +81,9 @@ TEST_CASE("every GPU here is listed with whether it traces rays") {
     CHECK(software);
 
     std::string choice = "nothing, as no card here traces rays";
-    if (pick) {
-        choice = cards[*pick].name + ", as a real card comes ahead of software, then most memory";
+    if (pick.ok()) {
+        auto why = ", as a real card comes ahead of software, then most memory";
+        choice = cards[pick.value()].name + why;
     }
 
     std::string answer = gpu() ? "yes" : "no";
@@ -87,16 +94,6 @@ TEST_CASE("every GPU here is listed with whether it traces rays") {
 }
 
 
-TEST_CASE("with no GPU that traces rays, opening says so" * doctest::skip(gpu())) {
-    Quiet quiet;
-    auto renderer = Renderer::open();
-
-    REQUIRE_FALSE(renderer.ok());
-    CHECK(renderer.error().code == "notFound");
-    CHECK(renderer.error().path == "gpu");
-}
-
-
 TEST_CASE("opening and closing a renderer twenty times leaves no message "
           "from the debug layer" *
           doctest::skip(!gpu() || !listening())) {
@@ -104,7 +101,7 @@ TEST_CASE("opening and closing a renderer twenty times leaves no message "
         CAPTURE(round);
         // Looked at after every close, so a failure says which round it was.
         Quiet quiet;
-        auto renderer = Renderer::open();
+        auto renderer = opened();
 
         REQUIRE(renderer.ok());
         CHECK(renderer.value()->gpu().traces);
@@ -115,21 +112,53 @@ TEST_CASE("opening and closing a renderer twenty times leaves no message "
 }
 
 
-// Every byte of a blank capture of this size.
-static std::vector<uint8_t> blank(int width, int height) {
-    std::vector<uint8_t> bytes;
-    for (int pixel = 0; pixel < width * height; pixel++) {
-        bytes.insert(bytes.end(), {13, 13, 15, 255});
+// Checks every pixel against the triangle worked out from the size: corners at the top middle and
+// the two bottom corners. A pixel's width along each slanted edge is left to the card.
+static void checkPixels(const Picture& picture) {
+    const std::vector<uint8_t> red{255, 0, 0, 255};
+    const std::vector<uint8_t> blank{13, 13, 15, 255};
+    int reds = 0;
+    int blanks = 0;
+    std::vector<std::string> wrong;
+
+    for (int y = 0; y < picture.height; y++) {
+        for (int x = 0; x < picture.width; x++) {
+            auto from = picture.pixels.begin() + size_t(y * picture.width + x) * 4;
+            std::vector<uint8_t> got(from, from + 4);
+
+            // How far the pixel's centre is inside the nearer slanted edge, along its row.
+            double half = (y + 0.5) / picture.height * picture.width / 2;
+            double inside = half - std::abs(x + 0.5 - picture.width / 2.0);
+
+            reds += got == red;
+            blanks += got == blank;
+
+            bool right = got == red || got == blank;
+            if (inside >= 0.5) {
+                right = got == red;
+            }
+            if (inside <= -0.5) {
+                right = got == blank;
+            }
+            if (!right) {
+                wrong.push_back(std::to_string(x) + "," + std::to_string(y));
+            }
+        }
     }
 
-    return bytes;
+    CAPTURE(picture.width);
+    CAPTURE(picture.height);
+    CAPTURE((wrong.empty() ? "" : wrong.front()));
+    CHECK(wrong.size() == 0);
+    CHECK(reds > 0);
+    CHECK(blanks > 0);
 }
 
 
-// Takes a capture on a new renderer and checks its size and every byte.
-static void checkBlank(int width, int height) {
+// Takes a capture on a new renderer and checks its size and every pixel.
+static void checkCapture(int width, int height) {
     Quiet quiet;
-    auto renderer = Renderer::open();
+    auto renderer = opened();
     REQUIRE(renderer.ok());
 
     auto picture = renderer.value()->capture(width, height);
@@ -137,14 +166,15 @@ static void checkBlank(int width, int height) {
     REQUIRE(picture.ok());
     CHECK(picture.value().width == width);
     CHECK(picture.value().height == height);
-    CHECK(picture.value().pixels == blank(width, height));
+    REQUIRE(picture.value().pixels.size() == size_t(width) * height * 4);
+    checkPixels(picture.value());
 }
 
 
 // Asks for a size outside the range and checks what comes back.
 static void checkRefused(int width, int height) {
     Quiet quiet;
-    auto renderer = Renderer::open();
+    auto renderer = opened();
     REQUIRE(renderer.ok());
 
     auto picture = renderer.value()->capture(width, height);
@@ -154,18 +184,18 @@ static void checkRefused(int width, int height) {
 }
 
 
-TEST_CASE("a blank capture is the size asked for "
-          "and one colour" *
+TEST_CASE("a capture is the size asked for, "
+          "red inside the triangle and blank outside" *
           doctest::skip(!gpu())) {
-    checkBlank(64, 36);
+    checkCapture(64, 36);
 }
 
 
 // A row 64 pixels wide is exactly what Direct3D pads to, so it takes another width to see padding.
 TEST_CASE("a capture whose rows are padded on the card "
-          "is one colour too" *
+          "is right in every pixel" *
           doctest::skip(!gpu())) {
-    checkBlank(50, 20);
+    checkCapture(50, 20);
 }
 
 
@@ -181,7 +211,7 @@ TEST_CASE("a capture a pixel outside the range on any side is refused" * doctest
 
 
 TEST_CASE("a capture at the smallest and largest sides is taken" * doctest::skip(!gpu())) {
-    checkBlank(16, 16);
-    checkBlank(8192, 16);
-    checkBlank(16, 8192);
+    checkCapture(16, 16);
+    checkCapture(8192, 16);
+    checkCapture(16, 8192);
 }
