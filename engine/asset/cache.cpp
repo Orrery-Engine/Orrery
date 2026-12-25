@@ -194,14 +194,13 @@ Result<Ok> Cache::keep(std::string_view key, std::span<const uint8_t> bytes) {
     auto temporary = entry;
     temporary += std::format(".{}.{}.tmp", platform::pid(), written++);
 
-    std::ofstream out(temporary, std::ios::binary);
-    out.write(reinterpret_cast<const char*>(whole.data()), std::streamsize(whole.size()));
-
-    // A full disk may only show as the last of it goes out, and a short file mustn't be swapped in.
-    out.close();
-    if (!out) {
+    // It refuses a link or a second name put there, which a stream would have written through.
+    auto stored = platform::overwrite(temporary, text(whole));
+    if (!stored.ok()) {
         disk::remove(temporary, failed);
-        return refusal("invalid", entry, "The entry couldn't be written. Check the disk has room.");
+        auto error = stored.error();
+        error.path = platform::spell(entry.filename());
+        return error;
     }
 
     auto swapped = patiently([&] { return platform::replace(temporary, entry); });

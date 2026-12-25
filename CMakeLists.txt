@@ -78,7 +78,7 @@ addLibrary(sim ${engine})
 target_link_libraries(sim PUBLIC core describe world command)
 
 addLibrary(asset ${engine})
-target_link_libraries(asset PUBLIC core project)
+target_link_libraries(asset PUBLIC core project PRIVATE fastgltf::fastgltf simdjson::simdjson)
 
 # Graphics is in window and render, which the hub and the command line don't link.
 addLibrary(window ${engine})

@@ -1,0 +1,50 @@
+name: libraries
+
+# Saves the libraries' sources on main. A pull request can read a cache that main saved or that it saved itself, and
+# never another pull request's, so without this each one fetches every library on its first run.
+on:
+    push:
+        branches: [main]
+        # What the key below is made from, and this file.
+        paths:
+            - '**/CMakeLists.txt'
+            - '**/*.cmake'
+            - '!prototypes/**'
+            - .github/workflows/libraries.yml
+
+# A later merge has the newer pins, so the run before it is saving something nobody will ask for.
+concurrency:
+    group: libraries
+    cancel-in-progress: true
+
+permissions:
+    contents: read
+
+jobs:
+    save:
+        runs-on: windows-2025-vs2026
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            # The same machine and the same cache as in ci-build.yml, which says why the key is as it is. A build only
+            # finds what's saved here when both match, and tests/rules.ps1 fails when they don't.
+            - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              id: sources
+              with:
+                  path: |
+                      build/dev/_deps/*-src
+                      build/dev/_deps/*-subbuild
+                  key: deps-windows-2025-vs2026-${{ hashFiles('**/CMakeLists.txt', '**/*.cmake', '!prototypes/**') }}
+
+            # Configuring is what fetches them. The cache is saved after the last step.
+            - name: fetch the libraries
+              if: steps.sources.outputs.cache-hit != 'true'
+              shell: pwsh
+              run: |
+                  $env:Path = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer;$env:Path"
+                  $studio = vswhere -latest -property installationPath
+                  & "$studio\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+                  cmake --preset dev
