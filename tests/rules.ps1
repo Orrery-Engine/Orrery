@@ -469,14 +469,24 @@ try {
     Confirm-That ($LASTEXITCODE -eq 1 -and "$said" -match '19\.99\.1.*no test log') 'a build with no test log fails and says so' $said
     Set-Content "$build/Testing/Temporary/LastTest.log" 'Start testing'
     $said = @(& $summary $build)
-    Confirm-That ($LASTEXITCODE -eq 1 -and "$said".Contains('no count from doctest')) 'a test log with no count fails' $said
-    Set-Content "$build/Testing/Temporary/LastTest.log" '[doctest] test cases:   0 |   0 passed | 0 failed | 12 skipped'
+    Confirm-That ($LASTEXITCODE -eq 1 -and "$said".Contains('tests.exe: there is no count') -and "$said".Contains('gpuTests.exe: there is no count')) 'a test log with no count fails' $said
+
+    # What ctest keeps: a line naming each test ahead of what its program printed.
+    $drawn = "2/2 Testing: gpu`n[doctest] test cases:  11 |  11 passed | 0 failed | 2 skipped"
+    Set-Content "$build/Testing/Temporary/LastTest.log" "1/2 Testing: unit`n[doctest] test cases:   0 |   0 passed | 0 failed | 12 skipped`n$drawn"
     $said = @(& $summary $build)
-    Confirm-That ($LASTEXITCODE -eq 1 -and $said -contains 'No test case ran, so nothing was tested.') 'a count of 0 fails' $said
-    Set-Content "$build/Testing/Temporary/LastTest.log" "TEST CASE:  a lamp lights`nlamp.cpp(3): MESSAGE: skipped: no lamp`n[doctest] test cases:  1 |  1 passed | 0 failed | 0 skipped"
+    Confirm-That ($LASTEXITCODE -eq 1 -and $said -contains 'No test case ran in tests.exe, so nothing was tested.') 'a count of 0 fails' $said
+    Set-Content "$build/Testing/Temporary/LastTest.log" $drawn
     $said = @(& $summary $build)
-    Confirm-That ($LASTEXITCODE -eq 1 -and $said -contains 'Test cases run: 0. Skipped: 1.') 'a run whose only case says it skipped fails' $said
+    Confirm-That ($LASTEXITCODE -eq 1 -and "$said".Contains('tests.exe: there is no count')) "the graphics program's count doesn't cover for tests.exe's" $said
+    Set-Content "$build/Testing/Temporary/LastTest.log" "1/2 Testing: unit`n[doctest] test cases:  12 |  12 passed | 0 failed | 0 skipped"
+    $said = @(& $summary $build)
+    Confirm-That ($LASTEXITCODE -eq 1 -and "$said".Contains('gpuTests.exe: there is no count')) 'a graphics program that never ran fails' $said
+    Set-Content "$build/Testing/Temporary/LastTest.log" "1/2 Testing: unit`nTEST CASE:  a lamp lights`nlamp.cpp(3): MESSAGE: skipped: no lamp`n[doctest] test cases:  1 |  1 passed | 0 failed | 0 skipped`n$drawn"
+    $said = @(& $summary $build)
+    Confirm-That ($LASTEXITCODE -eq 1 -and $said -contains 'tests.exe: test cases run: 0. Skipped: 1.') 'a run whose only case says it skipped fails' $said
     Set-Content "$build/Testing/Temporary/LastTest.log" @'
+1/2 Testing: unit
 TEST CASE:  a lamp lights
 
 lamp.cpp(3): MESSAGE: nothing to see
@@ -486,13 +496,16 @@ TEST CASE:  the server answers only on the loopback address
 server.cpp(181): MESSAGE: skipped: this machine has no address but the loopback one
 
 [doctest] test cases:  12 |  12 passed | 0 failed | 0 skipped
+2/2 Testing: gpu
+[doctest] test cases:  11 |  11 passed | 0 failed | 2 skipped
 '@
     $said = @(& $summary $build)
     $expected = '- the server answers only on the loopback address (this machine has no address but the loopback one)'
-    Confirm-That ($LASTEXITCODE -eq 0 -and $said -contains 'Test cases run: 11. Skipped: 1.' -and $said -contains $expected) 'a case that says it skipped is counted and named' $said
-    Set-Content "$build/Testing/Temporary/LastTest.log" '[doctest] test cases:  12 |  12 passed | 0 failed | 2 skipped'
+    Confirm-That ($LASTEXITCODE -eq 0 -and $said -contains 'tests.exe: test cases run: 11. Skipped: 1.' -and $said -contains $expected) 'a case that says it skipped is counted and named' $said
+    Confirm-That ($said -contains 'gpuTests.exe: test cases run: 11. Skipped: 2.' -and $said -contains '- 2 marked skip() in the code') 'cases doctest skipped are counted' $said
+    Set-Content "$build/Testing/Temporary/LastTest.log" "1/2 Testing: unit`n[doctest] test cases:  12 |  12 passed | 0 failed | 0 skipped`n2/2 Testing: gpu`nrenderer.cpp(84): MESSAGE: gpu() says no`n[doctest] test cases:   0 |   0 passed | 0 failed | 13 skipped"
     $said = @(& $summary $build)
-    Confirm-That ($said -contains 'Test cases run: 12. Skipped: 2.' -and $said -contains '- 2 marked skip() in the code') 'cases doctest skipped are counted' $said
+    Confirm-That ($LASTEXITCODE -eq 0 -and "$said".Contains('Skipped: 13. No graphics card here traces rays, so the drawing tests were skipped and no picture was checked.')) 'a machine with no card passes and says no picture was checked' $said
 } finally {
     $env:GITHUB_ACTIONS = $onGitHub
     if (Test-Path -LiteralPath $scratch) { Remove-Item -LiteralPath $scratch -Recurse -Force }
