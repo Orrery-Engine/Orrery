@@ -1,9 +1,47 @@
 #include "gpu.h"
 
 #include <string>
+#include <vector>
 
 using namespace orrery;
 using namespace orrery::render;
+
+
+// A made-up card. choose reads nothing of it but these.
+static Gpu made(uint64_t memory, bool traces, bool software = false) {
+    Gpu card{"", memory, traces, software};
+    return card;
+}
+
+
+// software is true in all of these, so that ORRERY_SOFTWARE=1 changes nothing.
+TEST_CASE("the card with the most memory that traces rays is chosen") {
+    std::vector<Gpu> cards{made(2, true), made(16, false), made(8, true), made(4, true)};
+
+    CHECK(direct3d::choose(cards, true) == 2);
+}
+
+
+TEST_CASE("the software card is chosen when nothing else will do") {
+    std::vector<Gpu> cards{made(8, false), made(0, true, true)};
+
+    CHECK(direct3d::choose(cards, true) == 1);
+}
+
+
+TEST_CASE("a real card is chosen ahead of a software one") {
+    // The software one is given more memory, so that memory alone would pick it.
+    std::vector<Gpu> cards{made(8, true, true), made(2, true)};
+
+    CHECK(direct3d::choose(cards, true) == 1);
+}
+
+
+TEST_CASE("nothing is chosen when no card traces rays") {
+    std::vector<Gpu> cards{made(8, false), made(0, false, true)};
+
+    CHECK_FALSE(direct3d::choose(cards, true).has_value());
+}
 
 
 TEST_CASE("every GPU here is listed with whether it traces rays") {
@@ -46,7 +84,7 @@ TEST_CASE("with no GPU that traces rays, opening says so" * doctest::skip(gpu())
 
 TEST_CASE("opening and closing a renderer twenty times leaves no message "
           "from the debug layer" *
-          doctest::skip(!gpu())) {
+          doctest::skip(!gpu() || !listening())) {
     for (int round = 0; round < 20; round++) {
         CAPTURE(round);
         // Looked at after every close, so a failure says which round it was.

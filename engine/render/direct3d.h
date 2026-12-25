@@ -30,6 +30,10 @@ std::optional<size_t> choose(std::span<const Gpu> cards, bool software);
 Result<Device> open(bool software);
 
 
+// Whether ORRERY_GRAPHICS_DEBUG=1 asks for the debug layer.
+bool listening();
+
+
 // What Direct3D's debug layer and NVRHI have said since the last call, warnings and worse. With the
 // debug layer on it also reports what's still alive, so call it with every device closed.
 std::vector<std::string> said();

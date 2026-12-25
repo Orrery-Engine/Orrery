@@ -150,7 +150,8 @@ void reportLiveObjects() {
     auto detail = DXGI_DEBUG_RLO_FLAGS(DXGI_DEBUG_RLO_DETAIL | DXGI_DEBUG_RLO_IGNORE_INTERNAL);
     dxgi->ReportLiveObjects(DXGI_DEBUG_ALL, detail);
 
-    for (UINT64 index = 0; index < reports->GetNumStoredMessages(DXGI_DEBUG_ALL); index++) {
+    UINT64 count = reports->GetNumStoredMessagesAllowedByRetrievalFilters(DXGI_DEBUG_ALL);
+    for (UINT64 index = 0; index < count; index++) {
         // A message is a struct with its text behind it, so it's asked for its length first.
         SIZE_T length = 0;
         reports->GetMessage(DXGI_DEBUG_ALL, index, nullptr, &length);
@@ -246,6 +247,9 @@ Result<direct3d::Device> direct3d::open(bool software) {
     auto release = [](nvrhi::IDevice* held) { held->Release(); };
     return Device{card.gpu, {device.Detach(), release}};
 }
+
+
+bool direct3d::listening() { return debug().asked; }
 
 
 std::vector<std::string> direct3d::said() {
