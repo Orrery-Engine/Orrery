@@ -20,7 +20,7 @@ These figures have no budget:
 | Round trip with eight senders at once, 99th percentile | 96.8 ms |
 | Runner start on 10,000 objects, median | 1,041 ms |
 
-The same morning gave these other readings of the figures with a budget, from one more run of everything and one run of each by itself: 20.6 to 20.8 MB of memory, 7.4 to 8.6 ms for the median round trip, 141 to 220 ms for the runner and 7.4 to 10.9 s for the rebuild. None of them changes a yes or a no.
+The same morning gave other readings, some of them while the laptop was busier: 20.6 to 21.0 MB of memory, 7.4 to 12.8 ms for the median round trip and 33 to 38 ms for its 99th percentile, 141 to 220 ms for the runner and 7.4 to 10.9 s for the rebuild. None of them changes a yes or a no.
 
 ## How each is measured
 
