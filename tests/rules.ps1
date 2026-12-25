@@ -131,16 +131,19 @@ try {
         @{ 'engine/sim/windows.h' = ''; 'engine/sim/step.cpp' = '#include "sim/windows.h"' }
     Confirm-Allowed 'our own window.h is let through by its name alone' `
         @{ 'engine/window/window.cpp' = '#include "window.h"' }
-    foreach ($header in 'winsock2.h', 'BCrypt.h', 'd3d12.h', 'directx/d3d12.h', 'dxgi.h',
-            'dxgi1_6.h', 'directx/dxgiformat.h', 'dwrite.h', 'dwrite_3.h', 'd2d1.h', 'd2d1_3.h',
-            'wincodec.h') {
+    Confirm-Refused 'windows.h in angle brackets is turned away beside a windows.h of our own' `
+        @{ 'engine/sim/windows.h' = ''; 'engine/sim/step.cpp' = '#include <windows.h>' } 'engine/sim/step.cpp:1' $only
+    foreach ($header in 'winsock2.h', 'BCrypt.h', 'directx/d3d12.h', 'dxgi1_6.h', 'd2d1_3.h', 'wincodec.h',
+            'shellapi.h', 'psapi.h', 'ws2tcpip.h', 'processthreadsapi.h', 'wrl/client.h', 'winrt/base.h', 'somethingnew.h') {
         Confirm-Refused "$header in another file is turned away" `
             @{ 'engine/render/scene.cpp' = "#include <$header>" } 'engine/render/scene.cpp:1' $only
+        Confirm-Refused "$header in quotes is turned away" `
+            @{ 'engine/render/scene.cpp' = "#include `"$header`"" } 'engine/render/scene.cpp:1' $only
     }
     Confirm-Refused 'a file named windows.cpp in another folder is turned away' `
         @{ 'engine/sim/windows.cpp' = '#include <windows.h>' } 'engine/sim/windows.cpp:1' $only
-    Confirm-Allowed 'a library header whose name starts like a Windows one is let through' `
-        @{ 'engine/core/jobs.cpp' = '#include <bcrypt.hpp>' }
+    Confirm-Allowed 'C++, the C runtime and the libraries we use are let through' `
+        @{ 'engine/core/jobs.cpp' = "#include <string>`n#include <sys/stat.h>`n#include <TaskScheduler.h>`n#include <fastgltf/core.hpp>" }
     foreach ($extension in 'hpp', 'inl', 'c', 'cc') {
         Confirm-Refused "windows.h in a .$extension file is turned away" `
             @{ "engine/core/jobs.$extension" = '#include <windows.h>' } `
@@ -164,7 +167,7 @@ try {
     Confirm-Refused 'NVRHI in an editor folder whose name only starts with ui is turned away' `
         @{ 'editor/uikit/draw.cpp' = '#include <nvrhi/nvrhi.h>' } 'editor/uikit/draw.cpp:1' $nvrhi
     Confirm-Allowed 'a header with nvrhi further down its path is let through' `
-        @{ 'engine/sim/step.cpp' = '#include <other/nvrhi/nvrhi.h>' }
+        @{ 'engine/sim/step.cpp' = '#include <fastgltf/nvrhi/nvrhi.h>' }
 
     $sdl = 'includes SDL'
     foreach ($header in 'SDL3/SDL.h', 'sdl3/sdl_video.h', 'SDL2/SDL.h', 'SDL.h', 'Sdl_Keycode.h') {
@@ -176,7 +179,7 @@ try {
     Confirm-Refused 'SDL in a window.cpp of another folder is turned away' `
         @{ 'engine/sim/window.cpp' = '#include <SDL3/SDL.h>' } 'engine/sim/window.cpp:1' $sdl
     Confirm-Allowed 'headers of our own whose names start with sdl are let through' `
-        @{ 'engine/sim/step.cpp' = "#include `"sim/sdl_keys.h`"`n#include `"sdlnames.h`"" }
+        @{ 'engine/sim/sdlnames.h' = ''; 'engine/sim/step.cpp' = "#include `"sim/sdl_keys.h`"`n#include `"sdlnames.h`"" }
 
     $spelled = 'spells a path into engine'
     foreach ($header in 'engine/hub/hub.h', '../engine/hub/hub.h', '../../engine/hub/hub.h', './../Engine/hub/hub.h',
@@ -189,7 +192,7 @@ try {
             @{ $path = '#include "../../engine/hub/hub.h"' } "${path}:1" $spelled
     }
     Confirm-Allowed 'a folder whose name only ends in engine is let through' `
-        @{ 'tests/unit/hub.cpp' = "#include `"../myengine/hub.h`"`n#include <other/engine/hub.h>" }
+        @{ 'tests/unit/hub.cpp' = "#include `"../myengine/hub.h`"`n#include <fastgltf/engine/hub.h>" }
 
     foreach ($path in 'tests/unit/hub.cpp', 'apps/hub/more.cpp', 'bench/time.cpp') {
         Confirm-Refused "$path reaching editor with dots is turned away" `
@@ -315,8 +318,8 @@ try {
         @{ 'editor/pick.cpp' = '#include "session.h"' }
     Confirm-Allowed 'an editor rule includes a file whose name starts with ui' `
         @{ 'editor/uistate.h' = ''; 'editor/pick.cpp' = '#include "uistate.h"' }
-    Confirm-Allowed 'an editor rule includes a library whose folder ends in ui' `
-        @{ 'editor/pick.cpp' = '#include <imgui/imgui.h>' }
+    Confirm-Allowed 'an editor rule includes a library with ui further down its path' `
+        @{ 'editor/pick.cpp' = '#include <fastgltf/ui/imgui.h>' }
     Confirm-Allowed 'a file straight in bench includes from render' `
         @{ 'bench/draw.cpp' = '#include "render/renderer.h"' }
 

@@ -23,17 +23,32 @@ $allowed = @{
 # The files that may include Windows' headers.
 $windowsFiles = 'engine/core/windows.cpp', 'engine/render/direct3d.cpp', 'editor/ui/directwrite.cpp'
 
-# Windows' headers, each without its .h. One ending in [^/]* takes the numbered ones too, like
-# dxgi1_6.
-$windowsNames = @(
-    'windows'
-    'winsock2'
-    'bcrypt'
-    'd3d12'
-    'dxgi[^/]*'
-    'dwrite[^/]*'
-    'd2d1[^/]*'
-    'wincodec'
+# Every header from outside that any other file may include, and a folder for all that's in it. The
+# Windows SDK has over two thousand, and a list of those would always be short, so one that isn't
+# here is taken for Windows'. C++'s own have no extension and need no line.
+$outsideHeaders = @(
+    # Libraries.
+    'doctest/'
+    'fastgltf/'
+    'flecs.h'
+    'httplib.h'
+    'imgui.h'
+    'imgui_internal.h'
+    'simdjson.h'
+    'slang.h'
+    'slang-com-helper.h'
+    'slang-com-ptr.h'
+    'slang-tag-version.h'
+    'TaskScheduler.h'
+    'yyjson.h'
+
+    # The C runtime, which comes with the SDK and has none of Windows' own calls in it.
+    'corecrt_startup.h'
+    'fcntl.h'
+    'io.h'
+    'process.h'
+    'share.h'
+    'sys/stat.h'
 )
 
 # The folders that may include NVRHI.
@@ -70,10 +85,7 @@ function Add-Fault($file, $line, $message) {
 # The sources: what they include.
 
 # An include in quotes or angle brackets, with what it names in the group called included.
-$includeLine = '^\s*#\s*include\s*["<](?<included>[^">]+)'
-
-# One of Windows' headers, by itself or under directx/, where DirectX-Headers ships some of them.
-$windowsHeader = "^(directx/)?($($windowsNames -join '|'))\.h$"
+$includeLine = '^\s*#\s*include\s*(?<mark>["<])(?<included>[^">]+)'
 
 # A header of NVRHI's.
 $nvrhiHeader = '^nvrhi/'
@@ -129,6 +141,34 @@ function Get-LayerFault($path, $layer, $included, $used) {
 }
 
 
+# Whether an include names something from outside that isn't on the list. A header of ours has a path
+# that starts with dots or a folder of ours, or it's straight in a folder the compiler searches.
+# Only one in quotes is looked for beside the file.
+function Test-Stranger($source, $mark, $included) {
+    if ($included -notmatch '\.') {
+        return $false
+    }
+
+    foreach ($known in $outsideHeaders) {
+        if ($included -eq $known -or ($known.EndsWith('/') -and $included -like "$known*")) {
+            return $false
+        }
+    }
+
+    $first = $included.Split('/')[0]
+    if ($first -in '.', '..' -or $allowed.ContainsKey($first)) {
+        return $false
+    }
+
+    $places = @($root, "$root/engine", "$root/editor")
+    if ($mark -eq '"') {
+        $places += $source.DirectoryName
+    }
+
+    -not ($places | Where-Object { Test-Path -LiteralPath "$_/$first" })
+}
+
+
 $searched = $sourceFolders | ForEach-Object { "$root/$_" }
 $sources = Get-ChildItem -LiteralPath $searched -Recurse -File -ErrorAction Ignore |
     Where-Object Extension -In $sourceExtensions |
@@ -164,21 +204,24 @@ foreach ($source in $sources) {
         if ($line -notmatch $includeLine) {
             continue
         }
+        $mark = $Matches.mark
         $included = $Matches.included.Replace('\', '/')
 
-        if ($included -match $windowsHeader -and $path -notin $windowsFiles) {
+        if ($included -match $nvrhiHeader) {
+            if ($path -notmatch $nvrhiSource) {
+                Add-Fault $path $number ("Only $($nvrhiFolders -join ' and ') include NVRHI, " +
+                    "and this is <$included>. Move the code that needs it into one of them.")
+            }
+        } elseif ($included -match $sdlHeader) {
+            if ($path -ne $sdlFile) {
+                Add-Fault $path $number ("Only $sdlFile includes SDL, and this is <$included>. " +
+                    'Put the call there, behind a header of our own.')
+            }
+        } elseif ($path -notin $windowsFiles -and (Test-Stranger $source $mark $included)) {
             Add-Fault $path $number ("Only $($windowsFiles -join ', ') include Windows' headers, " +
-                "and this is <$included>. Put the call in one of them, behind a header of our own.")
-        }
-
-        if ($included -match $nvrhiHeader -and $path -notmatch $nvrhiSource) {
-            Add-Fault $path $number ("Only $($nvrhiFolders -join ' and ') include NVRHI, " +
-                "and this is <$included>. Move the code that needs it into one of them.")
-        }
-
-        if ($included -match $sdlHeader -and $path -ne $sdlFile) {
-            Add-Fault $path $number ("Only $sdlFile includes SDL, and this is <$included>. " +
-                'Put the call there, behind a header of our own.')
+                "and <$included> isn't one of ours or of a library's we know. If it's Windows', put the call " +
+                'in one of those, behind a header of our own. If it comes with a library, add it to ' +
+                '$outsideHeaders in .github/scripts/rules.ps1.')
         }
 
         # Where the include goes. Capitals don't matter, as Windows ignores them.
