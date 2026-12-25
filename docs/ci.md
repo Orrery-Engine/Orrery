@@ -24,6 +24,20 @@ Write it as `.github/workflows/ci-<name>.yml` with `on: workflow_call`. In `ci.y
 
 A called workflow gets no more permission than the job calling it grants. If a suite's own files can change what gets built, add it to the pattern in `builds.ps1` beside `ci-build.yml`.
 
+## What CI can draw
+
+CI's machine has no graphics card. `ci-build.yml` sets `ORRERY_SOFTWARE=1`, so the tests that draw run on Windows' software renderer, and `ORRERY_GRAPHICS_DEBUG=1`, which turns on Direct3D's debug layer.
+
+On 25 December 2026 (run 51739896985, Windows 10.0.26100.34034) a renderer opened there, opened and closed twenty times, and gave blank captures that matched byte for byte, up to 8192 by 16 and 16 by 8192. With both settings, 12 graphics tests ran, 1 was skipped and none failed, the same counts as the laptop. The debug layer was on, but nobody has made a mistake on purpose there to see that its message is heard and fails a test.
+
+Every picture so far was blank. No shape, light or shadow has been drawn there, and no ray has been traced. The software renderer says it traces rays, and that's only its own word until job 21 traces one.
+
+It costs little so far. The graphics tests took about 0.1 seconds without the debug layer and 0.8 with it. The whole build job took 15:36 with the software renderer alone, against 14:38, 15:20 and 16:23 in three runs without it, so the difference is lost in how much a build varies. That run didn't have the debug layer on for the main test step, so the build's time with both settings hasn't been measured.
+
+A run that checks no picture fails, and the job summary says so. That's any run where `gpuTests.exe` doesn't print `gpu() says yes`. Look first for `ORRERY_SOFTWARE=1` on the test step in `ci-build.yml`. If it's still there, the runner's image may have changed.
+
+One test is now run nowhere. "with no GPU that traces rays, opening says so" is skipped on the laptop and on CI alike. That's still open, and Graphics is being asked for a way to run it that needs no machine without a card.
+
 ## Things you'll meet
 
 A new folder in the engine needs a line in `$allowed` in `.github/scripts/rules.ps1`, naming the folders it may include. Any folder that's going to include it needs its name added to that folder's line. It also needs a line in `.github/labeler.yml` to get a department, and a case in `tests/rules.ps1` that sees an include refused.

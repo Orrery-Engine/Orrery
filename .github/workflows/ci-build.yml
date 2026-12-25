@@ -31,7 +31,12 @@ jobs:
             # file is only taken when its preprocessed source, its flags and the compiler are all the same.
             - uses: ./.github/actions/libraries
 
+            # The runner has no graphics card. The first setting lets the tests that draw use Windows'
+            # software renderer, without which they're skipped, and the second turns on the debug layer.
             - shell: pwsh
+              env:
+                  ORRERY_SOFTWARE: 1
+                  ORRERY_GRAPHICS_DEBUG: 1
               run: ./tools/dev.ps1 test
 
             - name: summary
