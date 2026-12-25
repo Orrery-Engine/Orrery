@@ -225,12 +225,10 @@ TEST_CASE_FIXTURE(Crowd, "eight makers edit one scene at once and every command 
     }
     CHECK(refused == badCount);
     CHECK(hub->seq() == appliedCount);
-    REQUIRE(applied.size() == appliedCount);
-    CHECK(applied.begin()->first == 1);
-    CHECK(applied.rbegin()->first == appliedCount);
 
     // The watch has been hearing the hub's own saves all along. An edit by hand marks the end of
     // them: once the hub has it, the watch has shown it was listening and is past what came before.
+    // This goes ahead of the next REQUIRE, which would end the test without saying what came back.
     const std::string marked = objects.back();
     const auto file = folder / "scenes" / scene.text() / "objects" / (marked + ".json");
     Json edited = orrery::parse(slurp(file)).value();
@@ -247,13 +245,19 @@ TEST_CASE_FIXTURE(Crowd, "eight makers edit one scene at once and every command 
         const Json& params = change["params"];
         const bool ours = params["id"] == Json(marked) && params["path"] == Json("name");
         if (change["maker"] == Json("outside") && !ours) {
-            mistaken.push_back(orrery::write(params["id"]) + " " + orrery::write(params["path"]));
+            // Adding or removing a component has no path, so the method says what happened.
+            const Json& what = params.has("path") ? params["path"] : change["method"];
+            mistaken.push_back(params["id"].asText() + " " + what.asText());
         }
     }
     INFO("first save taken for an edit: ", mistaken.empty() ? "" : mistaken.front());
     CHECK(mistaken.size() == 0);
     CHECK(changes.size() == appliedCount + 1);
     CHECK(changes.back()["maker"] == Json("outside"));
+
+    REQUIRE(applied.size() == appliedCount);
+    CHECK(applied.begin()->first == 1);
+    CHECK(applied.rbegin()->first == appliedCount);
 
     // A notice comes on whatever its maker is answered next, so some are still waiting.
     for (int maker = 0; maker < makerCount; maker++) {
