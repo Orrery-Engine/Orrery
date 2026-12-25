@@ -10,6 +10,9 @@ $build = "$PSScriptRoot\..\build\dev"
 $plain = 'orrery-hub', 'orrery'
 # These link render or window.
 $drawing = 'orrery-run', 'orrery-editor', 'runtimeTests', 'graphicsTests', 'gpuTests'
+# These have to start where a graphics DLL is missing, to say that they can't draw. So they load
+# none until it's first used.
+$late = @('orrery-editor')
 # slang.dll only passes calls on to slang-compiler.dll, so a program could name either.
 $graphics = 'slang.dll', 'slang-compiler.dll', 'dxcompiler.dll', 'd3d12.dll', 'dxgi.dll', 'SDL3.dll'
 # SDL is built static, so a program that uses it loads no SDL3.dll. What it was linked from
@@ -25,11 +28,14 @@ function Confirm-That($condition, $failure) {
 }
 
 # The DLLs a file loads, at its start or when first used. dumpbin lists the two under a
-# heading each.
-function Get-Import($file) {
+# heading each, the late ones last, and -atStart stops there.
+function Get-Import($file, [switch]$atStart) {
     $said = dumpbin /nologo /dependents $file
     Confirm-That ($LASTEXITCODE -eq 0) "dumpbin couldn't read $file`: $said"
-    $imports = @($said | ForEach-Object { if ($_ -match '^\s+(\S+\.dll)\s*$') { $Matches[1] } })
+    $imports = @(foreach ($line in $said) {
+            if ($atStart -and $line -match 'delay load dependencies') { break }
+            if ($line -match '^\s+(\S+\.dll)\s*$') { $Matches[1] }
+        })
     # Each of ours loads at least Windows' own, so none at all means the answer wasn't read.
     Confirm-That $imports "dumpbin named no DLL for $file"
     $imports
@@ -61,6 +67,12 @@ try {
             "ninja didn't say what $each.exe is linked from: $linked"
         $found = @($libraries | Where-Object { $linked.Contains($_) })
         Confirm-That (-not $found) "$each.exe is linked with $($found -join ', ')"
+    }
+
+    $check = 'a program that has to say it can''t draw loads its graphics late'
+    foreach ($each in $late | Where-Object { $_ -notin $missing }) {
+        $found = @(Get-Import "$build\$each.exe" -atStart | Where-Object { $_ -in $graphics })
+        Confirm-That (-not $found) "$each.exe loads $($found -join ', ') as it starts"
     }
 
     $check = 'every DLL a program needs is beside it'
