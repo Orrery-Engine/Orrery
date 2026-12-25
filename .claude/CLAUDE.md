@@ -22,7 +22,7 @@ Anything the director is asked to read or approve is written for them. A plan, a
 
 Every page a person reads is in the one look the director approved, the editor's. A plan, a report or a page of research starts from `reports/page.html`, which the Editor department keeps. A page in any other style reads as though it came from somewhere else, and the director has turned one down for that.
 
-The repo is on GitHub as `VasquezAlex/Orrery`, private. A job's branch is pushed and its pull request opened as part of the job. The chief engineer merges a job's pull request into `main` once its gate is green and they have run and read the work. Anything that touches the design, security or a budget goes to the director before it merges. Nobody else merges, and nothing is made public without the director saying so.
+The repo is on GitHub as `VasquezAlex/Orrery`, private. A job's branch is pushed and its pull request opened as part of the job. The chief engineer merges a job's pull request into `main` once its gate is green and they have read the work. CI runs every test, and a job runs only its own on the laptop, which several makers share. Anything that touches the design, security or a budget goes to the director before it merges. Nobody else merges, and nothing is made public without the director saying so.
 
 ## Building and testing
 
