@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -45,5 +46,38 @@ Result<Picture> decode(std::span<const uint8_t> file);
 // Writes a PNG. invalid for a picture with no pixels or not filled, range for a side over
 // sideLimit.
 Result<std::vector<uint8_t>> encode(const Picture& picture);
+
+// A program this one started, with no console window, though it can open windows of its own. It inherits nothing of ours
+// but the pipe it prints to, errors and all, and it reads nothing. It and whatever it started are ended when this goes,
+// and when we end without tidying up, unless it was left. One thread at a time uses it.
+class Program {
+public:
+    // file is an .exe, and is never looked for on PATH. Each argument arrives as it is here, as UTF-8. path in a refusal
+    // is the file. notFound when it isn't there, range when the arguments are too long for Windows, and invalid for any
+    // other kind of file or an argument that can't arrive as sent.
+    static Result<Program> start(const std::filesystem::path& file, const std::vector<std::string>& arguments);
+
+    Program(Program&&) noexcept;
+    Program& operator=(Program&&) noexcept;
+    ~Program();
+
+    // The next line it prints, without its newline, or none when the time is up or it has ended and all it printed has
+    // been taken. What it prints as an error comes in the same lines, mixed in with the rest. A line that passes 1 MB
+    // comes in pieces. Lines nobody takes are kept up to 16 MB, then the oldest are dropped, and one line of ours comes
+    // in their place: [1234 lines were dropped here, as nobody took them in time]. The number is those dropped since it
+    // was last said.
+    std::optional<std::string> line(double seconds);
+
+    std::optional<int> wait(double seconds); // its exit code, or none while it still runs
+    void stop();                             // ends it at once, with exit code 1
+    void leave();                            // it runs on after this goes, and what it prints then is lost
+    uint32_t pid() const;
+
+private:
+    // Apart, as the thread that reads points at it while this may be moved.
+    struct Running;
+    explicit Program(std::unique_ptr<Running> running);
+    std::unique_ptr<Running> running;
+};
 
 } // namespace orrery::platform
