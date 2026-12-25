@@ -231,7 +231,7 @@ std::vector<Gpu> gpus() {
 
 // Goes down the cards from the best, asking each whether it traces rays, and stops at the first
 // that does. A real card comes ahead of the software one, and then more memory ahead of less.
-std::optional<size_t> direct3d::choose(std::span<const Gpu> cards, bool software, Traces traces) {
+Result<size_t> direct3d::choose(std::span<const Gpu> cards, bool software, Traces traces) {
     software = software || set("ORRERY_SOFTWARE");
 
     std::vector<size_t> order;
@@ -251,7 +251,34 @@ std::optional<size_t> direct3d::choose(std::span<const Gpu> cards, bool software
         }
     }
 
-    return std::nullopt;
+    return Error{"notFound", "gpu",
+                 "No graphics card here traces rays. Orrery needs an RTX 20-series, RX 6000, "
+                 "Arc or newer.",
+                 "", ""};
+}
+
+
+// ORRERY_SHADERS is asked for, and the program's own path, in wide letters, as a folder's name can
+// hold ones that the narrow calls lose.
+std::filesystem::path direct3d::shaders() {
+    // Asked for its length first, which is nothing when it isn't set.
+    std::wstring named(GetEnvironmentVariableW(L"ORRERY_SHADERS", nullptr, 0), L'\0');
+    if (!named.empty()) {
+        auto size = DWORD(named.size());
+        named.resize(GetEnvironmentVariableW(L"ORRERY_SHADERS", named.data(), size));
+        return named;
+    }
+
+    // A path that fills the buffer was cut short, and can be far longer than MAX_PATH.
+    std::wstring program(MAX_PATH, L'\0');
+    DWORD length = GetModuleFileNameW(nullptr, program.data(), DWORD(program.size()));
+    while (length == program.size()) {
+        program.resize(program.size() * 2);
+        length = GetModuleFileNameW(nullptr, program.data(), DWORD(program.size()));
+    }
+    program.resize(length);
+
+    return std::filesystem::path(program).parent_path() / "shaders";
 }
 
 
@@ -275,13 +302,10 @@ Result<direct3d::Device> direct3d::open(bool software) {
         ask(found[index]);
         return found[index].gpu.traces;
     });
-    if (!chosen) {
-        return Error{"notFound", "gpu",
-                     "No graphics card here traces rays. Orrery needs an RTX 20-series, RX 6000, "
-                     "Arc or newer.",
-                     "", ""};
+    if (!chosen.ok()) {
+        return chosen.error();
     }
-    const Card& card = found[*chosen];
+    const Card& card = found[chosen.value()];
 
     D3D12_COMMAND_QUEUE_DESC direct{};
     RefCountPtr<ID3D12CommandQueue> queue;

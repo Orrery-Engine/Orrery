@@ -55,6 +55,18 @@ endforeach()
 add_custom_target(shaderCompilers DEPENDS ${copies})
 add_dependencies(render shaderCompilers)
 
+# The shaders, copied beside the programs the same way, so that a build picks up an edited one.
+file(GLOB_RECURSE shaderSources CONFIGURE_DEPENDS RELATIVE ${CMAKE_SOURCE_DIR} shaders/*)
+set(shaderCopies)
+foreach(file IN LISTS shaderSources)
+    add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/${file}
+        COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/${file} ${CMAKE_BINARY_DIR}/${file}
+        DEPENDS ${CMAKE_SOURCE_DIR}/${file})
+    list(APPEND shaderCopies ${CMAKE_BINARY_DIR}/${file})
+endforeach()
+add_custom_target(shaderFiles DEPENDS ${shaderCopies})
+add_dependencies(render shaderFiles)
+
 file(GLOB_RECURSE editorFiles CONFIGURE_DEPENDS editor/*.h editor/*.cpp)
 add_library(editor STATIC ${editorFiles})
 # Programs include editor/session.h from the root, and the files in editor/ui include session.h by
@@ -91,6 +103,7 @@ add_dependencies(tests orrery-run)
 # Its cases ask for a card before main, which costs every start seconds, so they have a program.
 add_executable(gpuTests ${gpuFiles})
 target_link_libraries(gpuTests PRIVATE editor doctest::doctest)
+target_precompile_headers(gpuTests PRIVATE tests/pch.h)
 
 enable_testing()
 add_test(NAME unit COMMAND tests)
