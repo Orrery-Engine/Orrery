@@ -347,3 +347,5 @@ TEST_CASE_FIXTURE(Scene, "ten thousand rows are listed") {
     CHECK(listed[9999].name == "Item 198");
     CHECK(listed[9999].depth == 1);
 }
+
+// A line for trying CI.
