@@ -357,3 +357,35 @@ TEST_CASE_FIXTURE(Fixture, "a component can be read from a world that can't be c
     CHECK_FALSE(unchanging.read<orrery::Light>(bare));
     CHECK_FALSE(unchanging.read<orrery::Light>(fresh()));
 }
+
+
+// A parent and child with the awkward cases: a name with quotes and another alphabet, components
+// left at their defaults, an asset's ID, and numbers no file can hold.
+static void awkward(orrery::World& world) {
+    auto room = orrery::Id::parse("e_2b8d1x0c9k3m").value();
+    auto lamp = orrery::Id::parse("e_7f3k2m9q4d1x").value();
+
+    world.create(room, "Room");
+    world.create(lamp, "The \"last\" lamp, Caf\xC3\xA9 \xE7\x81\xAF", room);
+
+    world.add(room, "light");
+    world.add(room, "transform");
+    world.edit<orrery::Light>(room)->lumens = std::numeric_limits<double>::infinity();
+    world.edit<orrery::Transform>(room)->position[1] = std::numeric_limits<double>::quiet_NaN();
+
+    world.add(lamp, "camera");
+    world.add(lamp, "light");
+    world.add(lamp, "mesh");
+    world.add(lamp, "transform");
+    world.set(lamp, "light", "lumens", orrery::Json(450.5));
+    world.set(lamp, "mesh", "model", orrery::Json("a_7f3k2m9q4d1x"));
+}
+
+// What hash gave for that world before it was taken from a copy.
+constexpr uint64_t awkwardHash = 8772459946022526689u;
+
+TEST_CASE_FIXTURE(Fixture, "a world with awkward values hashes to the number it always has") {
+    orrery::World world(schema);
+    awkward(world);
+    CHECK(orrery::hash(world) == awkwardHash);
+}
