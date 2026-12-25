@@ -129,10 +129,11 @@ endforeach()
 add_custom_target(shaderFiles DEPENDS ${shaderCopies})
 add_dependencies(render shaderFiles)
 
-# Programs include editor/session.h, and the files in editor/ui include session.h by its name.
+# Programs include editor/session.h, and the files in editor/ui include session.h by its name. It
+# links no renderer, as nothing in it draws yet. The job that puts a viewport in it will link render.
 addLibrary(editor ${CMAKE_SOURCE_DIR})
 target_include_directories(editor PRIVATE editor)
-target_link_libraries(editor PUBLIC core describe world)
+target_link_libraries(editor PUBLIC core describe world asset)
 
 add_executable(orrery-hub apps/hub/main.cpp)
 target_link_libraries(orrery-hub PRIVATE core describe hub project)
@@ -182,7 +183,7 @@ addTests(hubTests "/(unit/(command|hub|workspace|prefab|outside)|together/(serve
 addTests(runtimeTests "/unit/(sim|window)\\.cpp$" sim window)
 addTests(graphicsTests "/unit/shader\\.cpp$" render)
 # tree.cpp opens projects.
-addTests(editorTests "/unit/(fields|letters|tree)\\.cpp$" editor project)
+addTests(editorTests "/unit/(fields|letters|tree|pick|gizmo)\\.cpp$" editor project asset)
 addTests(runnerTests "/together/runner\\.cpp$" hub link sim project httplib::httplib)
 # Foundation's takes every file left, so it comes last. platform.cpp includes httplib.h.
 addTests(foundationTests "." core describe world project asset httplib::httplib)
