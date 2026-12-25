@@ -12,7 +12,7 @@ The scripts the jobs run are in `.github/scripts`, and `tests/rules.ps1` breaks 
 
 A ready pull request builds and tests only what its changed files can reach. `run.ps1` lists the files, `reach.ps1` decides, and the answer is left in `build/dev/reach.json` for the summary.
 
-A file in `engine/<name>` or `editor` runs the tests labelled with that library and builds its `<name>Reach` target. The labels and targets are made in `tests/CMakeLists.txt` from what each program links, and no other list of them exists. A `.cpp` under `tests` runs the one program ninja says it's compiled into. A file that `builds.ps1` says can't change the build is passed over. Any other path runs everything, CMake files in an engine folder included, and so does anything the script can't read.
+A file under `engine` or `editor` runs the tests labelled with its library and builds that library's `Reach` target. Ninja says which library a folder is compiled into, so one inside another, such as `editor/ui`, counts as its own once CMake makes it one. A folder that compiles nothing goes with the nearest one above it that does, unless there's code in a folder below it. Nobody can say whose its headers are then, and everything runs. The labels and targets are made in `tests/CMakeLists.txt` from what each program links, and no other list of them exists. A `.cpp` under `tests` runs the one program ninja says it's compiled into. A file that `builds.ps1` says can't change the build is passed over. Any other path runs everything, CMake files in an engine folder included, and so does anything the script can't read.
 
 The summary opens with what the run covers and skips, and `gate` prints the same line as a notice. It fails a run where a test that was meant to run isn't in ctest's log.
 

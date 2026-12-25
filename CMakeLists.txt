@@ -96,7 +96,11 @@ addLibrary(render ${engine})
 target_link_libraries(render PUBLIC core describe world asset window
     PRIVATE nvrhi nvrhi_d3d12 slang dxc delayimp dxgi.lib dxguid.lib)
 
-foreach(library IN ITEMS core describe world project command hub link sim asset)
+# Outside engine, as only orrery runs it. It's a library so that a test can reach its arithmetic.
+addLibrary(bench ${CMAKE_SOURCE_DIR})
+target_link_libraries(bench PUBLIC core project hub link)
+
+foreach(library IN ITEMS core describe world project command hub link sim asset bench)
     target_precompile_headers(${library} REUSE_FROM enginePch)
 endforeach()
 
@@ -161,10 +165,10 @@ target_link_libraries(orrery-hub PRIVATE core describe hub project)
 target_sources(orrery-hub PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 
 add_executable(orrery apps/cli/main.cpp)
-target_link_libraries(orrery PRIVATE core describe command hub link project)
+target_link_libraries(orrery PRIVATE bench core describe command hub link project)
 target_sources(orrery PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 
-add_executable(orrery-run apps/runner/main.cpp)
+add_executable(orrery-run apps/runner/main.cpp apps/runner/game.cpp apps/runner/follow.cpp)
 target_link_libraries(orrery-run PRIVATE core describe command hub link project sim render)
 target_sources(orrery-run PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 
