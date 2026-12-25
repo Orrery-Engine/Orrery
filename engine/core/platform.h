@@ -1,12 +1,14 @@
 #pragma once
 
 #include "core/error.h"
+#include "core/picture.h"
 
 #include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <span>
 #include <string>
+#include <vector>
 
 // What the engine asks the operating system for. Each system gets one file that answers, and windows.cpp is the first.
 namespace orrery::platform {
@@ -34,5 +36,13 @@ struct Unlock {
 using Lock = std::unique_ptr<void, Unlock>;
 // Makes the file when it isn't there, and leaves it there. busy when somebody else has it.
 Result<Lock> lock(const std::filesystem::path& file);
+
+// Reads a PNG or a JPEG. invalid for bytes that are neither or stop short, range for a side over
+// sideLimit. path in a refusal is empty, as only the caller knows where the bytes came from.
+Result<Picture> decode(std::span<const uint8_t> file);
+
+// Writes a PNG. invalid for a picture with no pixels or not filled, range for a side over
+// sideLimit.
+Result<std::vector<uint8_t>> encode(const Picture& picture);
 
 } // namespace orrery::platform
