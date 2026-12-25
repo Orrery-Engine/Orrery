@@ -755,7 +755,7 @@ Result<Gltf> Gltf::open(const std::filesystem::path& file) {
     using View = fg::sources::ByteView;
     auto outside = [](const fg::Buffer& each) { return std::get_if<View>(&each.data) != nullptr; };
     if (std::ranges::none_of(held->asset.buffers, outside)) {
-        held->bytes = {};
+        held->bytes = Bytes(); // = {} would empty the list and keep its room
     }
 
     return Gltf(std::move(held));
