@@ -14,11 +14,45 @@ add_compile_options(/W4 /WX /permissive- /utf-8)
 add_link_options(/INCREMENTAL:NO)
 
 file(GLOB_RECURSE engineFiles CONFIGURE_DEPENDS engine/*.h engine/*.cpp)
+# Graphics is in render, which the hub and the command line don't link.
+list(FILTER engineFiles EXCLUDE REGEX "/engine/(render|window)/")
 add_library(engine STATIC ${engineFiles})
 target_include_directories(engine PUBLIC engine)
 # bcrypt is Windows's own, for the random bytes in windows.cpp.
 target_link_libraries(engine PUBLIC flecs::flecs_static yyjson httplib::httplib enkiTS Tracy::TracyClient bcrypt)
 target_precompile_headers(engine PRIVATE engine/pch.h)
+
+file(GLOB_RECURSE renderFiles CONFIGURE_DEPENDS
+    engine/render/*.h engine/render/*.cpp engine/window/*.h engine/window/*.cpp)
+add_library(render STATIC ${renderFiles})
+# delayimp is what /DELAYLOAD needs to load a DLL at its first call.
+target_link_libraries(render PUBLIC engine nvrhi nvrhi_d3d12 slang dxc SDL3::SDL3 delayimp)
+# A program that draws nothing in a run, such as a runner that takes no capture, then never loads these.
+target_link_options(render INTERFACE
+    /DELAYLOAD:slang.dll /DELAYLOAD:dxcompiler.dll /DELAYLOAD:d3d12.dll /DELAYLOAD:dxgi.dll)
+
+# What Slang needs to turn a shader into DXIL, copied beside the programs. The rest of its bin folder is for other
+# targets. dxil.dll isn't needed, as this dxcompiler.dll signs a shader itself.
+set(compilers
+    ${slang_SOURCE_DIR}/bin/slang.dll
+    ${slang_SOURCE_DIR}/bin/slang-compiler.dll
+    ${dxc_SOURCE_DIR}/bin/x64/dxcompiler.dll)
+# A command for each file, and not one after each program's link, so that a build puts back a DLL that has gone.
+foreach(dll IN LISTS compilers)
+    cmake_path(GET dll FILENAME name)
+    add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/${name}
+        COMMAND ${CMAKE_COMMAND} -E copy ${dll} ${CMAKE_BINARY_DIR}/${name}
+        DEPENDS ${dll})
+    list(APPEND copies ${CMAKE_BINARY_DIR}/${name})
+endforeach()
+add_custom_target(shaderCompilers DEPENDS ${copies})
+add_dependencies(render shaderCompilers)
+
+file(GLOB_RECURSE editorFiles CONFIGURE_DEPENDS editor/*.h editor/*.cpp)
+add_library(editor STATIC ${editorFiles})
+# Programs include editor/session.h from the root, and the files in editor/ui include session.h by its name.
+target_include_directories(editor PUBLIC ${CMAKE_SOURCE_DIR} PRIVATE editor)
+target_link_libraries(editor PUBLIC render)
 
 add_executable(orrery-hub apps/hub/main.cpp)
 target_link_libraries(orrery-hub PRIVATE engine)
@@ -29,12 +63,16 @@ target_link_libraries(orrery PRIVATE engine)
 target_sources(orrery PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 
 add_executable(orrery-run apps/runner/main.cpp)
-target_link_libraries(orrery-run PRIVATE engine)
+target_link_libraries(orrery-run PRIVATE render)
 target_sources(orrery-run PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
+
+add_executable(orrery-editor apps/editor/main.cpp)
+target_link_libraries(orrery-editor PRIVATE editor)
+target_sources(orrery-editor PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 
 file(GLOB_RECURSE testFiles CONFIGURE_DEPENDS tests/*.cpp)
 add_executable(tests ${testFiles})
-target_link_libraries(tests PRIVATE engine doctest::doctest)
+target_link_libraries(tests PRIVATE editor doctest::doctest)
 # Every program that opens a project needs this one.
 target_sources(tests PRIVATE cmake/longPaths.manifest)
 # tests/together/runner.cpp starts it.
@@ -42,6 +80,12 @@ add_dependencies(tests orrery-run)
 
 enable_testing()
 add_test(NAME unit COMMAND tests)
-# The programs as somebody runs them. The script finds them in build/dev.
+# Each script straight in tests is a test of the built programs, which it finds in build/dev. rules.ps1 reads no program,
+# and CI runs it before anything is built.
 find_program(powershell NAMES pwsh powershell REQUIRED)
-add_test(NAME cli COMMAND ${powershell} -NoProfile -File ${CMAKE_SOURCE_DIR}/tests/cli.ps1)
+file(GLOB scripts CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/tests/*.ps1)
+list(REMOVE_ITEM scripts ${CMAKE_SOURCE_DIR}/tests/rules.ps1)
+foreach(script IN LISTS scripts)
+    cmake_path(GET script STEM name)
+    add_test(NAME ${name} COMMAND ${powershell} -NoProfile -File ${script})
+endforeach()

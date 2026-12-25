@@ -171,3 +171,15 @@ if(DEFINED ready AND NOT FETCHCONTENT_FULLY_DISCONNECTED)
     file(TOUCH ${ready})
     file(LOCK ${FETCHCONTENT_BASE_DIR}/lock RELEASE)
 endif()
+
+# The shader compilers have no build of their own, so they're described here. Slang's own slangConfig.cmake isn't used:
+# it saves where it found slangc in the cache, and a later pin would go on running the old one.
+add_library(slang SHARED IMPORTED)
+set_target_properties(slang PROPERTIES
+    IMPORTED_LOCATION ${slang_SOURCE_DIR}/bin/slang.dll
+    IMPORTED_IMPLIB ${slang_SOURCE_DIR}/lib/slang.lib
+    INTERFACE_INCLUDE_DIRECTORIES ${slang_SOURCE_DIR}/include)
+
+# Only its headers. Slang loads dxcompiler.dll itself.
+add_library(dxc INTERFACE IMPORTED)
+set_target_properties(dxc PROPERTIES INTERFACE_INCLUDE_DIRECTORIES ${dxc_SOURCE_DIR}/inc)
