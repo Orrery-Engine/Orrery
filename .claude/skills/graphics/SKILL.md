@@ -7,7 +7,7 @@ description: The Graphics department, which looks after the renderer, the shader
 
 An agent checks its work by looking at a capture, a person looks at the editor's viewport, and a player looks at the game. All three pictures are meant to come out of one renderer, and this department builds it. Its folders are `engine/render` and `shaders`, along with the renderer's tests in `tests/gpu`, which need a graphics card to run. Editor's tests for its panels sit in that folder too, and those stay Editor's.
 
-Graphics opened for stage 1 and hasn't built anything yet. What's here comes from section 9 of the design and from the stage 1 briefs, `docs/superpowers/plans/2026-12-25-stage-1-briefs.md`.
+Graphics opened for stage 1. So far it opens a card and reads a blank picture back from it. The rest of what's here comes from section 9 of the design and from the stage 1 briefs, `docs/superpowers/plans/2026-12-25-stage-1-briefs.md`.
 
 `panel.slang`, `shadow.slang` and `glass.slang` are the shaders the editor draws its panels with. They sit in `shaders` with ours and they belong to Editor. An Editor job writes them, and a change to one is Editor's to make.
 
@@ -57,4 +57,8 @@ The renderer's Windows calls all go in `engine/render/direct3d.cpp`, behind `dir
 
 ## Lessons
 
-There are none yet, as the department hasn't done a job. The first head to learn something the hard way writes it here, with what happened and what we do now.
+Read a picture back at a width that isn't a multiple of 64. Direct3D pads each row it copies back to 256 bytes, and 64 pixels are 256 bytes exactly. Job 17's brief asked for 64 by 36, and that test passed with the rows copied wrongly. A second size, 50 by 20, caught it. A test that reads pixels now uses a width that shows the padding.
+
+Run the graphics tests with `ORRERY_GRAPHICS_DEBUG=1`. Without it nobody hears the debug layer, and a device that leaks closes without a word. A test that draws holds a `Quiet` from `tests/gpu/gpu.h`, declared ahead of its renderer, and that fails the test if either layer said anything. The test of twenty opens and closes is skipped when the layer is off, as it would prove nothing.
+
+Windows can list a screen as a graphics card. The laptop showed its RTX 4070 twice, and the second was a remote desktop's virtual display under the same name and numbers. We leave out what Windows marks as a display with no renderer, and never match by name, since a machine can have two cards of one model.
