@@ -39,6 +39,12 @@ public:
     // The model's source was exported again. find gives the old one until the new one is in.
     void changed(Id asset);
 
+    // Why the last import of the model failed, or nothing. It never waits for an import and never
+    // starts one. A model can have a fault and still be drawn, as one whose next export is broken
+    // keeps its old model in find. So ask find first, and this only when find gives null. The fault
+    // stays while the model is imported again, until an import succeeds.
+    std::optional<Error> fault(Id asset) const;
+
     // The models that wouldn't import or came in with something left out, by ID.
     std::vector<Error> faults() const;
 

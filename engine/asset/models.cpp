@@ -109,6 +109,18 @@ void Models::changed(Id asset) {
 }
 
 
+std::optional<Error> Models::fault(Id asset) const {
+    std::lock_guard lock(guard);
+
+    auto found = entries.find(asset);
+    if (found == entries.end()) {
+        return std::nullopt;
+    }
+
+    return found->second.failure;
+}
+
+
 std::vector<Error> Models::faults() const {
     std::lock_guard lock(guard);
     std::vector<Error> found;
