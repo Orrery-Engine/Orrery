@@ -19,6 +19,12 @@ const std::string first = "e_222222222222", second = "e_333333333333", third = "
 // The crate prefab, and the ID its lid has inside it.
 const std::string crated = "p_222222222222", top = "e_555555555555";
 
+// In seconds, the gap between two writes that spoils a go at rescanning a file while it's written. It's the pause between
+// rescan's two looks, and a writer held up that long can have both of them find the same bytes.
+constexpr double longestGap = 0.05;
+// In seconds, how long that test keeps starting goes until one counts, as a busy machine can spoil many in a row.
+constexpr double patience = 30;
+
 // An object's file as the hub would lay it out. extra holds its components, and a parent if it has one.
 std::string object(const std::string& id, const std::string& name, Json extra = Json::Map()) {
     extra["id"] = id;
@@ -319,10 +325,10 @@ TEST_CASE_FIXTURE(Edited, "a rescan leaves out a file that's still being written
     open();
     const auto text = object(lamp, "Lamp", lit(100000));
     spill(file(lamp), text);
-    // A loaded machine can hold the writer up for longer than the pause between the two looks, and then both find the same
-    // bytes. A go only counts when no two writes were that far apart, which puts one between the looks.
+    // A go only counts when the writer was never held up, which puts a write between the two looks.
     bool counted = false;
-    for (int go = 0; go < 20 && !counted; go++) {
+    const double deadline = orrery::platform::now() + patience;
+    while (!counted && orrery::platform::now() < deadline) {
         const auto before = hub->seq();
         std::atomic<bool> done = false, started = false;
         // New digits over the old ones through one handle, which is quicker than swapping in a whole new file.
@@ -342,7 +348,7 @@ TEST_CASE_FIXTURE(Edited, "a rescan leaves out a file that's still being written
         while (!started) std::this_thread::yield();
         hub->rescan();
         done = true;
-        counted = writing.get() < 0.05;
+        counted = writing.get() < longestGap;
         if (counted) CHECK(hub->seq() == before);
     }
     CHECK(counted);
