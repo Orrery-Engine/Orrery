@@ -15,6 +15,8 @@ static nvrhi::TextureHandle target(nvrhi::IDevice& device,
                            .setHeight(eye.height)
                            .setFormat(format)
                            .setIsRenderTarget(true)
+                           // A depth has to be typeless for a shader to read it.
+                           .setIsTypeless(format == depthFormat)
                            .setClearValue(cleared)
                            .enableAutomaticStateTracking(state)
                            .setDebugName(name);
