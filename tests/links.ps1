@@ -8,8 +8,8 @@ $ErrorActionPreference = 'Stop'
 $build = "$PSScriptRoot\..\build\dev"
 # These have to start on a machine with no graphics card, as CI is one.
 $plain = 'orrery-hub', 'orrery'
-# These link render.
-$drawing = 'orrery-run', 'orrery-editor', 'tests'
+# These link render or window.
+$drawing = 'orrery-run', 'orrery-editor', 'runtimeTests', 'graphicsTests', 'gpuTests'
 # slang.dll only passes calls on to slang-compiler.dll, so a program could name either.
 $graphics = 'slang.dll', 'slang-compiler.dll', 'dxcompiler.dll', 'd3d12.dll', 'dxgi.dll', 'SDL3.dll'
 # SDL is built static, so a program that uses it loads no SDL3.dll. What it was linked from
@@ -36,20 +36,36 @@ function Get-Import($file) {
 }
 
 try {
+    # A build of part of the tree, such as hubReach, leaves some programs out. A change can't alter
+    # what a program without it loads, so those are named and passed over. A name the build doesn't
+    # know at all is a mistake here.
+    $check = 'the programs to read'
+    $missing = @(foreach ($each in $plain + $drawing) {
+            $null = ninja -C $build -t query "$each.exe"
+            Confirm-That ($LASTEXITCODE -eq 0) "the build has no program called $each"
+            if (-not (Test-Path "$build\$each.exe")) { $each }
+        })
+    $plain = @($plain | Where-Object { $_ -notin $missing })
+    $drawing = @($drawing | Where-Object { $_ -notin $missing })
+    Confirm-That ($plain + $drawing) 'none of them is built'
+    if ($missing) { Write-Host "links: not built, so not read: $($missing -join ', ')" }
+
     $check = 'orrery-hub and orrery load no graphics'
     foreach ($each in $plain) {
         $found = @(Get-Import "$build\$each.exe" | Where-Object { $_ -in $graphics })
         Confirm-That (-not $found) "$each.exe loads $($found -join ', ')"
 
         $linked = "$(ninja -C $build -t query "$each.exe")"
-        # engine.lib is in both, so an answer without it wasn't read.
-        Confirm-That ($linked.Contains('engine.lib')) `
+        # core.lib is in both, so an answer without it wasn't read.
+        Confirm-That ($linked.Contains('core.lib')) `
             "ninja didn't say what $each.exe is linked from: $linked"
         $found = @($libraries | Where-Object { $linked.Contains($_) })
         Confirm-That (-not $found) "$each.exe is linked with $($found -join ', ')"
     }
 
     $check = 'every DLL a program needs is beside it'
+    # render's build copies these, so they're wanted once it has been built.
+    if (-not (Test-Path "$build\render.lib")) { $compilers = @() }
     foreach ($each in $compilers) {
         Confirm-That (Test-Path "$build\$each") "$each isn't in build\dev"
     }
