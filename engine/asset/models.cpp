@@ -222,8 +222,9 @@ Result<Model> Models::load(const disk::path& file, std::stop_token stop) {
         return gltf.error();
     }
 
-    auto kept = cache.find(gltf.value().key());
-    if (kept.ok()) {
+    // Declared in the if, so that an entry unpack refuses isn't still held while the model is baked
+    // and kept again.
+    if (auto kept = cache.find(gltf.value().key()); kept.ok()) {
         auto unpacked = unpack(kept.value());
         if (unpacked.ok()) {
             return unpacked;
