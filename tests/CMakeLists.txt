@@ -26,7 +26,7 @@ function(addTests name pattern)
 
     add_executable(${name} ${files})
     target_link_libraries(${name} PRIVATE testMain ${ARGN})
-    target_precompile_headers(${name} REUSE_FROM testMain)
+    target_precompile_headers(${name} PRIVATE pch.h)
     # Every program that opens a project needs this one.
     target_sources(${name} PRIVATE ${CMAKE_SOURCE_DIR}/cmake/longPaths.manifest)
     add_test(NAME ${name} COMMAND ${name} WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
@@ -49,7 +49,7 @@ add_dependencies(runnerTests orrery-run)
 file(GLOB_RECURSE gpuFiles CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/gpu/*.cpp)
 add_executable(gpuTests ${gpuFiles})
 target_link_libraries(gpuTests PRIVATE render doctest::doctest)
-target_precompile_headers(gpuTests REUSE_FROM testMain)
+target_precompile_headers(gpuTests PRIVATE pch.h)
 
 # Each script straight in tests is a test of the built programs, which it finds in build/dev.
 # rules.ps1 reads no program, and CI runs it before anything is built.

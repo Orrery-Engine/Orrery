@@ -15,10 +15,6 @@ add_compile_options(/W4 /WX /permissive- /utf-8)
 # CMake links with /INCREMENTAL in this build type, and a tests.exe once kept old engine code through a relink. A passing
 # run on old code is the worst a build can do. The cause was never proved, and incremental linking is the likeliest.
 add_link_options(/INCREMENTAL:NO)
-# Debug information goes into each object (/Z7). With a file per target, sharing a precompiled
-# header means copying that file, and the copy waits for every library below to be built, so the
-# libraries would compile one after another.
-set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>")
 
 # Adds the library for one folder under parent. Its headers are reached through an include folder of
 # its own, holding a one-line header for each real one, so a file that doesn't link the library
@@ -43,14 +39,6 @@ endfunction()
 # includes it.
 set(engine ${CMAKE_SOURCE_DIR}/engine)
 
-# The engine's precompiled header is compiled once, here. A target of its own, as core's libraries
-# bring definitions that the others don't have, and MSVC then refuses to share it. The source is
-# an empty file, written because a target needs one.
-file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/enginePch.cpp CONTENT "")
-add_library(enginePch OBJECT ${CMAKE_BINARY_DIR}/enginePch.cpp)
-# For Tracy's definitions, which every engine file has when a build asks for profiling.
-target_link_libraries(enginePch PRIVATE Tracy::TracyClient)
-target_precompile_headers(enginePch PRIVATE engine/pch.h)
 
 addLibrary(core ${engine})
 # Tracy is PUBLIC, as any folder may be profiled. bcrypt is Windows's own, for the random bytes in
@@ -91,7 +79,7 @@ target_link_libraries(render PUBLIC core describe world asset window
     PRIVATE nvrhi nvrhi_d3d12 slang dxc delayimp dxgi.lib dxguid.lib)
 
 foreach(library IN ITEMS core describe world project command hub link sim asset)
-    target_precompile_headers(${library} REUSE_FROM enginePch)
+    target_precompile_headers(${library} PRIVATE engine/pch.h)
 endforeach()
 
 # A program that draws nothing in a run, such as a runner that takes no capture, then never loads
