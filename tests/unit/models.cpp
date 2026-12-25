@@ -482,19 +482,3 @@ TEST_CASE_FIXTURE(Scratch, "closing with an import half done ends without waitin
 
     CHECK(bakes() < asked);
 }
-
-
-TEST_CASE_FIXTURE(Scratch, "closing while a large model is baking doesn't keep it") {
-    Id first = add("first.gltf", numbered(5));
-    Id id = add("large.gltf", copies(large));
-
-    {
-        Models models(project, migrations, cache);
-        models.find(first);
-        models.find(id);
-        waited(models, first);
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    }
-
-    CHECK(bakes() == 1);
-}

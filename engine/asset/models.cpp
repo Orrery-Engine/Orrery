@@ -222,7 +222,13 @@ Result<Model> Models::load(const disk::path& file, std::stop_token stop) {
     // A bake that finished just as we were stopped isn't worth holding up closing to keep.
     if (baked.ok() && !stop.stop_requested()) {
         // The model is in hand, so a refusal here loses nothing but the time to bake it again.
-        cache.keep(gltf.value().key(), pack(baked.value()));
+        // Running out of memory is caught here as well as round the whole import, where it would
+        // throw the model away.
+        try {
+            cache.keep(gltf.value().key(), pack(baked.value()));
+        } catch (const std::bad_alloc&) {
+            // Nothing to do: it's baked again next time.
+        }
     }
 
     return baked;
