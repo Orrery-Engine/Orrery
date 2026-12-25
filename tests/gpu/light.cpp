@@ -17,6 +17,12 @@ struct Part {
 constexpr Part candles{255, 860, 261, 960};
 constexpr Part moon{255, 60, 261, 90};
 
+// The left column's face beside the candles in a window of 1280 by 650.
+constexpr Part squat{255, 520, 261, 620};
+
+// The same face further from the room than the light reaches, left of its icons.
+constexpr Part margin{10, 520, 20, 620};
+
 // The inspector's own edge, beside the darkest part of the room.
 constexpr Part dark{1555, 230, 1561, 330};
 
@@ -71,6 +77,19 @@ TEST_CASE("a panel's edge is warmer and brighter beside the candles than beside 
     // Steps of a channel. The command box dims both alike.
     CHECK(lit[0] > unlit[0] + 5);
     CHECK(lit[0] - lit[2] > unlit[0] - unlit[2] + 5);
+}
+
+
+TEST_CASE("a panel is lit beside the candles in a window 1280 by 650" * doctest::skip(!gpu())) {
+    Temporary folder{L"orrery light"};
+    auto picture = played(folder, "wait 100\n", "1280x650");
+    auto lit = mean(picture, squat);
+
+    // A panel's plain face, so that what's lit is a panel and not the room itself.
+    CHECK(mean(picture, margin) == std::array<double, 3>{24, 24, 26});
+
+    // Steps of red over blue. The plain face has less red than blue.
+    CHECK(lit[0] - lit[2] > 2);
 }
 
 
