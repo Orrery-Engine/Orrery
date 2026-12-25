@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <functional>
+#include <future>
 #include <string>
 #include <thread>
 #include <vector>
@@ -28,6 +30,69 @@ constexpr int fieldSize = 10'000;
 
 const std::string token = "these-words-stand-in-for-a-token";
 const std::string box = "e_222222222222";
+
+// How long a read is held in the middle before it goes on by itself. Only a hub that kept its lock
+// comes to that, and its test fails where it would have hung.
+constexpr auto holdLimit = std::chrono::seconds(5);
+
+struct Trap {
+    int value = 0;
+};
+
+// A desk with a trap on its door, which can stop one read halfway through laying out its answer.
+struct Snare : Desk {
+    std::atomic<bool> armed = false;
+    std::atomic<bool> gaveUp = false;
+    std::promise<void> started;
+    std::promise<void> let;
+    std::future<void> go = let.get_future();
+
+    Snare() {
+        auto trapped = orrery::field("value", &Trap::value);
+        trapped.read = [this, read = trapped.read](const void* at) {
+            if (armed.exchange(false)) {
+                started.set_value();
+                gaveUp = go.wait_for(holdLimit) != std::future_status::ready;
+            }
+
+            return read(at);
+        };
+        schema.add<Trap>("trap", "", {trapped});
+
+        open();
+        const Json added = Json::Map{{"id", door}, {"component", "trap"}};
+        REQUIRE(hub->run({"object.add", added, "remy"}).ok());
+    }
+
+    // Kit reads the room, and meanwhile runs while the answer is half laid out. Gives the answer.
+    Json readAround(const std::function<void()>& meanwhile) {
+        armed = true;
+        auto reading = std::async(std::launch::async, [this] { return call("kit", "scene.read", R"({"scene": "Room"})"); });
+        REQUIRE(started.get_future().wait_for(holdLimit) == std::future_status::ready);
+
+        meanwhile();
+        let.set_value();
+
+        auto read = reading.get();
+        CHECK_FALSE(gaveUp);
+        REQUIRE(read.ok());
+        return read.value();
+    }
+
+    // A maker sets the lamp's lumens, and gets back what the hub answered.
+    Json light(const std::string& maker, const std::string& lumens) {
+        auto set = call(maker, "object.set", setting(lamp, "light.lumens", lumens));
+        REQUIRE(set.ok());
+        return set.value();
+    }
+
+    // The hash of a world filled from a read.
+    std::string rebuilt(const Json& read) const {
+        orrery::World world(schema);
+        REQUIRE(orrery::fill(world, read["objects"], migrations).ok());
+        return orrery::hex(orrery::hash(world));
+    }
+};
 
 // A server over a desk's hub, and a project with one instance of a prefab of many objects in it.
 struct Field : Desk {
@@ -191,6 +256,60 @@ TEST_CASE_FIXTURE(Desk, "a read taken while eight makers write catches up to the
 
     CHECK(failed == 0);
     CHECK(behind == 0);
+}
+
+TEST_CASE_FIXTURE(Snare, "a write made during a read lands at once and isn't in the answer") {
+    light("remy", "450");
+    const auto seq = hub->seq();
+    const auto hash = orrery::hex(hub->hash(scene));
+
+    const auto read = readAround([&] { light("remy", "300"); });
+
+    CHECK(read["objects"][lamp]["light"]["lumens"] == Json(450.0));
+    CHECK(read["seq"] == Json(seq));
+    CHECK(read["hash"] == Json(hash));
+    CHECK(rebuilt(read) == hash);
+}
+
+TEST_CASE_FIXTURE(Snare, "a reader replacing a value written during its read is told so") {
+    light("remy", "450");
+
+    readAround([&] { light("remy", "300"); });
+    const auto set = light("kit", "200");
+
+    CHECK(set["replaced"]["by"] == Json("remy"));
+    CHECK(set["replaced"]["value"] == Json(300.0));
+}
+
+TEST_CASE_FIXTURE(Snare, "an object got during a maker's own read stays seen after it") {
+    readAround([&] {
+        light("remy", "300");
+        REQUIRE(call("kit", "object.get", idOnly(lamp)).ok());
+    });
+
+    CHECK_FALSE(light("kit", "200").has("replaced"));
+}
+
+TEST_CASE_FIXTURE(Snare, "an object deleted during a read is still in the answer") {
+    light("remy", "450");
+
+    const auto read = readAround([&] { REQUIRE(call("remy", "object.delete", idOnly(lamp)).ok()); });
+
+    CHECK(read["objects"].has(lamp));
+    CHECK(rebuilt(read) == read["hash"].asText());
+    CHECK(call("kit", "object.get", idOnly(lamp)).error().code == "notFound");
+    CHECK(call("kit", "scene.read", R"({"scene": "Room"})").value()["objects"].asMap().size() == 2);
+}
+
+TEST_CASE_FIXTURE(Snare, "a value replaced during its maker's read is noticed with the answer") {
+    light("kit", "450");
+
+    const auto read = readAround([&] { light("remy", "300"); });
+
+    REQUIRE(read["notices"].asList().size() == 1);
+    const auto& notice = read["notices"].asList().front();
+    CHECK(notice["by"] == Json("remy"));
+    CHECK(notice["seq"].asInt() > read["seq"].asInt());
 }
 
 TEST_CASE_FIXTURE(Field, "a scene that only its wrapping makes too large is refused as range") {

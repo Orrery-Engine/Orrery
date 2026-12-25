@@ -53,6 +53,8 @@ Read your own diff from the top, the way a stranger would, and go through the "R
 
 Then take your change out, run the test and see it fail, and put the change back. That's how you find a test that was passing by accident.
 
+Last, run the repo's formatter over every C++ file you added or changed, which is `clang-format` with the `.clang-format` at the root, and keep what it gives you. CI refuses a file the formatter would lay out differently, and it reads the whole file, so one you only touched has to pass too. A job that passed every test went red on 26 December 2026 for 447 lines nobody had run it over.
+
 ## What to tell your head
 
 Your head gets a report file and a short message.
