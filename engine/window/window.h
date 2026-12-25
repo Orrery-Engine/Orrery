@@ -75,4 +75,9 @@ private:
     std::shared_ptr<State> state;
 };
 
+
+// A message box, with or without a window open. Returns when somebody closes it. Where Windows
+// can't show one, the words are printed.
+void alert(const std::string& title, const std::string& text);
+
 } // namespace orrery::window
