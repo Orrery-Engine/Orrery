@@ -4,6 +4,9 @@ project(orrery LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# We have no C++ modules, and CMake would otherwise read every file once to look for them. Set above
+# the libraries so that theirs aren't read either.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 include(cmake/deps.cmake)
 
