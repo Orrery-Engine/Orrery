@@ -144,8 +144,7 @@ static Walk walk(const disk::path& root) {
 }
 
 
-// Whether the name ends as a model's does, in capitals or not.
-static bool isModel(const disk::path& file) {
+bool isModel(const disk::path& file) {
     auto ending = file.extension().native();
     std::ranges::transform(ending, ending.begin(), [](wchar_t letter) { return static_cast<wchar_t>(std::towlower(letter)); });
 
