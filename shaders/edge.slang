@@ -40,10 +40,14 @@ static const int places = 14;
 static const float sees = 95;
 static const float square = 100;
 
+// Dimmer than this a part of the picture gives no light, and a brighter one gives what it has over it.
+// Otherwise the wide dark of a room adds up to a lamp of its own, and its brown greys the moonlight.
+static const float dark = 0.007;
+
 // The light at which a surface shows half of all it can. The page has 0.04, for a table of its own
-// that holds less light than its picture gives off. This gives the page's strength from the picture
-// itself, to within 0.03 all along both sides of the sample's view.
-static const float half = 0.069;
+// that holds less light than its picture gives off. This and the one above were fitted together, and
+// they give the page's colours from the picture itself all along both sides of the sample's view.
+static const float half = 0.054;
 
 // The most of its own colour a surface can lose, and how much a weak light's colour is paled.
 static const float most = 0.9;
@@ -74,7 +78,9 @@ float4 whole(uint index : SV_VertexID) : SV_Position {
 }
 
 // The view made this many times as fine as the squares, in linear light. Each look falls between
-// four pixels. What isn't in the picture, or is outside the view's round corners, gives no light.
+// four pixels. What isn't in the picture, or is outside the view's round corners, gives no light, and
+// neither does what's too dark. That's settled here and not in the squares, as a square beside the
+// window has both moonlight and dark boards in it.
 [shader("pixel")]
 float4 shrink(float4 position : SV_Position) : SV_Target {
     uint2 size;
@@ -96,7 +102,9 @@ float4 shrink(float4 position : SV_Position) : SV_Target {
         }
     }
 
-    return float4(sum / (looks * looks), 1);
+    float3 light = sum / (looks * looks);
+    float amount = (light.r + light.g + light.b) / 3;
+    return float4(light * max(amount - dark, 0) / max(amount, none), 1);
 }
 
 // The light one square gives off. It takes two steps to get here, as a card is slow at a few pixels
