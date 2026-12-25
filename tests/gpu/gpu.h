@@ -1,15 +1,24 @@
 // What a test that needs a graphics card asks: whether there is one, and whether anything was said.
-// And how it opens a renderer over the tests' own shaders.
+// And the project, the models and the renderer a test draws with.
 #pragma once
 
+#include "asset/models.h"
 #include "core/platform.h"
+#include "core/random.h"
+#include "describe/builtin.h"
+#include "project/prefab.h"
+#include "project/project.h"
 #include "render/direct3d.h"
+#include "world/world.h"
 
 #include <doctest/doctest.h>
 
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
+#include <vector>
 
 using orrery::Cache;
 
@@ -44,10 +53,18 @@ struct Quiet {
 };
 
 
-// The repository's folder of test shaders.
-inline std::filesystem::path testShaders() {
+// The repository's own folder, which the tests are two folders down in.
+inline std::filesystem::path repository() {
     auto here = std::filesystem::path(__FILE__).parent_path();
-    return here / "shaders";
+    return here.parent_path().parent_path();
+}
+
+
+// A file's bytes.
+inline std::string slurp(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    REQUIRE(in);
+    return std::string(std::istreambuf_iterator<char>(in), {});
 }
 
 
@@ -90,7 +107,7 @@ struct Named {
 };
 
 
-// The cache most tests open over, so that the triangle is compiled once for the whole run.
+// The cache most tests share, so that each shader and model is made once for the whole run.
 inline Cache& shared() {
     static const Temporary folder(L"orrery gpu cache");
     static Cache cache(folder.path);
@@ -98,8 +115,90 @@ inline Cache& shared() {
 }
 
 
-// Opens a renderer that reads its shaders from a folder, the tests' own unless told otherwise.
-inline auto opened(const std::filesystem::path& folder = testShaders(), Cache& cache = shared()) {
-    Named named(folder);
-    return orrery::render::Renderer::open(cache);
+// A project of a test's own with the models in it, and a world to put objects in. Declare it ahead
+// of the renderer, which holds on to its models.
+struct Level {
+    Temporary folder{L"orrery gpu level"};
+    orrery::Schema schema;
+    orrery::World world{schema};
+    orrery::Migrations migrations;
+    orrery::Project project;
+    orrery::Models models{project, migrations, shared()};
+    orrery::Random random{21};
+
+    // A new, empty project, or the one in a folder that's there already.
+    explicit Level(const std::filesystem::path& existing = {}) : project(opened(existing)) {}
+
+    orrery::Project opened(const std::filesystem::path& existing) {
+        orrery::builtin(schema);
+
+        if (!existing.empty()) {
+            auto found = orrery::Project::open(existing);
+            REQUIRE(found.ok());
+            return found.value();
+        }
+
+        std::filesystem::create_directories(folder.path / "models");
+        auto made = orrery::Project::create(folder.path, "Test", migrations);
+        REQUIRE(made.ok());
+        return made.value();
+    }
+
+    // Writes a model into the project and waits until it's in.
+    orrery::Id model(const std::string& name, const std::string& gltf) {
+        auto id = added(name, gltf);
+        REQUIRE(models.wait(id).ok());
+        return id;
+    }
+
+    // Writes a model into the project. Nobody has asked for it, so its import hasn't begun.
+    orrery::Id added(const std::string& name, const std::string& gltf) {
+        std::ofstream(folder.path / "models" / name, std::ios::binary) << gltf;
+
+        auto id = orrery::Id::make(orrery::Id::Kind::asset, random);
+        auto listed = project.addAsset({id, "models/" + name});
+        REQUIRE(listed.ok());
+        return id;
+    }
+
+    // The room's box in red.
+    orrery::Id red() {
+        auto text = slurp(repository() / "tests/gpu/models/red.gltf");
+        return model("red.gltf", text);
+    }
+
+    // The room's box, which is light grey.
+    orrery::Id grey() {
+        auto text = slurp(repository() / "samples/room/models/box.gltf");
+        return model("box.gltf", text);
+    }
+
+    // Puts an object with a model in the world.
+    orrery::Id box(orrery::Id model, // empty for a mesh with none
+                   const orrery::Transform& transform, orrery::Id parent = {}, orrery::Id id = {}) {
+        if (!id) {
+            id = orrery::Id::make(orrery::Id::Kind::object, random);
+        }
+        REQUIRE(world.create(id, "box", parent).ok());
+        REQUIRE(world.add(id, "transform").ok());
+        REQUIRE(world.add(id, "mesh").ok());
+
+        *world.edit<orrery::Transform>(id) = transform;
+        world.edit<orrery::Mesh>(id)->model = model;
+        return id;
+    }
+};
+
+
+// Opens a renderer over a level's models, with the shaders the build put beside the program.
+inline auto opened(Level& level, Cache& cache = shared()) {
+    using orrery::render::Renderer;
+    return Renderer::open(level.models, cache);
+}
+
+
+// The red, green and blue of one pixel.
+inline std::vector<int> colour(const orrery::Picture& picture, int x, int y) {
+    auto at = size_t(y * picture.width + x) * 4;
+    return {picture.pixels[at], picture.pixels[at + 1], picture.pixels[at + 2]};
 }

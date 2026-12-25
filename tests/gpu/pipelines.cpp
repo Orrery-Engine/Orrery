@@ -2,9 +2,11 @@
 // them again when a shader changes. Compiling with no card is in tests/unit/shader.cpp.
 #include "gpu.h"
 
+#include "render/pipeline.h"
+
+#include <algorithm>
 #include <cstdlib>
-#include <fstream>
-#include <iterator>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -14,39 +16,35 @@ using namespace orrery::render;
 namespace disk = std::filesystem;
 
 
-// The red, green and blue of one pixel.
-static std::vector<int> colour(const Picture& picture, int x, int y) {
-    auto at = size_t(y * picture.width + x) * 4;
-    return {picture.pixels[at], picture.pixels[at + 1], picture.pixels[at + 2]};
-}
-
-
-// Takes a capture of this size and looks at one pixel inside the triangle and one outside it.
-static void checkTriangle(int width, int height, int x, int y) {
+// Takes a capture of this size and looks at the middle, where the box is, and at a corner.
+static void checkBox(int width, int height) {
     Quiet quiet;
-    auto renderer = opened();
+    Level level;
+    level.box(level.red(), {{0, 0, -3}});
+    auto renderer = opened(level);
     REQUIRE(renderer.ok());
+    renderer.value()->refresh(level.world);
 
-    auto picture = renderer.value()->capture(width, height);
+    auto picture = renderer.value()->capture({}, width, height);
     REQUIRE(picture.ok());
 
-    CHECK(colour(picture.value(), x, y) == std::vector<int>{255, 0, 0});
+    CHECK(colour(picture.value(), width / 2, height / 2) == std::vector<int>{255, 0, 0});
     CHECK(colour(picture.value(), 2, 2) == std::vector<int>{13, 13, 15});
 }
 
 
-TEST_CASE("the triangle is red in the middle "
+TEST_CASE("the box is red in the middle "
           "and blank in the top corners" *
           doctest::skip(!gpu())) {
-    checkTriangle(64, 36, 32, 24);
+    checkBox(64, 36);
 }
 
 
 // A row 64 pixels wide is exactly what Direct3D pads to, so it takes another width to see padding.
-TEST_CASE("the triangle is where it should be "
+TEST_CASE("the box is where it should be "
           "when the card pads its rows" *
           doctest::skip(!gpu())) {
-    checkTriangle(50, 20, 25, 13);
+    checkBox(50, 20);
 }
 
 
@@ -56,86 +54,107 @@ TEST_CASE("a capture works after the shaders and the cache have gone" * doctest:
     Quiet quiet;
     Temporary folder(L"orrery gpu sh\u00e4ders \u2603");
     Temporary kept(L"orrery gpu gone");
-    disk::copy(testShaders(), folder.path);
+    disk::copy(repository() / "shaders", folder.path);
     Cache cache(kept.path);
+    Level level;
+    level.box(level.red(), {{0, 0, -3}});
 
-    auto renderer = opened(folder.path, cache);
+    Named named(folder.path);
+    auto renderer = opened(level, cache);
     REQUIRE(renderer.ok());
     disk::remove_all(folder.path);
     disk::remove_all(kept.path);
 
-    auto picture = renderer.value()->capture(64, 36);
+    renderer.value()->refresh(level.world);
+    auto picture = renderer.value()->capture({}, 64, 36);
     REQUIRE(picture.ok());
-    CHECK(colour(picture.value(), 32, 24) == std::vector<int>{255, 0, 0});
+    CHECK(colour(picture.value(), 32, 18) == std::vector<int>{255, 0, 0});
     CHECK_FALSE(disk::exists(kept.path));
 }
 
 
-// Opens over a folder with no triangle in it and checks that the refusal says where it looked.
-static void checkMissing(const disk::path& named, const disk::path& looked) {
+TEST_CASE("opening with no shaders in the folder names the folder" * doctest::skip(!gpu())) {
     Quiet quiet;
-    auto renderer = opened(named);
+    Temporary folder(L"orrery gpu empty");
+    disk::create_directories(folder.path);
+    Level level;
+
+    Named named(folder.path);
+    auto renderer = opened(level);
 
     REQUIRE_FALSE(renderer.ok());
     CHECK(renderer.error().code == "notFound");
-    CHECK(renderer.error().path == "triangle.slang");
+    CHECK(renderer.error().path == "surface.slang");
     CAPTURE(renderer.error().detail);
-    CHECK(renderer.error().detail.find(platform::spell(looked)) != std::string::npos);
+    CHECK(renderer.error().detail.find(platform::spell(folder.path)) != std::string::npos);
 }
 
 
-TEST_CASE("opening with no triangle in the folder names the folder" * doctest::skip(!gpu())) {
-    Temporary folder(L"orrery gpu empty");
-    disk::create_directories(folder.path);
-
-    checkMissing(folder.path, folder.path);
-}
-
-
-// The build copies the engine's shaders there, and the triangle isn't one of them.
 TEST_CASE("with ORRERY_SHADERS unset, "
           "shaders beside the program are read" *
           doctest::skip(!gpu())) {
-    char* self = nullptr;
-    REQUIRE(_get_pgmptr(&self) == 0);
+    Quiet quiet;
+    Level level;
 
-    checkMissing({}, disk::path(self).parent_path() / "shaders");
+    Named named({});
+    auto renderer = opened(level);
+
+    CHECK(renderer.ok());
 }
 
 
-// A renderer over a copy of the shaders folder, so that a test can save over the triangle.
+TEST_CASE("a draw that asks for a pipeline off the list "
+          "is a programmer's mistake" *
+          doctest::skip(!gpu())) {
+    Quiet quiet;
+    auto device = direct3d::open(false);
+    REQUIRE(device.ok());
+    Pipelines pipelines(*device.value().nvrhi, Shaders(repository() / "shaders", shared()), {});
+
+    CHECK_THROWS_WITH_AS(pipelines.find("outline"), doctest::Contains("outline"), std::logic_error);
+}
+
+
+// A renderer over a copy of the shaders folder, so that a test can save over the surface shader.
 struct Edited {
     // Ahead of the renderer, so that it looks after the renderer has closed.
     Quiet quiet;
     Temporary folder{L"orrery gpu edited"};
+    Level level;
     std::unique_ptr<Renderer> renderer;
 
     Edited() {
-        disk::copy(testShaders(), folder.path);
-        auto made = opened(folder.path);
+        disk::copy(repository() / "shaders", folder.path);
+        level.box(level.red(), {{0, 0, -3}});
+
+        Named named(folder.path);
+        auto made = opened(level);
         REQUIRE(made.ok());
         renderer = std::move(made.value());
+        renderer->refresh(level.world);
     }
 
-    // Saves the triangle with one piece of its text changed for another.
-    void save(const std::string& from, const std::string& to) const {
-        auto file = folder.path / "triangle.slang";
-        std::ifstream in(file, std::ios::binary);
-        std::string text(std::istreambuf_iterator<char>(in), {});
-        in.close();
+    // Saves a shader, the surface one unless named, with one piece of its text changed for another,
+    // and gives back the line it was on.
+    int save(const std::string& from, const std::string& to, // the two pieces
+             const char* name = "surface.slang") const {
+        auto file = folder.path / name;
+        std::string text = slurp(file);
 
         auto at = text.find(from);
         REQUIRE(at != std::string::npos);
+        auto line = 1 + std::count(text.begin(), text.begin() + at, '\n');
         text.replace(at, from.size(), to);
 
         std::ofstream(file, std::ios::binary) << text;
+        return int(line);
     }
 
-    // The colour in the middle of the triangle.
+    // The colour in the middle of the box.
     std::vector<int> middle() const {
-        auto picture = renderer->capture(64, 36);
+        auto picture = renderer->capture({}, 64, 36);
         REQUIRE(picture.ok());
-        return colour(picture.value(), 32, 24);
+        return colour(picture.value(), 32, 18);
     }
 
     // Reloads, and checks that something had changed and all of it was made.
@@ -147,14 +166,15 @@ struct Edited {
 };
 
 
-// What the triangle's file says, to be changed by a test. The pixel part's colour is on line 12.
-constexpr const char* redText = "float4(1, 0, 0, 1)";
+// What the shader's file says, to be changed by a test. The first is in the pixel part and the last
+// in the vertex part.
+constexpr const char* ownText = "float4(push.colour.rgb, 1)";
 constexpr const char* greenText = "float4(0, 1, 0, 1)";
-constexpr const char* cornerText = "float4(corners[index], 0, 1)";
+constexpr const char* numberText = "index + 1";
 
 
-TEST_CASE_FIXTURE(Edited, "a changed shader draws after a reload" * doctest::skip(!gpu())) {
-    save(redText, greenText);
+TEST_CASE_FIXTURE(Edited, "a changed surface shader draws after a reload" * doctest::skip(!gpu())) {
+    save(ownText, greenText);
 
     reload();
     CHECK(middle() == std::vector<int>{0, 255, 0});
@@ -164,14 +184,14 @@ TEST_CASE_FIXTURE(Edited, "a changed shader draws after a reload" * doctest::ski
 TEST_CASE_FIXTURE(Edited, "a reload that fails "
                           "keeps the old shader drawing" *
                               doctest::skip(!gpu())) {
-    save(redText, "missing");
+    int line = save(ownText, "missing");
 
     auto changed = renderer->reload();
     REQUIRE_FALSE(changed.ok());
     CHECK(changed.error().code == "invalid");
-    CHECK(changed.error().path == "triangle.slang");
+    CHECK(changed.error().path == "surface.slang");
     CAPTURE(changed.error().detail);
-    CHECK(changed.error().detail.starts_with("triangle.slang, line 12."));
+    CHECK(changed.error().detail.starts_with("surface.slang, line " + std::to_string(line) + "."));
     CHECK(middle() == std::vector<int>{255, 0, 0});
 }
 
@@ -180,7 +200,7 @@ TEST_CASE_FIXTURE(Edited, "a reload that fails "
 TEST_CASE_FIXTURE(Edited, "a broken shader isn't tried "
                           "again until it's saved" *
                               doctest::skip(!gpu())) {
-    save(cornerText, "missing");
+    save(numberText, "missing");
 
     auto first = renderer->reload();
     REQUIRE_FALSE(first.ok());
@@ -192,8 +212,100 @@ TEST_CASE_FIXTURE(Edited, "a broken shader isn't tried "
 }
 
 
+TEST_CASE_FIXTURE(Edited, "two shaders broken in one save "
+                          "are both told of" *
+                              doctest::skip(!gpu())) {
+    int first = save(ownText, "missing");
+    int second = save("return push.blank", "return missing", "layer.slang");
+
+    auto changed = renderer->reload();
+    REQUIRE_FALSE(changed.ok());
+    CHECK(changed.error().code == "invalid");
+    CHECK(changed.error().path == "surface.slang");
+
+    const auto& detail = changed.error().detail;
+    CAPTURE(detail);
+    CHECK(detail.starts_with("surface.slang, line " + std::to_string(first) + "."));
+    CHECK(detail.find("\nlayer.slang, line " + std::to_string(second) + ".") != std::string::npos);
+
+    auto next = renderer->reload();
+    REQUIRE(next.ok());
+    CHECK_FALSE(next.value());
+}
+
+
+TEST_CASE("two pipelines from one broken file say it once" * doctest::skip(!gpu())) {
+    Quiet quiet;
+    Temporary folder(L"orrery gpu twice");
+    disk::create_directories(folder.path);
+    disk::copy(repository() / "tests/gpu/shaders/unbound.slang", folder.path);
+
+    auto device = direct3d::open(false);
+    REQUIRE(device.ok());
+    Listed one{"one", "unbound.slang", "vertex", "plain"};
+    Listed other{"other", "unbound.slang", "vertex", "plain"};
+    Pipelines pipelines(*device.value().nvrhi, Shaders(folder.path, shared()), {one, other});
+    REQUIRE(pipelines.make().ok());
+
+    std::ofstream(folder.path / "unbound.slang", std::ios::app) << "float broken = missing;\n";
+    auto changed = pipelines.reload();
+    REQUIRE_FALSE(changed.ok());
+
+    const auto& detail = changed.error().detail;
+    CAPTURE(detail);
+    CHECK(detail.find("unbound.slang, line") != std::string::npos);
+    CHECK(detail.find("unbound.slang, line") == detail.rfind("unbound.slang, line"));
+}
+
+
+// A pipeline whose shader reads a texture that its entry doesn't bind, so the card refuses it.
+static Result<Ok> unbound(nvrhi::IDevice& device) {
+    Listed listed{"unbound", "unbound.slang", "vertex", "reads"};
+    Pipelines pipelines(device, Shaders(repository() / "tests/gpu/shaders", shared()), {listed});
+
+    return pipelines.make();
+}
+
+
+TEST_CASE("a shader that can't be made into a pipeline is invalid" * doctest::skip(!gpu())) {
+    Quiet quiet;
+    auto device = direct3d::open(false);
+    REQUIRE(device.ok());
+
+    auto outcome = unbound(*device.value().nvrhi);
+
+    // Both layers complain, as they should.
+    direct3d::said();
+
+    REQUIRE_FALSE(outcome.ok());
+    CHECK(outcome.error().code == "invalid");
+    CHECK(outcome.error().path == "unbound.slang");
+    CAPTURE(outcome.error().detail);
+    CHECK(outcome.error().detail.find("engine/render/renderer.cpp") != std::string::npos);
+    CHECK(outcome.error().detail.find("ORRERY_GRAPHICS_DEBUG=1") != std::string::npos);
+}
+
+
+// The words are Direct3D's own. NVRHI reports the failure through the same list and doesn't use
+// them.
+TEST_CASE("Direct3D's debug layer is heard" * doctest::skip(!gpu() || !listening())) {
+    Quiet quiet;
+    auto device = direct3d::open(false);
+    REQUIRE(device.ok());
+
+    CHECK_FALSE(unbound(*device.value().nvrhi).ok());
+
+    std::string said;
+    for (const auto& message : direct3d::said()) {
+        said += message + "\n";
+    }
+    CAPTURE(said);
+    CHECK(said.find("Root Signature doesn't match") != std::string::npos);
+}
+
+
 TEST_CASE_FIXTURE(Edited, "a mended shader draws again" * doctest::skip(!gpu())) {
-    save(redText, "missing");
+    save(ownText, "missing");
     REQUIRE_FALSE(renderer->reload().ok());
 
     save("missing", greenText);
@@ -203,10 +315,10 @@ TEST_CASE_FIXTURE(Edited, "a mended shader draws again" * doctest::skip(!gpu()))
 
 
 TEST_CASE_FIXTURE(Edited, "a shader put back to its first text draws" * doctest::skip(!gpu())) {
-    save(redText, greenText);
+    save(ownText, greenText);
     reload();
 
-    save(greenText, redText);
+    save(greenText, ownText);
     reload();
     CHECK(middle() == std::vector<int>{255, 0, 0});
 }

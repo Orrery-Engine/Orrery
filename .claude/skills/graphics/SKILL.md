@@ -7,7 +7,7 @@ description: The Graphics department, which looks after the renderer, the shader
 
 An agent checks its work by looking at a capture, a person looks at the editor's viewport, and a player looks at the game. All three pictures are meant to come out of one renderer, and this department builds it. Its folders are `engine/render` and `shaders`, along with the renderer's tests in `tests/gpu`, which need a graphics card to run. Editor's tests for its panels sit in that folder too, and those stay Editor's.
 
-Graphics opened for stage 1. So far it opens a card, makes the pipelines on its list and draws one red triangle, and a changed shader is drawn after a reload. The rest of what's here comes from section 9 of the design and from the stage 1 briefs, `docs/superpowers/plans/2026-12-25-stage-1-briefs.md`.
+Graphics opened for stage 1. So far it opens a card, makes the pipelines on its list and draws every mesh in a level as flat colour or as normals, with the object at each pixel. There's no light yet. A changed shader is drawn after a reload. The rest of what's here comes from section 9 of the design and from the stage 1 briefs, `docs/superpowers/plans/2026-12-25-stage-1-briefs.md`.
 
 `panel.slang`, `shadow.slang` and `glass.slang` are the shaders the editor draws its panels with. They sit in `shaders` with ours and they belong to Editor. An Editor job writes them, and a change to one is Editor's to make.
 
@@ -70,3 +70,7 @@ A file in `tests/gpu` has a name no file in `tests/unit` has. `tools/dev.ps1 tes
 The files in a cache and their times can't show that nothing was made again. `Cache::keep` leaves an entry alone when it already holds the same bytes, so they stay as they were either way. Put bytes in the entry that no compiler would make, and see that they come back.
 
 Time the renderer in a program that hasn't asked for a card yet. `gpuTests.exe` asks every card before `main`, which wakes them, and the opens job 18 first timed there couldn't be used.
+
+A box can't show a normal that's bent by the wrong matrix. Its faces are square to its own axes, and for those the object's matrix and the right one agree however uneven the scale is. Job 21's test turns a child inside an unevenly scaled parent, and it's the only one that catches the mistake.
+
+The sample room in flat colour was one grey from edge to edge, as every mesh in it was the same grey box with no light on it. That picture proves nearly nothing. Take the normals and the objects as well, and look at those.
