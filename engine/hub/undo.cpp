@@ -25,6 +25,26 @@ static Id under(const Command& command) {
     return parent.isNull() ? Id{} : Id::parse(parent.asText()).value();
 }
 
+// The objects that would be in a loop if child went under parent: parent and each one above it, as
+// far as child. None when parent isn't child's descendant.
+static std::vector<Id> loop(const World& world, Id parent, Id child) {
+    std::vector<Id> links;
+    Id above = parent;
+
+    // The parent may be gone or not made yet, and world.parent can't be asked about it.
+    while (above && above != child && world.has(above)) {
+        links.push_back(above);
+        above = world.parent(above);
+    }
+
+    if (above != child) {
+        links.clear();
+    }
+
+    return links;
+}
+
+
 static Error conflict(const std::string& maker, Id object, const std::string& path, const std::string& what) {
     return {"conflict", path, maker + " " + what + " Ask them to undo that first, or leave yours as it is.", "", object.text()};
 }
@@ -43,11 +63,17 @@ const Undo::Entry* Undo::next(const std::string& maker, bool redo) const {
 }
 
 Result<Id> Undo::allows(const std::string& maker, const Entry& entry, const World& world) const {
-    // What the entry would put something under, and what its deletes would take as the world is now,
-    // each with the maker's own object it concerns.
-    std::map<Id, Id> parents, going;
+    // What the entry would put something under, the links of any loop that would close, and what its
+    // deletes would take as the world is now, each with the maker's own object it concerns.
+    std::map<Id, Id> parents, links, going;
     for (const auto& command : entry.commands) {
-        if (auto parent = under(command)) parents.emplace(parent, Id::parse(command.params["id"].asText()).value());
+        if (auto parent = under(command)) {
+            const auto child = Id::parse(command.params["id"].asText()).value();
+            parents.emplace(parent, child);
+            for (auto each : loop(world, parent, child)) {
+                links.emplace(each, child);
+            }
+        }
         if (command.method == "object.delete") {
             // One that has gone already is left for apply to refuse.
             auto id = Id::parse(command.params["id"].asText()).value();
@@ -73,6 +99,11 @@ Result<Id> Undo::allows(const std::string& maker, const Entry& entry, const Worl
                 if (!own && touch.path.empty() && parents.contains(touch.object)) {
                     own = parents.at(touch.object);
                     what = "has since made or deleted the object this goes back under.";
+                }
+                // A link was moved, or made again, which puts it somewhere too.
+                if (!own && links.contains(touch.object) && (touch.path == "parent" || touch.path.empty())) {
+                    own = links.at(touch.object);
+                    what = "has since moved the object this goes back under, and the two would hold each other.";
                 }
                 if (!own) continue;
                 if (name != outsideMaker) return conflict(name, touch.object, touch.path, what);

@@ -597,6 +597,92 @@ TEST_CASE_FIXTURE(Edited, "a skip over a parent deleted from outside names the m
     CHECK_FALSE(got(lamp).has("parent"));
 }
 
+TEST_CASE_FIXTURE(Edited, "an undo goes past a move that an edit from outside has made into a loop") {
+    open();
+    const auto name = got(door)["name"];
+    call("remy", "object.set", setting(door, "name", "\"Hatch\""));
+    REQUIRE(call("remy", "object.set", setting(lamp, "parent", "null")).ok());
+    edit(file(room), [](Json& held) { held["parent"] = lamp; });
+    take({file(room)});
+    const auto files = snapshot(folder);
+    const auto logged = log().size();
+
+    const auto skipped = call("remy", "undo").value();
+
+    CHECK(skipped["skipped"] == Json("Your change to Lamp was skipped, as an edit made outside the hub since stands in its way. "
+                                     "Undo again for the one before it."));
+    CHECK(skipped["seq"] == Json(3));
+    CHECK_FALSE(got(lamp).has("parent"));
+    CHECK(log().size() == logged);
+    CHECK(snapshot(folder) == files);
+
+    REQUIRE(call("remy", "undo").ok());
+    CHECK(got(door)["name"] == name);
+}
+
+TEST_CASE_FIXTURE(Edited, "an undo goes past a loop that an edit from outside closed further up") {
+    open();
+    spill(file(first), object(first, "Hall"));
+    edit(file(room), [](Json& held) { held["parent"] = first; });
+    take({file(first), file(room)});
+    REQUIRE(call("remy", "object.set", setting(lamp, "parent", "null")).ok());
+    // The room stays under the hall, and the hall is what goes under the lamp.
+    edit(file(first), [](Json& held) { held["parent"] = lamp; });
+    take({file(first)});
+
+    const auto skipped = call("remy", "undo").value()["skipped"].asText();
+
+    CHECK(skipped.find("Your change to Lamp was skipped") == 0);
+    CHECK_FALSE(got(lamp).has("parent"));
+}
+
+TEST_CASE_FIXTURE(Edited, "a redo goes past a move that an edit from outside has made into a loop") {
+    open();
+    REQUIRE(call("remy", "object.set", setting(lamp, "parent", "\"" + door + "\"")).ok());
+    REQUIRE(call("remy", "undo").ok());
+    edit(file(door), [](Json& held) { held["parent"] = lamp; });
+    take({file(door)});
+
+    const auto skipped = call("remy", "redo").value();
+
+    CHECK(skipped["skipped"] == Json("Your change to Lamp was skipped, as an edit made outside the hub since stands in its way. "
+                                     "Redo again for the one after it."));
+    CHECK(got(lamp)["parent"] == Json(room));
+}
+
+TEST_CASE_FIXTURE(Edited, "another maker's link in a loop wins over an edit from outside") {
+    open();
+    spill(file(first), object(first, "Hall"));
+    take({file(first)});
+    REQUIRE(call("remy", "object.set", setting(lamp, "parent", "null")).ok());
+    edit(file(first), [](Json& held) { held["parent"] = lamp; });
+    edit(file(room), [](Json& held) { held["parent"] = lamp; });
+    take({file(first), file(room)});
+    // Kit's undo puts the room back under the lamp, so the loop outlasts it.
+    REQUIRE(call("kit", "object.set", setting(room, "parent", "\"" + first + "\"")).ok());
+
+    const auto refused = call("remy", "undo");
+
+    REQUIRE_FALSE(refused.ok());
+    CHECK(refused.error().code == "conflict");
+    CHECK(refused.error().detail.find("kit") == 0);
+    REQUIRE(call("kit", "undo").ok());
+    CHECK(call("remy", "undo").value().has("skipped"));
+}
+
+TEST_CASE_FIXTURE(Edited, "an undo goes in when an edit from outside moved its parent out of harm's way") {
+    open();
+    REQUIRE(call("remy", "object.set", setting(lamp, "parent", "null")).ok());
+    spill(file(first), object(first, "Hall"));
+    edit(file(room), [](Json& held) { held["parent"] = first; });
+    take({file(first), file(room)});
+
+    const auto undone = call("remy", "undo").value();
+
+    CHECK_FALSE(undone.has("skipped"));
+    CHECK(got(lamp)["parent"] == Json(room));
+}
+
 TEST_CASE_FIXTURE(Edited, "a new scene's files bring the scene and its objects with them") {
     open();
     const Id yard = pulled();
