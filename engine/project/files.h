@@ -54,6 +54,7 @@ Result<Ok> fill(World& world, const Json& objects, const Migrations& migrations)
 Result<Record> take(const World& world, Id id, const Migrations& migrations);
 // The object with its values, whatever its file holds.
 Result<Record> plain(const World& world, Id id, const Migrations& migrations);
+Result<Record> plain(const Copy& object, const Schema& schema, const Migrations& migrations);
 // The record's parent has to be in the world already. A refusal leaves the world as it was. Only a prefab puts
 // objects under its instance's inner ones. A record with a prefab is refused, and goes in with the put in prefab.h.
 Result<Ok> put(World& world, const Record& record);

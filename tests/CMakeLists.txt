@@ -36,8 +36,8 @@ endfunction()
 
 addTests(runnerTests "/together/runner\\.cpp$" hub link sim project httplib::httplib)
 # The rest of together starts hubs and talks to them.
-addTests(hubTests "/(unit/(command|hub|workspace|prefab|outside)|together/[^/]+)\\.cpp$"
-    command hub link httplib::httplib)
+addTests(hubTests "/(unit/(bench|command|hub|workspace|prefab|outside)|together/[^/]+)\\.cpp$"
+    bench command hub link httplib::httplib)
 addTests(runtimeTests "/unit/(sim|window)\\.cpp$" sim window)
 addTests(graphicsTests "/unit/shader\\.cpp$" render)
 # tree.cpp opens projects.
@@ -122,6 +122,8 @@ foreach(test IN LISTS tests)
         set(starts ${test})
     elseif(test STREQUAL "cli")
         set(starts orrery orrery-hub)
+    elseif(test STREQUAL "merge")
+        set(starts orrery)
     elseif(test STREQUAL "gpu")
         set(starts gpuTests)
     elseif(test STREQUAL "links")
@@ -137,7 +139,7 @@ foreach(test IN LISTS tests)
         list(APPEND labels ${reached})
     endforeach()
     # links.ps1 reads every program, and a script nobody has described here could read anything.
-    if(NOT test IN_LIST programs AND NOT test MATCHES "^(cli|gpu)$")
+    if(NOT test IN_LIST programs AND NOT test MATCHES "^(cli|gpu|merge)$")
         set(labels ${libraries})
     endif()
     list(REMOVE_DUPLICATES labels)

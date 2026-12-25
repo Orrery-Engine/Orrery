@@ -1,6 +1,7 @@
 // orrery, the command line. With a hub running it sends the command there. With none it opens the project itself, holding
 // the claim when the command writes. Results go to stdout and errors to stderr, both as JSON, and it exits with 0 or 1.
 
+#include "bench/bench.h"
 #include "command/command.h"
 #include "core/platform.h"
 #include "describe/builtin.h"
@@ -31,6 +32,7 @@ static const char* const usage =
     "orrery validate\n"
     "orrery migrate\n"
     "orrery describe [method=<method> | component=<name>]\n"
+    "orrery bench [<name> | all]\n"
     "\n"
     "describe lists the methods. A command needs a maker, from --maker or else ORRERY_MAKER, and runs on the project\n"
     "in this folder or one above it. A value that reads as JSON is sent as JSON, so name=123 is a number. To send it\n"
@@ -38,7 +40,7 @@ static const char* const usage =
 
 // What somebody typed.
 struct Typed {
-    std::string method, folder, maker; // folder is only for new
+    std::string method, word, maker; // word is new's folder or bench's name
     Json params = Json::Map();
 };
 
@@ -59,9 +61,10 @@ static Result<Typed> split(int argc, char** argv) {
         } else if (typed.method.empty()) {
             typed.method = argument;
         } else if (equals == std::string::npos) {
-            if (typed.method != "new" || !typed.folder.empty())
+            const bool takesWord = typed.method == "new" || typed.method == "bench";
+            if (!takesWord || !typed.word.empty())
                 return Error{"invalid", argument, "A param is written key=value.", "key=value", argument};
-            typed.folder = argument;
+            typed.word = argument;
         } else {
             const auto key = argument.substr(0, equals), value = argument.substr(equals + 1);
             if (key.empty() || typed.params.has(key))
@@ -79,7 +82,7 @@ static Result<Typed> split(int argc, char** argv) {
     return typed;
 }
 
-// For new, validate and migrate, which have no method to check their params against.
+// For new, bench, validate and migrate, which have no method to check their params against.
 static Result<Ok> only(const Json& params, std::string_view wanted) {
     for (const auto& [name, value] : params.asMap())
         if (name != wanted) return Error{"unknown", name, "That command has no param by that name. Take it out.", "", ""};
@@ -100,12 +103,12 @@ static Result<disk::path> locate() {
 static Result<Json> create(const Typed& typed, const Migrations& migrations) {
     auto known = only(typed.params, "name");
     if (!known.ok()) return known.error();
-    if (typed.folder.empty()) return Error{"invalid", "folder", "Say where to make it: orrery new <folder> name=<name>.", "", ""};
+    if (typed.word.empty()) return Error{"invalid", "folder", "Say where to make it: orrery new <folder> name=<name>.", "", ""};
     if (!typed.params.has("name")) return Error{"invalid", "name", "Give the project a name with name=<name>.", "text", ""};
     const auto& name = typed.params["name"];
     if (!name.isText()) return Error{"mismatch", "name", "That isn't the kind of value that goes here.", "text", ""};
 
-    auto made = Project::create(typed.folder, name.asText(), migrations);
+    auto made = Project::create(typed.word, name.asText(), migrations);
     if (!made.ok()) return made.error();
     return Json(Json::Map{{"folder", platform::spell(disk::absolute(made.value().root()))}});
 }
@@ -199,7 +202,12 @@ int main(int argc, char** argv) {
     builtin(schema);
     Migrations migrations;
 
-    // These two need no project.
+    // These three need no project.
+    if (typed.method == "bench") {
+        auto known = only(typed.params, "");
+        if (!known.ok()) return refuse(known.error());
+        return bench::run(typed.word, refuse);
+    }
     if (typed.method == "new" || typed.method == "describe") {
         auto answer = typed.method == "new" ? create(typed, migrations) : Hub::describe(Commands(schema, migrations), typed.params);
         if (!answer.ok()) return refuse(answer.error());

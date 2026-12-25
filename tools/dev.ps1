@@ -22,7 +22,7 @@ try {
     if ($command -eq 'test' -and $name -and -not (Test-Path "tests\$name.ps1")) {
         if (Test-Path $name -PathType Container) {
             $folder = $name.Replace('\', '/').TrimEnd('/').ToLower()
-            if ($folder -notmatch '^(engine/\w+|editor|editor/ui)$') {
+            if ($folder -notmatch '^(engine/\w+|editor|editor/ui|bench)$') {
                 throw "'$name' has no library. Run tools/dev.ps1 test with no name."
             }
             $library = ($folder -split '/')[-1]
@@ -56,7 +56,8 @@ try {
         $taken = $true
     }
 
-    # Let go before the tests, which are mostly waiting and would queue everybody behind them.
+    # Let go before the tests, which are mostly waiting and would queue everybody behind them. A
+    # bench keeps the turn to its end, as another build beside it would spoil what it times.
     try {
         # Ninja reruns CMake by itself when the CMake files change, but it doesn't track the presets.
         $ninja = 'build\dev\build.ninja'
@@ -90,6 +91,12 @@ try {
             cmake --build --preset dev
         }
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+        if ($command -eq 'bench') {
+            if (-not $name) { $name = 'all' }
+            & .\build\dev\orrery.exe bench $name
+            exit $LASTEXITCODE
+        }
     } finally {
         $turn.ReleaseMutex()
     }
@@ -123,9 +130,6 @@ try {
             }
             exit $failed
         }
-    } elseif ($command -eq 'bench') {
-        if (-not $name) { $name = 'all' }
-        & .\build\dev\orrery.exe bench $name
     }
     exit $LASTEXITCODE
 } catch {
