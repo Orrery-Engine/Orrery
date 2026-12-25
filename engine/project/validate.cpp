@@ -25,10 +25,16 @@ static Problem problem(std::string file, const Error& fault) {
     return found;
 }
 
-// A fault Project found in a folder, whose path is the folder.
+// A fault Project found in a folder or at a link, whose path is that place.
 static Problem folderProblem(Error fault) {
     auto folder = std::exchange(fault.path, "");
     return problem(std::move(folder), fault);
+}
+
+// A refusal to hand over a file or a folder. Project gives invalid only for a link, and its path is
+// the link, which is then the file at fault.
+static Problem refused(std::string file, const Error& fault) {
+    return fault.code == "invalid" ? folderProblem(fault) : problem(std::move(file), fault);
 }
 
 static Problem notCanonical(const std::string& file) { return {file, 0, "invalid", "", "not canonical"}; }
@@ -56,7 +62,7 @@ static Entry open(const Project& project, const std::filesystem::path& path, con
     auto name = Id::parse(platform::spell(path.stem()));
     if (name.ok() && name.value().kind() == Id::Kind::object) object.name = name.value();
 
-    auto text = project.text(path);
+    auto text = project.object(path);
     if (!text.ok()) {
         // Erased since the folder was listed.
         object.gone = text.error().code == "notFound";
@@ -243,8 +249,9 @@ static Scan scan(const Project& project, Id scene, const Schema& schema, const M
         return found;
     }
 
-    std::vector<Entry> objects(listed.value().size());
-    each(objects.size(), [&](size_t index) { objects[index] = open(project, listed.value()[index], schema, migrations); });
+    const auto& files = listed.value().files;
+    std::vector<Entry> objects(files.size());
+    each(objects.size(), [&](size_t index) { objects[index] = open(project, files[index], schema, migrations); });
     std::erase_if(objects, [](const Entry& object) { return object.gone; });
     for (auto& object : objects) fit(project, object, prefabs, schema);
 
@@ -253,6 +260,16 @@ static Scan scan(const Project& project, Id scene, const Schema& schema, const M
     std::map<Id, size_t> holder;
     std::map<Id, std::vector<size_t>> claimants;
     std::set<Id> names;
+    // A linked file isn't read, and by its name the object still counts as there.
+    for (const auto& link : listed.value().links) {
+        problems.push_back(folderProblem(link));
+
+        // Only .json files are listed, so the name is what's between the last slash and that.
+        std::string_view name = link.path;
+        name.remove_prefix(name.rfind('/') + 1);
+        name.remove_suffix(std::string_view(".json").size());
+        if (auto id = Id::parse(name); id.ok()) names.insert(id.value());
+    }
     for (size_t index = 0; index < objects.size(); index++) {
         const auto& object = objects[index];
         if (object.name) names.insert(object.name);
@@ -358,7 +375,7 @@ static void inspectPrefab(const Project& project, const std::filesystem::path& p
     auto file = platform::spell(path.generic_wstring());
     auto text = project.text(path);
     if (!text.ok()) {
-        problems.push_back(problem(file, text.error()));
+        problems.push_back(refused(file, text.error()));
         return;
     }
     auto reading = examinePrefab(text.value(), schema, migrations);
@@ -389,7 +406,7 @@ static void inspect(const Project& project, const Project::Document& document, c
             report("notFound", "",
                    "The scene's folder has no scene.json, so nothing shows what's in it. Bring the file back or delete the folder.");
         else
-            problems.push_back(problem(file, text.error()));
+            problems.push_back(refused(file, text.error()));
         return;
     }
     auto parsed = parse(text.value());
@@ -453,7 +470,9 @@ Loaded gather(const Project& project, Id scene, const Schema& schema, const Migr
     if (auto text = project.text(file); !text.ok()) {
         auto missing = text.error();
         if (missing.code == "notFound") missing.detail = "There's no scene.json for this scene, so it isn't listed.";
-        found.problems.push_back(problem(platform::spell(file.generic_wstring()), missing));
+        auto unread = refused(platform::spell(file.generic_wstring()), missing);
+        // A linked folder above it has been reported from the listing.
+        if (std::ranges::find(found.problems, unread.file, &Problem::file) == found.problems.end()) found.problems.push_back(unread);
     }
     return found;
 }
@@ -478,6 +497,7 @@ std::vector<Problem> validate(const Project& project, const Schema& schema, cons
     const auto prefabs = readPrefabs(project, schema, migrations);
     std::vector<Problem> problems;
     for (const auto& fault : contents.faults) problems.push_back(folderProblem(fault));
+    for (const auto& link : contents.links) problems.push_back(folderProblem(link));
 
     // Every file that claims each ID, with its scene. The hub finds an object's scene from its ID alone.
     std::map<Id, std::vector<std::pair<Id, std::string>>> claimed;
@@ -517,6 +537,12 @@ std::vector<Problem> validate(const Project& project, const Schema& schema, cons
 
     // Stable, so that the problems of one file keep the order they were found in.
     std::ranges::stable_sort(problems, {}, &Problem::file);
+
+    // A link is met by the listing and again by whoever tries to read it, and is said once.
+    auto again = std::ranges::unique(problems, [](const Problem& first, const Problem& second) {
+        return first.file == second.file && first.path == second.path && first.detail == second.detail;
+    });
+    problems.erase(again.begin(), again.end());
     return problems;
 }
 
