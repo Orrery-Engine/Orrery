@@ -117,7 +117,8 @@ rmSync(broken, { recursive: true, force: true });
 console.log('swapped author', JSON.stringify(figures.blameWithOneAuthorSwapped));
 
 
-// The same log by the few-seconds rule without its guard, committed with no clock. Done once, on the run that used it.
+// The same log by the few-seconds rule without its guard, committed with no clock.
+// Done once, on the run that used that rule.
 const { rule } = JSON.parse(readFileSync(join(options.out, 'run.json'), 'utf8'));
 if (rule.kind === 'seconds') {
     const unguarded = join(options.out, 'unguarded');
