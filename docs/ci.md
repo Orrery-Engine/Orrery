@@ -38,7 +38,9 @@ One test is now run nowhere. "with no GPU that traces rays, opening says so" is 
 
 ## Things you'll meet
 
-A new folder in the engine needs a line in `$allowed` in `.github/scripts/rules.ps1`, naming the folders it may include. Any folder that's going to include it needs its name added to that folder's line. It also needs a line in `.github/labeler.yml` to get a department, and a case in `tests/rules.ps1` that sees an include refused.
+A new folder in the engine needs a line in `$allowed` in `.github/scripts/rules.ps1`, naming the folders it may include. Any folder that's going to include it needs its name added to that folder's line. It also needs a line in `.github/labeler.yml` to get a department, and a case in `tests/rules.ps1` that sees an include refused. In `CMakeLists.txt` it needs an `addLibrary` line with the same folders linked, or the build refuses their headers.
+
+The job summary counts the cases of every test ctest runs whose name ends in `Tests`, and of `gpu`. A new test program named that way needs no line in `summary.ps1`.
 
 A change in a new folder at the top of the repo gets built, unless it's only Markdown. That stays so until somebody lists the folder in `.github/scripts/builds.ps1` among the things that can't change the build.
 
