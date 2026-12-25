@@ -1,11 +1,8 @@
 #include "hub/undo.h"
 
-#include <set>
-
 namespace orrery {
 
-// An object and everything under it.
-static std::set<Id> subtree(const World& world, Id top) {
+std::set<Id> subtree(const World& world, Id top) {
     std::set<Id> found{top};
     std::vector<Id> visit{top};
     while (!visit.empty()) {

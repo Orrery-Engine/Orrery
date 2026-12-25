@@ -1,5 +1,7 @@
 // What a project does when a link in it points out of its folder. Every "outside" here is a folder
 // the test made beside the project.
+#include "linked.h"
+
 #include "core/platform.h"
 #include "describe/builtin.h"
 #include "project/validate.h"
@@ -43,27 +45,6 @@ static std::map<files::path, std::string> everything(const files::path& root) {
 
     return found;
 }
-
-
-static bool mklink(const std::wstring& kind, files::path at, files::path target) {
-    auto command =
-        L"mklink " + kind + L" \"" + at.make_preferred().native() + L"\" \"" + target.make_preferred().native() + L"\" >nul 2>&1";
-    return _wsystem(command.c_str()) == 0;
-}
-
-
-// A link, taken away again when this goes, so that cleaning the folder up can't follow it, even
-// after a check has failed partway. The kind is mklink's: /J junction, /H hard link, none for a
-// file link.
-struct Linked {
-    files::path link;
-
-    Linked(const std::wstring& kind, const files::path& at, const files::path& target) : link(at) { REQUIRE(mklink(kind, at, target)); }
-    ~Linked() {
-        std::error_code ignored;
-        files::remove(link, ignored);
-    }
-};
 
 
 template <class T> static void turnedAway(const orrery::Result<T>& outcome, const std::string& path) {
@@ -145,21 +126,6 @@ struct Reach {
         files::copy_file(root / place, there);
         files::remove(root / place);
         return there;
-    }
-
-    // False where Windows won't make a file link. CI's machine has the right, so there it fails.
-    bool fileLinks() {
-        put(folder / "probe", "probe");
-        if (mklink(L"", folder / "probed", folder / "probe")) {
-            files::remove(folder / "probed");
-            return true;
-        }
-
-        size_t length = 0;
-        getenv_s(&length, nullptr, 0, "CI");
-        REQUIRE(length == 0);
-        MESSAGE("Windows refused a file link here, so this case didn't run.");
-        return false;
     }
 
     void listedOnce(const Project& project, const std::string& link) {
@@ -306,7 +272,7 @@ TEST_CASE_FIXTURE(Reach, "a new project doesn't write through a hard link at a t
 
 
 TEST_CASE_FIXTURE(Reach, "a save doesn't write through a file link at its temporary file") {
-    if (!fileLinks()) {
+    if (!fileLinks(folder)) {
         return;
     }
 
@@ -350,7 +316,7 @@ TEST_CASE_FIXTURE(Reach, "a hard link where a file goes is read, and nothing out
 
 
 TEST_CASE_FIXTURE(Reach, "an object's file that is a file link is refused") {
-    if (!fileLinks()) {
+    if (!fileLinks(folder)) {
         return;
     }
 
@@ -369,7 +335,7 @@ TEST_CASE_FIXTURE(Reach, "an object's file that is a file link is refused") {
 
 
 TEST_CASE_FIXTURE(Reach, "a scene, prefab or settings file that is a file link isn't read") {
-    if (!fileLinks()) {
+    if (!fileLinks(folder)) {
         return;
     }
 
@@ -397,7 +363,7 @@ TEST_CASE_FIXTURE(Reach, "a scene, prefab or settings file that is a file link i
 
 
 TEST_CASE_FIXTURE(Reach, "a project.json that is a file link doesn't open") {
-    if (!fileLinks()) {
+    if (!fileLinks(folder)) {
         return;
     }
 
@@ -411,7 +377,7 @@ TEST_CASE_FIXTURE(Reach, "a project.json that is a file link doesn't open") {
 
 
 TEST_CASE_FIXTURE(Reach, "a model's small file that is a file link isn't read or erased") {
-    if (!fileLinks()) {
+    if (!fileLinks(folder)) {
         return;
     }
 
@@ -427,7 +393,7 @@ TEST_CASE_FIXTURE(Reach, "a model's small file that is a file link isn't read or
 
 
 TEST_CASE_FIXTURE(Reach, "a model whose source is a file link gets no ID") {
-    if (!fileLinks()) {
+    if (!fileLinks(folder)) {
         return;
     }
 
@@ -458,7 +424,7 @@ TEST_CASE_FIXTURE(Reach, "a junction where an object's file goes is refused and 
 
 
 TEST_CASE_FIXTURE(Reach, "a file link to nothing at an object's file is refused and listed") {
-    if (!fileLinks()) {
+    if (!fileLinks(folder)) {
         return;
     }
 
@@ -475,7 +441,7 @@ TEST_CASE_FIXTURE(Reach, "a file link to nothing at an object's file is refused 
 
 
 TEST_CASE_FIXTURE(Reach, "a file link to nothing at a temporary file is refused and listed") {
-    if (!fileLinks()) {
+    if (!fileLinks(folder)) {
         return;
     }
 
@@ -489,7 +455,7 @@ TEST_CASE_FIXTURE(Reach, "a file link to nothing at a temporary file is refused 
 
 
 TEST_CASE_FIXTURE(Reach, "a file link to nothing at project.json stops a new project being made") {
-    if (!fileLinks()) {
+    if (!fileLinks(folder)) {
         return;
     }
 

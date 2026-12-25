@@ -5,6 +5,7 @@
 #include "describe/builtin.h"
 #include "hub/hub.h"
 #include "hub/server.h"
+#include "hub/watch.h"
 #include "hub/workspace.h"
 #include "project/project.h"
 
@@ -81,6 +82,10 @@ int main(int argc, char** argv) {
     auto hub = Hub::open(workspace, schema, migrations);
     if (!hub.ok()) return refuse(hub.error());
 
+    // Declared after the hub, so that it's let go of before the hub on every way out.
+    auto watch = Watch::open(*hub.value(), workspace);
+    if (!watch.ok()) return refuse(watch.error());
+
     std::array<uint8_t, 16> secret{};
     auto drawn = platform::random(secret);
     if (!drawn.ok()) return refuse(drawn.error());
@@ -97,7 +102,7 @@ int main(int argc, char** argv) {
     if (!written.ok()) return refuse(written.error());
 
     stopping.wait(false);
-    // The server, then hub.json. The hub and the lock go as main returns, in that order.
+    // The server, then hub.json. The watch, the hub and the lock go as main returns, in that order.
     server.stop();
     auto removed = Address::remove(workspace);
     if (!removed.ok()) return refuse(removed.error());

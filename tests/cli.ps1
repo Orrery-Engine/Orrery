@@ -347,6 +347,21 @@ try {
         Confirm-That (-not (Test-Path -LiteralPath "$workspace\.orrery\hub.json")) "hub.json is still there"
     }
 
+    $check = '5, a file edited by hand reaches a running hub'
+    $workspace = New-Workspace 'edited'
+    $hub = Start-Hub $workspace
+    $null = Wait-Address $hub $workspace
+    $changed = (Read-Object $workspace $lamp).Replace('"name": "Lamp"', '"name": "Torch"')
+    [IO.File]::WriteAllText("$workspace\scenes\s_8xshnvnfwaxp\objects\$lamp.json", $changed)
+    $deadline = (Get-Date).AddSeconds(10)
+    do {
+        $held = Confirm-Ran (Invoke-Orrery $workspace @('object.get', "id=$lamp") 'kit')
+    } while ($held.name -cne 'Torch' -and (Get-Date) -lt $deadline)
+    Confirm-That ($held.name -ceq 'Torch') "10 s after the edit the hub still calls the lamp $($held.name)"
+    Send-Key $keys $hub 0
+    Confirm-That ($hub.WaitForExit(20000)) "the watching hub went on running after Ctrl+C"
+    Confirm-That ($hub.ExitCode -eq 0) "it ended with code $($hub.ExitCode) and not 0: $(Read-Said $hub)"
+
     $check = '6, a write with no hub goes into the file'
     $workspace = New-Workspace 'alone'
     $set = @('object.set', "id=$lamp", 'path=light.lumens', 'value=450')
