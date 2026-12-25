@@ -159,7 +159,9 @@ target_link_libraries(orrery-run PRIVATE core describe command hub link project 
 target_sources(orrery-run PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 
 add_executable(orrery-editor apps/editor/main.cpp)
-target_link_libraries(orrery-editor PRIVATE editor render)
+# It doesn't link editor until something in it uses the rules. gpuTests starts this program, so from
+# then on a change to a rule runs the graphics tests as well.
+target_link_libraries(orrery-editor PRIVATE core asset project render window ui)
 target_sources(orrery-editor PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 
 enable_testing()

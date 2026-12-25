@@ -54,6 +54,8 @@ add_executable(gpuTests ${gpuFiles})
 # commands.
 target_link_libraries(gpuTests PRIVATE render command nvrhi doctest::doctest)
 target_precompile_headers(gpuTests REUSE_FROM testMain)
+# toolkit.cpp starts it.
+add_dependencies(gpuTests orrery-editor)
 
 # Each script straight in tests is a test of the built programs, which it finds in build/dev.
 # rules.ps1 reads no program, and CI runs it before anything is built.
