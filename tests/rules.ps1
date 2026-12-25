@@ -453,6 +453,27 @@ try {
         @{ 'samples/build/CMakeLists.txt' = $bad } 'samples/build/CMakeLists.txt:1' $unpinned
     Confirm-Allowed 'a good pin in CMakeLists.txt is let through' `
         @{ 'CMakeLists.txt' = "FetchContent_Declare(flecs`n    $pin`n)" }
+    $around = 'Libraries come through FetchContent_Declare'
+    $fetches = [ordered]@{
+        'ExternalProject_Add'         = "ExternalProject_Add(flecs`n    $pin`n)"
+        'a command in small letters'  = "externalproject_add(flecs`n    $pin`n)"
+        'FetchContent_Populate'       = "FetchContent_Populate(flecs GIT_REPOSITORY https://example.com/flecs $pin`n)"
+        'CPMAddPackage'               = 'CPMAddPackage("gh:example/flecs#main")'
+        'file(DOWNLOAD)'              = "file(`n    DOWNLOAD https://example.com/a.zip a.zip)"
+        'git clone'                   = 'execute_process(COMMAND git clone https://example.com/flecs)'
+        'git submodule'               = 'execute_process(COMMAND ${GIT_EXECUTABLE} submodule update --init)'
+        'curl in a custom command'    = 'add_custom_command(OUTPUT a.zip COMMAND curl -o a.zip https://example.com/a.zip)'
+        'PowerShell in a target'      = 'add_custom_target(get COMMAND pwsh -c "Invoke-WebRequest https://example.com/a.zip")'
+    }
+    foreach ($way in $fetches.Keys) {
+        Confirm-Refused "a library fetched by $way is turned away" `
+            @{ 'CMakeLists.txt' = "`n$($fetches[$way])" } 'CMakeLists.txt:2' $around
+    }
+    Confirm-Refused 'a submodule is turned away' @{ '.gitmodules' = '[submodule "flecs"]' } '.gitmodules:1' $around
+    Confirm-Allowed 'a program that fetches nothing, and a fetch in a comment, are let through' @{
+        'CMakeLists.txt' = "execute_process(COMMAND git rev-parse HEAD # not clone`n)`n" +
+            "# ExternalProject_Add(flecs)`nfile(READ a.txt text)`nadd_custom_command(OUTPUT clones.txt COMMAND cmake -E copy a b)"
+    }
     Confirm-Allowed 'pins under build, prototypes and dot folders are not read' @{
         'build/dev/_deps/x-src/CMakeLists.txt' = $bad
         'prototypes/check/CMakeLists.txt'      = $bad

@@ -323,6 +323,18 @@ $declaration = "(?im)$opening(?>$comment|$quoted|$escaped|$plain)*\)"
 # ending in /url would count.
 $urlKeyword = '(?m)^[^#\n]*(?<![^\s(])URL(?![^\s)])'
 
+# CMake's other ways of fetching something, where no pin is checked.
+$fetching = '(?im)^[ \t]*(?<command>ExternalProject_Add|FetchContent_Populate|CPM\w*Package' +
+    '|file(?=\s*\(\s*DOWNLOAD\b))\s*\('
+
+# A command that has CMake run a program, whole, as a declaration is.
+$running = '(?im)^[ \t]*(?<command>execute_process|add_custom_command|add_custom_target)\s*\(' +
+    "(?>$comment|$quoted|$escaped|$plain)*\)"
+
+# What makes a program that CMake runs a fetch: Git asked for sources, or one of the usual downloaders.
+$fetcher = '\bgit(_EXECUTABLE)?\b[\s\S]*\s(clone|fetch|pull|submodule)\b' +
+    '|\b(curl|wget|vcpkg|Invoke-WebRequest|Invoke-RestMethod)\b'
+
 # What stands before a keyword that isn't in a comment.
 $uncommented = '(?im)^[^#\n]*\b'
 
@@ -364,6 +376,15 @@ foreach ($file in Find-CMakeFile $root) {
     $path = $file.FullName.Substring($root.Length + 1).Replace('\', '/')
     $text = [IO.File]::ReadAllText($file.FullName)
 
+    $fetches = @([regex]::Matches($text, $fetching)) +
+        @([regex]::Matches($text, $running) | Where-Object { $_.Value -replace $comment -match $fetcher })
+    foreach ($fetch in $fetches) {
+        $command = $fetch.Groups['command']
+        $number = $text.Substring(0, $command.Index).Split("`n").Count
+        Add-Fault $path $number ("Libraries come through FetchContent_Declare, where their pins are checked, " +
+            "and this $($command.Value) fetches something. Declare it in cmake/deps.cmake.")
+    }
+
     foreach ($declared in [regex]::Matches($text, $declaration)) {
         $library = $declared.Groups['library'].Value
 
@@ -399,6 +420,12 @@ foreach ($file in Find-CMakeFile $root) {
         $number = $text.Substring(0, $at).Split("`n").Count
         Add-Fault $path $number "Pin $library to $wanted"
     }
+}
+
+# Git's own way of bringing in another repository, which CMake never sees.
+if (Test-Path -LiteralPath "$root/.gitmodules") {
+    Add-Fault '.gitmodules' 1 ('Libraries come through FetchContent_Declare, where their pins are checked, ' +
+        'and this is a submodule. Declare it in cmake/deps.cmake.')
 }
 
 exit [int]$failed
