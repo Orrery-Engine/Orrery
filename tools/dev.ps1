@@ -67,14 +67,22 @@ try {
         } else {
             $filter = "--source-file=*$name.cpp"
 
+            # Each department has a test program of its own. gpuTests isn't asked, as it wants a card
+            # before it can count. -cmatch leaves out the tests.exe of an older build folder.
+            $programs = Get-ChildItem build\dev\*.exe |
+                Where-Object { $_.Name -cmatch 'Tests\.exe$' -and $_.Name -cne 'gpuTests.exe' }
+
             # doctest passes a run that matched no case, so the cases are counted first. Reading the
             # total off the run itself would mean piping it, and a piped run loses its colours.
-            $printed = (& .\build\dev\tests.exe --count $filter) -join "`n"
-            if ($printed -notmatch 'passing the current filters: (\d+)') {
-                throw "'$name' ran no test case: tests.exe could not count them (exit $LASTEXITCODE)."
+            $holding = foreach ($each in $programs) {
+                $printed = (& $each.FullName --count $filter) -join "`n"
+                if ($printed -notmatch 'passing the current filters: (\d+)') {
+                    throw "'$name' ran no test case: $($each.Name) could not count them (exit $LASTEXITCODE)."
+                }
+                if ([int]$Matches[1]) { $each }
             }
 
-            if ([int]$Matches[1] -eq 0) {
+            if (-not $holding) {
                 # A script with a folder of its own name runs the program built from that folder.
                 $program = Get-ChildItem tests -Directory |
                     Where-Object {
@@ -86,7 +94,13 @@ try {
                 throw "'$name' ran no test case.$advice"
             }
 
-            & .\build\dev\tests.exe $filter
+            # A name can end the names of files in two programs, so one failing doesn't stop the next.
+            $failed = 0
+            foreach ($each in $holding) {
+                & $each.FullName $filter
+                if ($LASTEXITCODE) { $failed = $LASTEXITCODE }
+            }
+            exit $failed
         }
     } elseif ($command -eq 'bench') {
         if (-not $name) { $name = 'all' }

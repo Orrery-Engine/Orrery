@@ -8,8 +8,8 @@ $ErrorActionPreference = 'Stop'
 $build = "$PSScriptRoot\..\build\dev"
 # These have to start on a machine with no graphics card, as CI is one.
 $plain = 'orrery-hub', 'orrery'
-# These link render.
-$drawing = 'orrery-run', 'orrery-editor', 'tests'
+# These link render or window.
+$drawing = 'orrery-run', 'orrery-editor', 'runtimeTests', 'graphicsTests', 'gpuTests'
 # slang.dll only passes calls on to slang-compiler.dll, so a program could name either.
 $graphics = 'slang.dll', 'slang-compiler.dll', 'dxcompiler.dll', 'd3d12.dll', 'dxgi.dll', 'SDL3.dll'
 # SDL is built static, so a program that uses it loads no SDL3.dll. What it was linked from
@@ -42,8 +42,8 @@ try {
         Confirm-That (-not $found) "$each.exe loads $($found -join ', ')"
 
         $linked = "$(ninja -C $build -t query "$each.exe")"
-        # engine.lib is in both, so an answer without it wasn't read.
-        Confirm-That ($linked.Contains('engine.lib')) `
+        # core.lib is in both, so an answer without it wasn't read.
+        Confirm-That ($linked.Contains('core.lib')) `
             "ninja didn't say what $each.exe is linked from: $linked"
         $found = @($libraries | Where-Object { $linked.Contains($_) })
         Confirm-That (-not $found) "$each.exe is linked with $($found -join ', ')"
