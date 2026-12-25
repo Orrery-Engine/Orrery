@@ -18,6 +18,9 @@ namespace {
 constexpr int across = 16;
 constexpr int down = 9;
 
+// How many times as fine it is after the first of the two steps, which light.slang has too.
+constexpr int finer = 16;
+
 // The squares hold linear light, and eight bits a colour would lose the dark end of it.
 constexpr nvrhi::Format fine = nvrhi::Format::RGBA16_FLOAT;
 
@@ -69,6 +72,12 @@ Result<card::Light> light::make(nvrhi::IDevice& device, render::Shaders& shaders
         return shrink.error();
     }
 
+    recipe.pixel = "gather";
+    auto gather = card::make(device, shaders, recipe);
+    if (!gather.ok()) {
+        return gather.error();
+    }
+
     recipe.vertex = "box";
     recipe.pixel = "face";
     recipe.blend = card::over();
@@ -85,15 +94,17 @@ Result<card::Light> light::make(nvrhi::IDevice& device, render::Shaders& shaders
         return spill.error();
     }
 
+    auto small = card::layer(device, across * finer, down * finer, fine, "light");
     auto squares = card::layer(device, across, down, fine, "light");
-    if (!squares) {
+    if (!small || !squares) {
         return card::unmade();
     }
 
-    card::Light light{shrink.value(), face.value(), spill.value(), sampler, *squares};
+    card::Light light{shrink.value(), gather.value(), face.value(), spill.value(), sampler, *small, *squares};
+    light.between = card::reads(device, light.gather, light.small, sampler, sizeof(Push));
     light.onFace = card::reads(device, light.face, light.squares, sampler, sizeof(Push));
     light.onBackdrop = card::reads(device, light.spill, light.squares, sampler, sizeof(Push));
-    if (!light.onFace || !light.onBackdrop) {
+    if (!light.between || !light.onFace || !light.onBackdrop) {
         return card::unmade();
     }
 
@@ -129,8 +140,11 @@ static Push placed(const Pen& pen, const Box& box, const Box& view) {
 static void shrink(const ImDrawList*, const ImDrawCmd* command) {
     const card::Stage& stage = card::stage();
     const card::Light& light = stage.light;
-    auto whole = card::view(light.squares, {0, across, 0, down});
-    card::draw(stage.commands, light.shrink, light.behind, light.squares, whole, triangle, command->UserCallbackData, sizeof(Push));
+    const void* push = command->UserCallbackData;
+
+    auto all = [](const card::Layer& layer) { return card::view(layer, {0, layer.width, 0, layer.height}); };
+    card::draw(stage.commands, light.shrink, light.behind, light.small, all(light.small), triangle, push, sizeof(Push));
+    card::draw(stage.commands, light.gather, light.between, light.squares, all(light.squares), triangle, push, sizeof(Push));
 }
 
 

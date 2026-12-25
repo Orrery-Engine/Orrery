@@ -85,12 +85,13 @@ struct Frost {
 };
 
 
-// What the view's light on the frame is drawn with. The view is shrunk into the squares, and the
-// faces and the backdrop read those.
+// What the view's light on the frame is drawn with. The view is shrunk into the small one and that
+// is gathered into the squares, which the faces and the backdrop read.
 struct Light {
-    Made shrink, face, spill;
+    Made shrink, gather, face, spill;
     nvrhi::SamplerHandle sampler;
-    Layer squares;
+    Layer small, squares;
+    nvrhi::BindingSetHandle between;
     nvrhi::BindingSetHandle onFace, onBackdrop; // the squares, as each of the two pipelines reads them
 
     // Made for a picture by light::fit.

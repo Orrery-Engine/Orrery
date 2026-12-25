@@ -1,6 +1,6 @@
 // The view's light on the frame round it. The view is the only lamp in the window, so the side of a
 // panel that faces it catches what the nearest part of the picture gives off. The picture is shrunk
-// into a few squares of linear light, the light is worked out at some places along the panel's edge,
+// into a few squares of linear light, in two steps, the light is worked out at some places along the panel's edge,
 // and the face is drawn with those. The arithmetic is that of prototypes/editor/edges.js.
 
 struct Push {
@@ -25,6 +25,11 @@ SamplerState smoothly : register(s0);
 
 // How many squares the view is shrunk into, which light.cpp has too.
 static const int2 squares = int2(16, 9);
+
+// How many times as fine as the squares the view is first shrunk to, each way, which light.cpp has
+// too, and how many looks across a pixel of that.
+static const int finer = 16;
+static const int looks = 4;
 
 // How many places along an edge the light is worked out for.
 static const int places = 14;
@@ -67,34 +72,47 @@ float4 whole(uint index : SV_VertexID) : SV_Position {
     return float4(corners[index], 0, 1);
 }
 
-// The light one square of the view gives off. Each look falls between four pixels. A part of the
-// square that isn't in the picture, or is outside the view's round corners, gives none.
+// The view made this many times as fine as the squares, in linear light. Each look falls between
+// four pixels. What isn't in the picture, or is outside the view's round corners, gives no light.
 [shader("pixel")]
 float4 shrink(float4 position : SV_Position) : SV_Target {
     uint2 size;
     picture.GetDimensions(size.x, size.y);
 
-    float2 side = push.view.zw / squares;
+    float2 side = push.view.zw / (squares * finer);
     float2 corner = push.view.xy + floor(position.xy) * side;
-    int2 low = int2(round(corner));
-    int2 high = int2(round(corner + side));
-
     float3 sum = 0;
-    int looks = 0;
 
-    for (int y = low.y; y < high.y; y += 2) {
-        for (int x = low.x; x < high.x; x += 2) {
-            looks++;
-            // The last look in a view with an odd side would see the backdrop.
-            float2 at = min(float2(x, y) + 1, push.view.xy + push.view.zw - 1);
-            if (any(at < 0) || any(at > size) || cover(at, push.view, push.radius) < 1) {
-                continue;
+    for (int y = 0; y < looks; y++) {
+        for (int x = 0; x < looks; x++) {
+            float2 at = corner + (float2(x, y) + 0.5) / looks * side;
+            // Or a look at the view's edge would see half a pixel of what's beside it.
+            at = clamp(at, push.view.xy + 0.5, push.view.xy + push.view.zw - 0.5);
+
+            if (all(at > 0) && all(at < size) && cover(at, push.view, push.radius) == 1) {
+                sum += linear(picture.SampleLevel(smoothly, at / size, 0).rgb);
             }
-            sum += linear(picture.SampleLevel(smoothly, at / size, 0).rgb);
         }
     }
 
-    return float4(sum / max(looks, 1), 1);
+    return float4(sum / (looks * looks), 1);
+}
+
+// The light one square gives off. It takes two steps to get here, as a card is slow at a few pixels
+// that each look at thousands.
+[shader("pixel")]
+float4 gather(float4 position : SV_Position) : SV_Target {
+    float2 corner = floor(position.xy) * finer;
+    float3 sum = 0;
+
+    // Each look is at the corner of four pixels, so all of them count once.
+    for (int y = 1; y < finer; y += 2) {
+        for (int x = 1; x < finer; x += 2) {
+            sum += picture.SampleLevel(smoothly, (corner + float2(x, y)) / (squares * finer), 0).rgb;
+        }
+    }
+
+    return float4(sum * 4 / (finer * finer), 1);
 }
 
 // What reaches a place from every square, as a colour already multiplied by how strongly it shows,
