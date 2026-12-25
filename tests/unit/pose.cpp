@@ -249,6 +249,40 @@ TEST_CASE_FIXTURE(Scene, "skew is dropped, and the position and a whole rotation
 }
 
 
+// Within 10 m only. Further out a few trips in a hundred can still change a position.
+TEST_CASE_FIXTURE(Scene, "trips under a parent and back within 10 m leave the file alone") {
+    Migrations migrations;
+    // A whole number from -most to most, the same on every run.
+    auto whole = [&](int most) { return int(random.next() % (2 * most + 1)) - most; };
+    // To a millimetre, as somebody would type it.
+    auto metres = [&] { return whole(10000) / 1000.0; };
+    auto degrees = [&] { return whole(1800) / 10.0; };
+    int changed = 0;
+
+    for (int trip = 0; trip < 300; trip++) {
+        double size = (1 + random.next() % 100) / 10.0;
+
+        World world(schema);
+        Transform turned = transform({metres(), metres(), metres()}, {degrees(), degrees(), degrees()}, {size, size, size});
+        Id parent = placed(world, turned);
+        Id child = placed(world, transform({metres(), metres(), metres()}));
+        std::string before = writeObject(take(world, child, migrations).value());
+
+        Transform inside = under(world, parent, pose(world, child));
+        REQUIRE(world.reparent(child, parent).ok());
+        *world.edit<Transform>(child) = inside;
+
+        Transform outside = under(world, Id{}, pose(world, child));
+        REQUIRE(world.reparent(child, Id{}).ok());
+        *world.edit<Transform>(child) = outside;
+
+        changed += writeObject(take(world, child, migrations).value()) != before;
+    }
+
+    CHECK(changed == 0);
+}
+
+
 TEST_CASE_FIXTURE(Scene, "an object a hundred levels deep poses without running out of stack") {
     World world(schema);
     Id last;
