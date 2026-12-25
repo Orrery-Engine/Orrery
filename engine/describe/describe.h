@@ -171,6 +171,8 @@ struct Component {
 class Schema {
 public:
     template <class T> void add(std::string name, std::string note, std::vector<Field> fields) {
+        static_assert(std::copy_constructible<T>, "A component has to be copyable, as a world is copied to hash and save it.");
+
         Component component{std::move(name), std::move(note), 1, sizeof(T), alignof(T), std::move(fields), typeid(T)};
         component.lifetime.construct = [](void* at) { ::new (at) T{}; };
         component.lifetime.relocate = [](void* to, void* from) { ::new (to) T(std::move(*static_cast<T*>(from))); };

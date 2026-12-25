@@ -26,7 +26,8 @@ struct Origin {
 };
 
 // One object as it was when it was copied. It holds no pointer into the world, which can then change
-// or go while somebody reads this. Only the schema has to outlive it.
+// or go while somebody reads this. Only the schema has to outlive it. It doesn't say which prefab the
+// object came from, so plain can be made from it and take can't.
 struct Copy {
     // Unmakes a copied component and gives its memory back.
     struct Discard {
@@ -100,7 +101,8 @@ private:
 // Over every object in ID order. Worlds holding the same objects give the same number, and it never throws on what memory holds.
 uint64_t hash(const World& world);
 
-// The same number, from a copy of every object.
+// The same number, from a copy of every object. They have to be in ID order, as World::copy gives them,
+// or it's another number.
 uint64_t hash(const std::vector<Copy>& objects);
 
 } // namespace orrery
