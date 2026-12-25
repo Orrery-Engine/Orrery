@@ -1,4 +1,4 @@
-// Comparing two pictures, and telling from a file's bytes whether all of it is there.
+// Comparing two pictures, and telling from a file's bytes whether all of it is there and undamaged.
 #include "core/picture.h"
 
 #include <algorithm>
@@ -24,6 +24,104 @@ constexpr std::array<uint8_t, 8> pngSignature{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0
 // The bytes of a PNG chunk that aren't its data: four of length, four of name, four of checksum.
 constexpr size_t chunkFrame = 12;
 
+// The polynomial of a PNG chunk's checksum, lowest bit first, from Annex D of the specification.
+constexpr uint32_t polynomial = 0xedb88320;
+
+// The bit of a chunk name's first letter that's set, making it a small one, when a reader can skip
+// the chunk. PNG specification, section 5.4.
+constexpr uint8_t skippable = 0x20;
+
+// The one chunk marked as skippable that the picture needs, as it says what's see-through.
+constexpr std::array<uint8_t, 4> transparency{'t', 'R', 'N', 'S'};
+
+
+// For each value of a byte, what its eight bits do to a checksum.
+static constexpr std::array<uint32_t, 256> sumTable() {
+    std::array<uint32_t, 256> table{};
+
+    for (uint32_t byte = 0; byte < table.size(); byte++) {
+        uint32_t sum = byte;
+
+        for (int bit = 0; bit < 8; bit++) {
+            sum = sum & 1 ? polynomial ^ (sum >> 1) : sum >> 1;
+        }
+
+        table[byte] = sum;
+    }
+
+    return table;
+}
+
+
+// Worked out as the engine is built.
+constexpr auto byteSums = sumTable();
+
+
+// A checksum under way, with these bytes added to it.
+static uint32_t added(uint32_t sum, std::span<const uint8_t> bytes) {
+    for (uint8_t byte : bytes) {
+        sum = byteSums[(sum ^ byte) & 0xff] ^ (sum >> 8);
+    }
+
+    return sum;
+}
+
+
+// The checksum a PNG keeps after a chunk, over the chunk's name and data.
+static uint32_t checksum(std::span<const uint8_t> name, std::span<const uint8_t> data) {
+    uint32_t sum = added(0xffffffff, name);
+
+    return ~added(sum, data);
+}
+
+
+// Whether the chunk of this name is one the picture is made from.
+static bool needed(std::span<const uint8_t> name) {
+    bool critical = !(name[0] & skippable);
+
+    return critical || std::equal(name.begin(), name.end(), transparency.begin());
+}
+
+
+// Whether this wrong sum is the right one for a needed chunk that one flipped bit has given a
+// skippable name, as IDAT turns into iDAT.
+static bool renamed(std::span<const uint8_t> name, std::span<const uint8_t> data, uint32_t sum) {
+    for (size_t bit = 0; bit < name.size() * 8; bit++) {
+        std::array<uint8_t, 4> before{name[0], name[1], name[2], name[3]};
+        before[bit / 8] ^= uint8_t(1 << bit % 8);
+
+        if (needed(before) && checksum(before, data) == sum) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+
+// The number in the four bytes at the front, most significant first, as PNG writes them.
+static uint32_t number(std::span<const uint8_t> bytes) {
+    return uint32_t(bytes[0]) << 24 | uint32_t(bytes[1]) << 16 | uint32_t(bytes[2]) << 8 | bytes[3];
+}
+
+
+// The refusal for a file that stops short, or is neither kind of picture.
+static Error unfinished() {
+    return {"invalid", "",
+            "This isn't a whole PNG or JPEG. "
+            "Copy or save the file again.",
+            "", ""};
+}
+
+
+// The refusal for a PNG whose picture is in a chunk that doesn't match its checksum.
+static Error damaged() {
+    return {"invalid", "",
+            "This PNG is damaged. "
+            "Copy the file again from where it came, or save it again.",
+            "", ""};
+}
+
 
 // Whether a picture's pixels are as many as its size says.
 bool filled(const Picture& picture) {
@@ -35,24 +133,34 @@ bool filled(const Picture& picture) {
 }
 
 
-// Whether the chunks after a PNG's signature reach the end of the last one, IEND.
-static bool wholeChunks(std::span<const uint8_t> rest) {
+// Ok when the chunks after a PNG's signature reach the last one, IEND, and those the picture is
+// made from match their checksums.
+static Result<Ok> wholeChunks(std::span<const uint8_t> rest) {
     while (rest.size() >= chunkFrame) {
-        uint32_t length = uint32_t(rest[0]) << 24 | uint32_t(rest[1]) << 16 | uint32_t(rest[2]) << 8 | uint32_t(rest[3]);
+        uint32_t length = number(rest);
 
         // Compared with what's left, as a length can claim anything.
         if (length > rest.size() - chunkFrame) {
-            return false;
+            return unfinished();
+        }
+
+        auto name = rest.subspan(4, 4);
+        auto data = rest.subspan(8, length);
+        uint32_t sum = number(rest.subspan(8 + length));
+
+        // A wrong sum elsewhere is let through, as some honest pictures have one.
+        if (checksum(name, data) != sum && (needed(name) || renamed(name, data, sum))) {
+            return damaged();
         }
 
         if (rest[4] == 'I' && rest[5] == 'E' && rest[6] == 'N' && rest[7] == 'D') {
-            return true;
+            return Ok{};
         }
 
         rest = rest.subspan(chunkFrame + length);
     }
 
-    return false;
+    return unfinished();
 }
 
 
@@ -113,17 +221,18 @@ static bool wholeSegments(std::span<const uint8_t> rest) {
 }
 
 
-// Whether the bytes are a PNG or a JPEG with nothing missing. Anything after the end is left alone.
-bool whole(std::span<const uint8_t> file) {
+// Ok for a PNG or a JPEG with nothing missing and no damage its checksums show. Anything after the
+// end is left alone.
+Result<Ok> whole(std::span<const uint8_t> file) {
     if (file.size() >= pngSignature.size() && std::equal(pngSignature.begin(), pngSignature.end(), file.begin())) {
         return wholeChunks(file.subspan(pngSignature.size()));
     }
 
-    if (file.size() >= 2 && file[0] == 0xff && file[1] == 0xd8) {
-        return wholeSegments(file.subspan(2));
+    if (file.size() >= 2 && file[0] == 0xff && file[1] == 0xd8 && wholeSegments(file.subspan(2))) {
+        return Ok{};
     }
 
-    return false;
+    return unfinished();
 }
 
 

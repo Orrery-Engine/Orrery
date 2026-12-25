@@ -10,10 +10,19 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <cstddef>
+#include <deque>
 #include <limits>
+#include <mutex>
 #include <string>
+#include <string_view>
 #include <system_error>
+#include <thread>
 #include <utility>
 
 // For the names of the picture formats. It's here and not in CMakeLists.txt beside bcrypt, so that
@@ -23,6 +32,23 @@
 using Microsoft::WRL::ComPtr;
 
 namespace orrery::platform {
+
+// Characters in a command line, its ending zero included, which is all Windows takes.
+constexpr size_t commandLimit = 32767;
+
+// Bytes of one printed line before it's handed over unfinished, so that output with no newline can't grow for ever.
+constexpr size_t lineLimit = 1024 * 1024;
+
+// Bytes of lines kept for somebody to take. Each line counts for its text and for the string that holds it, or empty
+// lines would cost nothing and fill the memory.
+constexpr size_t keptLimit = 16 * 1024 * 1024;
+
+// Milliseconds a waiting line goes between looks at whether the program has ended with its pipe still held open.
+constexpr DWORD glance = 20;
+
+// Milliseconds stop waits for a program to be gone, as Windows can hold on to a dying one.
+constexpr DWORD stopLimit = 5000;
+
 
 std::string spell(const std::filesystem::path& path) {
     const auto& wide = path.native();
@@ -137,8 +163,9 @@ Result<Picture> decode(std::span<const uint8_t> file) {
         return Error{"range", "", "The file is over 4 GB. Save the picture smaller.", "", ""};
     }
 
-    if (!whole(file)) {
-        return Error{"invalid", "", "This isn't a whole PNG or JPEG. Copy or save the file again.", "", ""};
+    auto checked = whole(file);
+    if (!checked.ok()) {
+        return checked.error();
     }
 
     Com com;
@@ -257,5 +284,362 @@ Result<std::vector<uint8_t>> encode(const Picture& picture) {
 
     return file;
 }
+
+
+// A handle that's closed when it goes, by the same call that lets go of a lock.
+using Handle = std::unique_ptr<void, Unlock>;
+
+
+// Seconds as Windows' milliseconds, rounded up. Never INFINITE, and nothing for zero or less.
+static DWORD milliseconds(double seconds) {
+    if (!(seconds > 0)) {
+        return 0;
+    }
+
+    return static_cast<DWORD>(std::min(std::ceil(seconds * 1000), static_cast<double>(INFINITE - 1)));
+}
+
+
+// Adds one argument to a command line, quoted so that the program splits it off exactly as it is. A backslash is only
+// special before a quote, so a run of them is doubled there and before the closing quote.
+static void quote(std::wstring& command, std::wstring_view argument) {
+    command += L" \"";
+    size_t slashes = 0;
+
+    for (wchar_t each : argument) {
+        if (each == L'"') {
+            command.append(slashes + 1, L'\\');
+        }
+
+        slashes = each == L'\\' ? slashes + 1 : 0;
+        command += each;
+    }
+
+    command.append(slashes, L'\\');
+    command += L'"';
+}
+
+
+// A started program, and the thread that reads what it prints.
+struct Program::Running {
+    Handle process;
+    Handle job;
+    Handle pipe;
+    uint32_t pid = 0;
+    bool left = false;
+
+    std::mutex mutex;
+    std::condition_variable printed;
+    std::deque<std::string> lines;
+    std::string unfinished; // the line still being printed: the reader's, then finish's once it's gone
+    size_t kept = 0;
+    size_t dropped = 0; // lines thrown away since line last said so
+    bool ended = false;
+
+    std::atomic<bool> over = false;
+    std::thread reader;
+
+    ~Running() {
+        // The thread is the last thing start makes, so without it there may be no program to stop.
+        if (!reader.joinable()) {
+            return;
+        }
+
+        if (!left) {
+            stop();
+        }
+
+        finish();
+        reader.join();
+    }
+
+    void stop() {
+        TerminateJobObject(job.get(), 1);
+        WaitForSingleObject(process.get(), stopLimit);
+    }
+
+    // Stops the reader, though something still holds the other end of the pipe, and reads what's in it. A cancel does
+    // nothing unless the thread is inside ReadFile, so it's asked until the thread has gone. The emptying is done here,
+    // on the caller's thread, where no cancel can land on it.
+    void finish() {
+        over = true;
+        while (WaitForSingleObject(reader.native_handle(), 1) == WAIT_TIMEOUT) {
+            CancelSynchronousIo(reader.native_handle());
+        }
+
+        // The thread got there itself when the pipe broke.
+        if (ended) {
+            return;
+        }
+
+        // Only what's there now, as whatever still holds the pipe may print for ever.
+        DWORD waiting = 0;
+        PeekNamedPipe(pipe.get(), nullptr, 0, nullptr, &waiting, nullptr);
+
+        char bytes[4096];
+        DWORD count = 0;
+        while (waiting > 0 && ReadFile(pipe.get(), bytes, std::min<DWORD>(waiting, sizeof(bytes)), &count, nullptr)) {
+            split({bytes, count});
+            waiting -= count;
+        }
+
+        end();
+    }
+
+    // Puts by what's left of the last line, and says there'll be no more.
+    void end() {
+        if (!unfinished.empty()) {
+            keep(std::move(unfinished));
+        }
+
+        std::lock_guard held(mutex);
+        ended = true;
+        printed.notify_all();
+    }
+
+    // Puts a line by for line to take, dropping the oldest when there's too much.
+    void keep(std::string line) {
+        std::lock_guard held(mutex);
+        kept += line.size() + sizeof(std::string);
+        lines.push_back(std::move(line));
+
+        while (kept > keptLimit) {
+            kept -= lines.front().size() + sizeof(std::string);
+            lines.pop_front();
+            dropped++;
+        }
+
+        printed.notify_all();
+    }
+
+    // Adds what was read to the unfinished line, and keeps each line that it ends.
+    void split(std::string_view text) {
+        while (!text.empty()) {
+            auto end = text.find('\n');
+            unfinished += text.substr(0, end);
+
+            while (unfinished.size() > lineLimit) {
+                keep(unfinished.substr(0, lineLimit));
+                unfinished.erase(0, lineLimit);
+            }
+
+            if (end == std::string_view::npos) {
+                return;
+            }
+
+            if (unfinished.ends_with('\r')) {
+                unfinished.pop_back();
+            }
+
+            keep(std::move(unfinished));
+            unfinished.clear();
+            text.remove_prefix(end + 1);
+        }
+    }
+
+    // The reader thread. It reads all the time, as a program whose pipe is full stops at its next print.
+    void read() {
+        char bytes[4096];
+        DWORD count = 0;
+
+        while (!over) {
+            if (ReadFile(pipe.get(), bytes, sizeof(bytes), &count, nullptr)) {
+                split({bytes, count});
+            } else if (GetLastError() != ERROR_OPERATION_ABORTED) {
+                break;
+            }
+        }
+
+        // Told to stop, it leaves the rest to finish.
+        if (!over) {
+            end();
+        }
+    }
+};
+
+
+// Starts a program that inherits one handle of ours, inside a job that ends it if we go.
+Result<Program> Program::start(const std::filesystem::path& file, const std::vector<std::string>& arguments) {
+    auto refuse = [&](const char* code, const char* detail, std::string got = "") {
+        return Error{code, spell(file), detail, "", std::move(got)};
+    };
+
+    std::error_code unreadable;
+    if (!std::filesystem::exists(file, unreadable)) {
+        return refuse("notFound", "There's no program there. Build it, or check the path.");
+    }
+
+    // A .bat or .cmd file is run by cmd.exe, which can run part of an argument as a command.
+    if (CompareStringOrdinal(file.extension().c_str(), -1, L".exe", -1, TRUE) != CSTR_EQUAL) {
+        return refuse("invalid", "Only an .exe can be started. Name the program's .exe file.");
+    }
+
+    std::wstring command = L"\"" + file.native() + L"\"";
+
+    for (const auto& argument : arguments) {
+        std::wstring wide;
+
+        if (!argument.empty()) {
+            auto size = static_cast<int>(argument.size());
+            auto units = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, argument.data(), size, nullptr, 0);
+            if (units == 0 || argument.find('\0') != std::string::npos) {
+                return refuse("invalid", "An argument isn't UTF-8 text, or has a zero byte in it. Send it as text.");
+            }
+
+            wide.resize(units);
+            MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, argument.data(), size, wide.data(), units);
+        }
+
+        quote(command, wide);
+    }
+
+    // The ending zero needs a place too.
+    if (command.size() >= commandLimit) {
+        return refuse("range", "The arguments are too long for Windows. Send less, or put it in a file.",
+                      std::to_string(command.size()) + " characters");
+    }
+
+    auto unstarted = [&](DWORD failure) {
+        return refuse("invalid", "Windows couldn't start the program. Check that it's a program for this computer, or build it again.",
+                      "Windows error " + std::to_string(failure));
+    };
+
+    auto running = std::make_unique<Running>();
+
+    HANDLE ours = nullptr;
+    HANDLE theirs = nullptr;
+    if (!CreatePipe(&ours, &theirs, nullptr, 0)) {
+        return unstarted(GetLastError());
+    }
+
+    running->pipe.reset(ours);
+    Handle output(theirs);
+    running->job.reset(CreateJobObjectW(nullptr, nullptr));
+
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+
+    if (!running->job || !SetInformationJobObject(running->job.get(), JobObjectExtendedLimitInformation, &limits, sizeof(limits)) ||
+        !SetHandleInformation(theirs, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT)) {
+        return unstarted(GetLastError());
+    }
+
+    // The first call only says how much room a list of two takes.
+    SIZE_T room = 0;
+    InitializeProcThreadAttributeList(nullptr, 2, 0, &room);
+    std::vector<std::byte> buffer(room);
+    auto attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(buffer.data());
+    if (!InitializeProcThreadAttributeList(attributes, 2, 0, &room)) {
+        return unstarted(GetLastError());
+    }
+
+    STARTUPINFOEXW startup{};
+    startup.StartupInfo.cb = sizeof(startup);
+    startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    startup.StartupInfo.hStdOutput = theirs;
+    startup.StartupInfo.hStdError = theirs;
+    startup.lpAttributeList = attributes;
+
+    // The list keeps pointers to these two until it's deleted. Being in the job from its first moment, the program can't
+    // start anything outside it.
+    HANDLE job = running->job.get();
+    PROCESS_INFORMATION process{};
+
+    bool created = UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &theirs, sizeof(theirs), nullptr, nullptr) &&
+                   UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, &job, sizeof(job), nullptr, nullptr) &&
+                   CreateProcessW(file.c_str(), command.data(), nullptr, nullptr, TRUE, EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW,
+                                  nullptr, nullptr, &startup.StartupInfo, &process);
+    DWORD failure = GetLastError();
+    DeleteProcThreadAttributeList(attributes);
+
+    if (!created) {
+        return unstarted(failure);
+    }
+
+    CloseHandle(process.hThread);
+    running->process.reset(process.hProcess);
+    running->pid = process.dwProcessId;
+
+    // Closed here so that the pipe breaks once the program's end of it has gone.
+    output.reset();
+    running->reader = std::thread(&Running::read, running.get());
+
+    return Program(std::move(running));
+}
+
+
+Program::Program(std::unique_ptr<Running> running) : running(std::move(running)) {}
+Program::Program(Program&&) noexcept = default;
+Program& Program::operator=(Program&&) noexcept = default;
+Program::~Program() = default;
+
+
+// Takes the oldest line kept, waiting for one while the program runs.
+std::optional<std::string> Program::line(double seconds) {
+    double deadline = now() + seconds;
+    std::unique_lock held(running->mutex);
+
+    for (;;) {
+        // Once the program has ended, the rest is read before any more is handed over, so that what was dropped is
+        // counted in full. Something it started may hold the pipe open, and then the reader wouldn't hear of the end.
+        if (!running->ended && WaitForSingleObject(running->process.get(), 0) == WAIT_OBJECT_0) {
+            held.unlock();
+            running->finish();
+            held.lock();
+        }
+
+        // Before the oldest line still kept, which is where the dropped ones were.
+        if (running->dropped > 0) {
+            auto count = std::to_string(std::exchange(running->dropped, 0));
+            return "[" + count + " lines were dropped here, as nobody took them in time]";
+        }
+
+        if (!running->lines.empty()) {
+            auto line = std::move(running->lines.front());
+            running->lines.pop_front();
+            running->kept -= line.size() + sizeof(std::string);
+            return line;
+        }
+
+        if (running->ended) {
+            return std::nullopt;
+        }
+
+        DWORD remaining = milliseconds(deadline - now());
+        if (remaining == 0) {
+            return std::nullopt;
+        }
+
+        running->printed.wait_for(held, std::chrono::milliseconds(std::min(remaining, glance)));
+    }
+}
+
+
+// Gives the exit code once the program has ended.
+std::optional<int> Program::wait(double seconds) {
+    // A wait before the exit code, for the reason in alive.
+    if (WaitForSingleObject(running->process.get(), milliseconds(seconds)) != WAIT_OBJECT_0) {
+        return std::nullopt;
+    }
+
+    DWORD code = 0;
+    GetExitCodeProcess(running->process.get(), &code);
+    return static_cast<int>(code);
+}
+
+
+void Program::stop() { running->stop(); }
+
+
+// Takes the limit off the job, so that closing it ends nothing.
+void Program::leave() {
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    SetInformationJobObject(running->job.get(), JobObjectExtendedLimitInformation, &limits, sizeof(limits));
+    running->left = true;
+}
+
+
+uint32_t Program::pid() const { return running->pid; }
+
 
 } // namespace orrery::platform
