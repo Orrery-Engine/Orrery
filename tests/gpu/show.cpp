@@ -96,11 +96,12 @@ if (-not $user::IsWindowVisible($window)) { 'never seen'; exit }
 # The front can move a moment after the window shows.
 $until = (Get-Date).AddMilliseconds(100)
 do {
+    # Nothing is in front on a locked screen, and that's no fault of the window's.
     $front = $user::GetForegroundWindow()
     if ($front -eq $window) { 'in front'; exit }
     Start-Sleep -Milliseconds 10
 } while ((Get-Date) -lt $until)
-if ($front -eq [IntPtr]::Zero) { 'nothing in front' } else { 'behind' }
+'behind'
 )~";
 
 
