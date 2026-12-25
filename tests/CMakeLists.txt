@@ -32,13 +32,14 @@ function(addTests name pattern)
     add_test(NAME ${name} COMMAND ${name} WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
 endfunction()
 
-addTests(hubTests "/(unit/(command|hub|workspace|prefab|outside)|together/(server|link|watch))\\.cpp$"
+addTests(runnerTests "/together/runner\\.cpp$" hub link sim project httplib::httplib)
+# The rest of together starts hubs and talks to them.
+addTests(hubTests "/(unit/(command|hub|workspace|prefab|outside)|together/[^/]+)\\.cpp$"
     command hub link httplib::httplib)
 addTests(runtimeTests "/unit/(sim|window)\\.cpp$" sim window)
 addTests(graphicsTests "/unit/shader\\.cpp$" render)
 # tree.cpp opens projects.
 addTests(editorTests "/unit/(fields|letters|tree|pick|gizmo|drag)\\.cpp$" editor project asset)
-addTests(runnerTests "/together/runner\\.cpp$" hub link sim project httplib::httplib)
 # Foundation's takes every file left, so it comes last. platform.cpp includes httplib.h.
 addTests(foundationTests "." core describe world project asset httplib::httplib)
 # tests/together/runner.cpp starts it.

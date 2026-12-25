@@ -77,7 +77,7 @@ try {
     }
     $files.AddRange([string[]]$compilers)
 
-    for($index = 0; $index -lt $files.Count; $index++) {
+    for ($index = 0; $index -lt $files.Count; $index++) {
         foreach ($name in Get-Import "$build\$($files[$index])") {
             if (Test-Path "$build\$name") {
                 if ($name -notin $files) { $files.Add($name) }
