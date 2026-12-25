@@ -27,6 +27,13 @@ constexpr size_t chunkFrame = 12;
 // The polynomial of a PNG chunk's checksum, lowest bit first, from Annex D of the specification.
 constexpr uint32_t polynomial = 0xedb88320;
 
+// The bit of a chunk name's first letter that's set, making it a small one, when a reader can skip
+// the chunk. PNG specification, section 5.4.
+constexpr uint8_t skippable = 0x20;
+
+// The one chunk marked as skippable that the picture needs, as it says what's see-through.
+constexpr std::array<uint8_t, 4> transparency{'t', 'R', 'N', 'S'};
+
 
 // For each value of a byte, what its eight bits do to a checksum.
 static constexpr std::array<uint32_t, 256> sumTable() {
@@ -50,15 +57,45 @@ static constexpr std::array<uint32_t, 256> sumTable() {
 constexpr auto byteSums = sumTable();
 
 
-// The checksum a PNG keeps after a chunk, over the chunk's name and data.
-static uint32_t checksum(std::span<const uint8_t> bytes) {
-    uint32_t sum = 0xffffffff;
-
+// A checksum under way, with these bytes added to it.
+static uint32_t added(uint32_t sum, std::span<const uint8_t> bytes) {
     for (uint8_t byte : bytes) {
         sum = byteSums[(sum ^ byte) & 0xff] ^ (sum >> 8);
     }
 
-    return ~sum;
+    return sum;
+}
+
+
+// The checksum a PNG keeps after a chunk, over the chunk's name and data.
+static uint32_t checksum(std::span<const uint8_t> name, std::span<const uint8_t> data) {
+    uint32_t sum = added(0xffffffff, name);
+
+    return ~added(sum, data);
+}
+
+
+// Whether the chunk of this name is one the picture is made from.
+static bool needed(std::span<const uint8_t> name) {
+    bool critical = !(name[0] & skippable);
+
+    return critical || std::equal(name.begin(), name.end(), transparency.begin());
+}
+
+
+// Whether this wrong sum is the right one for a needed chunk that one flipped bit has given a
+// skippable name, as IDAT turns into iDAT.
+static bool renamed(std::span<const uint8_t> name, std::span<const uint8_t> data, uint32_t sum) {
+    for (size_t bit = 0; bit < name.size() * 8; bit++) {
+        std::array<uint8_t, 4> before{name[0], name[1], name[2], name[3]};
+        before[bit / 8] ^= uint8_t(1 << bit % 8);
+
+        if (needed(before) && checksum(before, data) == sum) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 
@@ -77,7 +114,7 @@ static Error unfinished() {
 }
 
 
-// The refusal for a PNG with a chunk that doesn't match its checksum.
+// The refusal for a PNG whose picture is in a chunk that doesn't match its checksum.
 static Error damaged() {
     return {"invalid", "",
             "This PNG is damaged. "
@@ -96,7 +133,8 @@ bool filled(const Picture& picture) {
 }
 
 
-// Ok when the chunks after a PNG's signature match their checksums up to the last one, IEND.
+// Ok when the chunks after a PNG's signature reach the last one, IEND, and those the picture is
+// made from match their checksums.
 static Result<Ok> wholeChunks(std::span<const uint8_t> rest) {
     while (rest.size() >= chunkFrame) {
         uint32_t length = number(rest);
@@ -106,8 +144,12 @@ static Result<Ok> wholeChunks(std::span<const uint8_t> rest) {
             return unfinished();
         }
 
-        // The sum covers the four bytes of the name and the data, and follows them.
-        if (checksum(rest.subspan(4, 4 + length)) != number(rest.subspan(8 + length))) {
+        auto name = rest.subspan(4, 4);
+        auto data = rest.subspan(8, length);
+        uint32_t sum = number(rest.subspan(8 + length));
+
+        // A wrong sum elsewhere is let through, as some honest pictures have one.
+        if (checksum(name, data) != sum && (needed(name) || renamed(name, data, sum))) {
             return damaged();
         }
 
@@ -179,8 +221,8 @@ static bool wholeSegments(std::span<const uint8_t> rest) {
 }
 
 
-// Ok for a PNG or a JPEG with nothing missing and no checksum wrong. Anything after the end is left
-// alone.
+// Ok for a PNG or a JPEG with nothing missing and no damage its checksums show. Anything after the
+// end is left alone.
 Result<Ok> whole(std::span<const uint8_t> file) {
     if (file.size() >= pngSignature.size() && std::equal(pngSignature.begin(), pngSignature.end(), file.begin())) {
         return wholeChunks(file.subspan(pngSignature.size()));

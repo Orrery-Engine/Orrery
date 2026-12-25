@@ -34,8 +34,9 @@ struct Difference {
 // Whether the pixels are as many as the width and height say.
 bool filled(const Picture& picture);
 
-// Ok when the bytes hold a PNG or a JPEG right to its end, and a PNG's checksums match. Windows
-// reads a cut or damaged one and reports success. Otherwise invalid, saying which of the two.
+// Ok when the bytes hold a PNG or a JPEG right to its end, and the checksums match on the chunks a
+// PNG's picture is made from. Windows reads a cut or damaged one and reports success. Otherwise
+// invalid, saying which of the two.
 Result<Ok> whole(std::span<const uint8_t> file);
 
 // How far apart two pictures are. mismatch when their sizes differ.

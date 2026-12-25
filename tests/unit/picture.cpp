@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <cstdlib>
 #include <stdexcept>
@@ -63,6 +64,43 @@ static Bytes edgePng() {
 }
 
 
+// Edge's PNG with one more chunk after its IHDR, which ends 33 bytes in.
+static Bytes edgeWith(const Bytes& chunk) {
+    Bytes file = edgePng();
+    file.insert(file.begin() + 33, chunk.begin(), chunk.end());
+
+    return file;
+}
+
+
+// A 2 by 1 PNG made by hand, a red pixel and a green one from a palette, with a tRNS chunk that
+// makes the red one see-through.
+static Bytes seeThroughPng() {
+    return {
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x02,
+        0x00, 0x00, 0x00, 0x01, 0x08, 0x03, 0x00, 0x00, 0x00, 0xc3, 0xfc, 0x8f, 0xb8, 0x00, 0x00, 0x00, 0x06, 0x50, 0x4c, 0x54,
+        0x45, 0xff, 0x00, 0x00, 0x00, 0xff, 0x00, 0xd2, 0x87, 0xef, 0x71, 0x00, 0x00, 0x00, 0x01, 0x74, 0x52, 0x4e, 0x53, 0x00,
+        0x40, 0xe6, 0xd8, 0x66, 0x00, 0x00, 0x00, 0x0b, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x60, 0x60, 0x04, 0x00, 0x00,
+        0x04, 0x00, 0x02, 0xbf, 0x7a, 0x3f, 0x4a, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    };
+}
+
+
+// Where the name of the first chunk so named starts, at this byte or later.
+static size_t named(const Bytes& file, std::string_view name, size_t from = 0) {
+    size_t at = std::search(file.begin() + from, file.end(), name.begin(), name.end()) - file.begin();
+    REQUIRE(at < file.size());
+
+    return at;
+}
+
+
+// The length a chunk gives in the four bytes before its name.
+static size_t lengthBefore(const Bytes& file, size_t name) {
+    return size_t(file[name - 4]) << 24 | size_t(file[name - 3]) << 16 | size_t(file[name - 2]) << 8 | file[name - 1];
+}
+
+
 // A picture of one grey all over, opaque.
 static Picture flat(int width, int height, uint8_t grey) {
     Picture picture{width, height, Bytes(size_t(width) * height * 4, grey)};
@@ -94,6 +132,15 @@ static Bytes written(const Picture& picture) {
     REQUIRE(file.ok());
 
     return file.value();
+}
+
+
+// The pixels of a file that has to read.
+static Bytes pixelsOf(const Bytes& file) {
+    auto picture = platform::decode(file);
+    REQUIRE(picture.ok());
+
+    return picture.value().pixels;
 }
 
 
@@ -154,53 +201,135 @@ TEST_CASE("a PNG cut short is refused") {
 static const std::string damaged = "This PNG is damaged. Copy the file again from where it came, or save it again.";
 
 
+static void refusedAsDamaged(const Bytes& file) {
+    auto picture = platform::decode(file);
+
+    REQUIRE_FALSE(picture.ok());
+    CHECK(picture.error().code == "invalid");
+    CHECK(picture.error().detail == damaged);
+}
+
+
 TEST_CASE("a PNG with a bit flipped in its picture data is refused as damaged") {
     Bytes file = written(noisy(64, 64));
-    std::string_view name = "IDAT";
 
-    // The data follows the chunk's name, and its length sits in the four bytes before it.
-    size_t at = std::search(file.begin(), file.end(), name.begin(), name.end()) - file.begin();
-    REQUIRE(at < file.size());
-    size_t length = size_t(file[at - 4]) << 24 | size_t(file[at - 3]) << 16 | size_t(file[at - 2]) << 8 | file[at - 1];
-    file[at + name.size() + length / 2] ^= 1;
+    size_t name = named(file, "IDAT");
+    file[name + 4 + lengthBefore(file, name) / 2] ^= 1;
 
-    auto picture = platform::decode(file);
-
-    REQUIRE_FALSE(picture.ok());
-    CHECK(picture.error().code == "invalid");
-    CHECK(picture.error().detail == damaged);
+    refusedAsDamaged(file);
 }
 
 
-TEST_CASE("a PNG with a bit flipped in a chunk nobody needs is refused as damaged") {
+TEST_CASE("a PNG whose IDAT has turned into iDAT is refused as damaged") {
+    // Large enough to be cut into several, so that Windows has others to read without this one.
+    Bytes file = written(noisy(512, 512));
+    size_t second = named(file, "IDAT", named(file, "IDAT") + 4);
+
+    file[second] ^= 0x20; // the bit that says a chunk can be skipped
+
+    refusedAsDamaged(file);
+}
+
+
+TEST_CASE("a bit flipped in a PNG's transparency gets it refused as damaged") {
+    Bytes file = seeThroughPng();
+    CHECK(pixelsOf(file) == Bytes{255, 0, 0, 0, 0, 255, 0, 255});
+
+    file[named(file, "tRNS") + 4] ^= 1;
+
+    refusedAsDamaged(file);
+}
+
+
+TEST_CASE("a bit flipped in a PNG's comment leaves it reading the same") {
     // A tEXt chunk saying "Comment: honest", with its right checksum.
-    Bytes text{
+    Bytes file = edgeWith({
         0x00, 0x00, 0x00, 0x0e, 't', 'E', 'X', 't', 'C', 'o',  'm',  'm',  'e',
         'n',  't',  0x00, 'h',  'o', 'n', 'e', 's', 't', 0xb0, 0x90, 0xf7, 0x2f,
-    };
-    Bytes file = edgePng();
-    // After the signature and IHDR, which come to 33 bytes.
-    file.insert(file.begin() + 33, text.begin(), text.end());
+    });
 
-    CHECK(refusal(file) == "");
+    file[named(file, "honest")] ^= 1;
 
-    file[33 + 16] ^= 1; // the h of honest
-
-    auto picture = platform::decode(file);
-
-    REQUIRE_FALSE(picture.ok());
-    CHECK(picture.error().code == "invalid");
-    CHECK(picture.error().detail == damaged);
+    CHECK(pixelsOf(file) == pixelsOf(edgePng()));
 }
 
 
-TEST_CASE("any one bit flipped in a PNG gets it refused") {
-    for (Bytes file : {edgePng(), written(flat(4, 4, 100))}) {
-        for (size_t bit = 0; bit < file.size() * 8; bit++) {
-            CAPTURE(bit);
-            file[bit / 8] ^= uint8_t(1 << bit % 8);
-            CHECK(refusal(file) == "invalid");
-            file[bit / 8] ^= uint8_t(1 << bit % 8);
+TEST_CASE("a PNG with a wrong sum on its colour profile reads") {
+    // An iCCP chunk holding a profile that swaps red and green, its sum's last bit flipped.
+    Bytes file = edgeWith({
+        0x00, 0x00, 0x00, 0xe7, 0x69, 0x43, 0x43, 0x50, 0x70, 0x72, 0x6f, 0x62, 0x65, 0x00, 0x00, 0x78, 0x9c, 0x63, 0x60, 0x60, 0x7c,
+        0xc1, 0xc0, 0xc0, 0xc0, 0xc0, 0x24, 0xc0, 0xc0, 0x90, 0x9b, 0x57, 0x52, 0x14, 0xe4, 0xee, 0xa4, 0x10, 0x11, 0x19, 0xa5, 0xc0,
+        0xfe, 0x8a, 0x81, 0x87, 0x41, 0x92, 0x01, 0x0c, 0x12, 0x93, 0x8b, 0x0b, 0x18, 0xf0, 0x82, 0x6f, 0xd7, 0x18, 0x18, 0x41, 0xf4,
+        0x65, 0x5d, 0xfc, 0xea, 0xb0, 0x02, 0xce, 0x94, 0xd4, 0xe2, 0x64, 0x06, 0x06, 0x86, 0x0f, 0x0c, 0x0c, 0x0c, 0xe9, 0xc9, 0x05,
+        0x45, 0x25, 0x0c, 0x0c, 0x8c, 0x11, 0x0c, 0x0c, 0x0c, 0xbc, 0xe5, 0x25, 0x05, 0x20, 0x76, 0x06, 0x03, 0x03, 0x83, 0x48, 0x51,
+        0x44, 0x64, 0x14, 0x03, 0x03, 0x63, 0x0d, 0x88, 0x9d, 0x0e, 0x61, 0x4f, 0x00, 0xb1, 0x93, 0x20, 0xec, 0x25, 0x60, 0x35, 0x21,
+        0x41, 0xce, 0x0c, 0x0c, 0x8c, 0x3b, 0x18, 0x18, 0x18, 0xf8, 0xd2, 0x21, 0xec, 0x13, 0x20, 0x76, 0x12, 0x84, 0x7d, 0x03, 0xc4,
+        0x86, 0xda, 0x05, 0x02, 0xbc, 0xfe, 0x45, 0x45, 0xa9, 0x45, 0x95, 0x0a, 0x05, 0x45, 0xf9, 0x49, 0xa9, 0x64, 0xb8, 0x1b, 0x2f,
+        0x28, 0x49, 0xad, 0x28, 0x01, 0xd1, 0x79, 0xf9, 0x79, 0x60, 0xb3, 0x41, 0x61, 0x0a, 0x91, 0x41, 0x84, 0x15, 0x42, 0x2c, 0x69,
+        0x1a, 0x03, 0xc3, 0xf6, 0x76, 0x06, 0x06, 0x89, 0x3b, 0x08, 0xb1, 0xfc, 0x25, 0x0c, 0x0c, 0x16, 0xdf, 0x18, 0x18, 0x98, 0xfb,
+        0x11, 0x62, 0x2a, 0x8b, 0x18, 0x18, 0xf8, 0x9b, 0x19, 0x18, 0xb6, 0x1d, 0x4a, 0x2e, 0x2d, 0x2a, 0x83, 0x5a, 0xc5, 0x08, 0x32,
+        0x8e, 0x10, 0x1f, 0x00, 0x92, 0x2b, 0x3e, 0x05, 0x62, 0xd5, 0x28, 0x81,
+    });
+
+    CHECK(pixelsOf(file) == pixelsOf(edgePng()));
+}
+
+
+TEST_CASE("a gamma of 1.0 in a PNG leaves its pixels as they were") {
+    // Only a wrong sum on a chunk that changes no pixel is safe to let through.
+    Bytes file = edgeWith({
+        0x00,
+        0x00,
+        0x00,
+        0x04,
+        0x67,
+        0x41,
+        0x4d,
+        0x41,
+        0x00,
+        0x01,
+        0x86,
+        0xa0,
+        0x31,
+        0xe8,
+        0x96,
+        0x5f,
+    });
+
+    CHECK(pixelsOf(file) == pixelsOf(edgePng()));
+}
+
+
+// The bytes of a PNG's signature, and of each chunk with a capital name or the name tRNS.
+static std::vector<size_t> makingThePicture(const Bytes& file) {
+    std::vector<size_t> places{0, 1, 2, 3, 4, 5, 6, 7};
+
+    for (size_t start = 8; start < file.size();) {
+        size_t end = start + 12 + lengthBefore(file, start + 4);
+        std::string name(file.begin() + start + 4, file.begin() + start + 8);
+
+        for (size_t place = start; place < end && (std::isupper(name[0]) || name == "tRNS"); place++) {
+            places.push_back(place);
+        }
+
+        start = end;
+    }
+
+    return places;
+}
+
+
+// Chunks a reader may skip, other than tRNS, aren't flipped here.
+TEST_CASE("any one bit flipped in what makes the picture gets a PNG refused") {
+    for (Bytes file : {edgePng(), written(flat(4, 4, 100)), seeThroughPng()}) {
+        for (size_t place : makingThePicture(file)) {
+            for (int bit = 0; bit < 8; bit++) {
+                CAPTURE(place);
+                CAPTURE(bit);
+                file[place] ^= uint8_t(1 << bit);
+                CHECK(refusal(file) == "invalid");
+                file[place] ^= uint8_t(1 << bit);
+            }
         }
     }
 }
