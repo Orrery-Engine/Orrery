@@ -59,6 +59,8 @@ The renderer's Windows calls all go in `engine/render/direct3d.cpp`, behind `dir
 
 Read a picture back at a width that isn't a multiple of 64. Direct3D pads each row it copies back to 256 bytes, and 64 pixels are 256 bytes exactly. Job 17's brief asked for 64 by 36, and that test passed with the rows copied wrongly. A second size, 50 by 20, caught it. A test that reads pixels now uses a width that shows the padding.
 
-Run the graphics tests with `ORRERY_GRAPHICS_DEBUG=1`. Without it nobody hears the debug layer, and a device that leaks closes without a word. A test that draws holds a `Quiet` from `tests/gpu/gpu.h`, declared ahead of its renderer, and that fails the test if either layer said anything. The test of twenty opens and closes is skipped when the layer is off, as it would prove nothing.
+What runs before `main` runs on every start of a program. Job 17 asked whether there was a card in `skip(!gpu())`, inside `tests.exe`, and the platform tests start that about thirty times. They went from 6 seconds to 70. The graphics tests now have a program of their own, `gpuTests.exe`, and `tests.exe` never touches a card.
+
+Run the graphics tests with `tools/dev.ps1 test gpu` and `ORRERY_GRAPHICS_DEBUG=1`. Without it nobody hears the debug layer, and a device that leaks closes without a word. A test that draws holds a `Quiet` from `tests/gpu/gpu.h`, declared ahead of its renderer, and that fails the test if either layer said anything. The test of twenty opens and closes is skipped when the layer is off, as it would prove nothing.
 
 Windows can list a screen as a graphics card. The laptop showed its RTX 4070 twice, and the second was a remote desktop's virtual display under the same name and numbers. We leave out what Windows marks as a display with no renderer, and never match by name, since a machine can have two cards of one model.
