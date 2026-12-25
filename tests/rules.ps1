@@ -462,6 +462,16 @@ try {
         Confirm-Build "$path builds" 'README.md', $path 'true'
     }
 
+    # A build finds what libraries.yml saved only when the machine, the paths and the key are the same in both.
+    $caches = foreach ($file in 'ci-build.yml', 'libraries.yml') {
+        $text = (Get-Content "$PSScriptRoot/../.github/workflows/$file" -Raw) -replace "`r"
+        $machine = [regex]::Match($text, 'runs-on: .+').Value
+        $cache = [regex]::Match($text, '(?s)\n +path: \|\n.+?\n +key: [^\n]+').Value
+        "$machine$cache"
+    }
+    $same = $caches[0] -ceq $caches[1] -and $caches[0] -match 'runs-on: .+\n +path: (?s:.+)key: deps-'
+    Confirm-That $same 'libraries.yml saves the cache that ci-build.yml looks for' $caches
+
     $build = "$scratch/build"
     $unchecked = 'No picture was checked'
     $null = New-Item -ItemType Directory -Force -Path "$build/CMakeFiles/4.0", "$build/Testing/Temporary"
