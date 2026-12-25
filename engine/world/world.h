@@ -51,8 +51,10 @@ public:
     Result<Ok> set(Id id, std::string_view component, std::string_view field, const Json& checked);
 
     // Typed access for systems, null when the object or the component is absent. The components move in memory, so the pointer
-    // is good only until the next create, destroy, reparent, add or remove on this world.
+    // is good only until the next create, destroy, reparent, add or remove on this world. read is the
+    // same for somebody who may not change what they're given.
     template <class T> T* edit(Id id) { return static_cast<T*>(memory(id, schema.find(typeid(T)))); }
+    template <class T> const T* read(Id id) const { return static_cast<const T*>(memory(id, schema.find(typeid(T)))); }
 
     std::vector<Id> all() const;           // sorted by ID
     std::vector<Id> children(Id id) const; // sorted by ID
