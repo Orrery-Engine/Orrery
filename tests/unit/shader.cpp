@@ -186,6 +186,7 @@ TEST_CASE_FIXTURE(Scratch, "a shader or an entry point that isn't there is refus
     REQUIRE_FALSE(missing.ok());
     CHECK(missing.error().code == "notFound");
     CHECK(missing.error().path == "gone.slang");
+    CHECK(missing.error().detail.find(platform::spell(folder)) != std::string::npos);
 
     spill(folder / "broken.slang", "");
     auto entry = shaders.find("broken.slang", "pixel");

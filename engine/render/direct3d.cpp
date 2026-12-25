@@ -231,7 +231,7 @@ std::vector<Gpu> gpus() {
 
 // Goes down the cards from the best, asking each whether it traces rays, and stops at the first
 // that does. A real card comes ahead of the software one, and then more memory ahead of less.
-std::optional<size_t> direct3d::choose(std::span<const Gpu> cards, bool software, Traces traces) {
+Result<size_t> direct3d::choose(std::span<const Gpu> cards, bool software, Traces traces) {
     software = software || set("ORRERY_SOFTWARE");
 
     std::vector<size_t> order;
@@ -251,7 +251,10 @@ std::optional<size_t> direct3d::choose(std::span<const Gpu> cards, bool software
         }
     }
 
-    return std::nullopt;
+    return Error{"notFound", "gpu",
+                 "No graphics card here traces rays. Orrery needs an RTX 20-series, RX 6000, "
+                 "Arc or newer.",
+                 "", ""};
 }
 
 
@@ -299,13 +302,10 @@ Result<direct3d::Device> direct3d::open(bool software) {
         ask(found[index]);
         return found[index].gpu.traces;
     });
-    if (!chosen) {
-        return Error{"notFound", "gpu",
-                     "No graphics card here traces rays. Orrery needs an RTX 20-series, RX 6000, "
-                     "Arc or newer.",
-                     "", ""};
+    if (!chosen.ok()) {
+        return chosen.error();
     }
-    const Card& card = found[*chosen];
+    const Card& card = found[chosen.value()];
 
     D3D12_COMMAND_QUEUE_DESC direct{};
     RefCountPtr<ID3D12CommandQueue> queue;

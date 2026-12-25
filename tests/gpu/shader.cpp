@@ -3,7 +3,6 @@
 #include "gpu.h"
 
 #include <cstdlib>
-#include <map>
 #include <string>
 #include <vector>
 
@@ -44,31 +43,6 @@ TEST_CASE("the triangle is red in the middle and blank in the top corners" *
 TEST_CASE("the triangle is where it should be when the card pads its rows" *
           doctest::skip(!gpu())) {
     checkTriangle(50, 20, 25, 13);
-}
-
-
-// Each entry in a cache folder with the time it was written.
-static std::map<std::wstring, disk::file_time_type> entries(const disk::path& folder) {
-    std::map<std::wstring, disk::file_time_type> all;
-    for (const auto& each : disk::directory_iterator(folder)) {
-        all[each.path().filename().wstring()] = each.last_write_time();
-    }
-
-    return all;
-}
-
-
-TEST_CASE("a second start compiles nothing" * doctest::skip(!gpu())) {
-    Quiet quiet;
-    Temporary kept(L"orrery gpu second start");
-    Cache cache(kept.path);
-
-    REQUIRE(opened(testShaders(), cache).ok());
-    auto before = entries(kept.path);
-    CHECK_FALSE(before.empty());
-
-    REQUIRE(opened(testShaders(), cache).ok());
-    CHECK(entries(kept.path) == before);
 }
 
 

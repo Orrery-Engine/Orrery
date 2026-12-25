@@ -13,7 +13,7 @@
 
 
 // Which of these cards open takes, when each already says whether it traces rays.
-inline std::optional<size_t> chosen(std::span<const orrery::render::Gpu> cards, bool software) {
+inline orrery::Result<size_t> chosen(std::span<const orrery::render::Gpu> cards, bool software) {
     auto known = [&](size_t index) { return cards[index].traces; };
     return orrery::render::direct3d::choose(cards, software, known);
 }
@@ -22,7 +22,7 @@ inline std::optional<size_t> chosen(std::span<const orrery::render::Gpu> cards, 
 // Whether a renderer can open here. Asked once, as doctest calls it for every test before main.
 inline bool gpu() {
     using namespace orrery::render;
-    static const bool here = chosen(gpus(), false).has_value();
+    static const bool here = chosen(gpus(), false).ok();
     return here;
 }
 

@@ -19,14 +19,14 @@ static Gpu made(uint64_t memory, bool traces, bool software = false) {
 TEST_CASE("the card with the most memory that traces rays is chosen") {
     std::vector<Gpu> cards{made(2, true), made(16, false), made(8, true), made(4, true)};
 
-    CHECK(chosen(cards, true) == 2);
+    CHECK(chosen(cards, true).value() == 2);
 }
 
 
 TEST_CASE("the software card is chosen when nothing else will do") {
     std::vector<Gpu> cards{made(8, false), made(0, true, true)};
 
-    CHECK(chosen(cards, true) == 1);
+    CHECK(chosen(cards, true).value() == 1);
 }
 
 
@@ -34,14 +34,19 @@ TEST_CASE("a real card is chosen ahead of a software one") {
     // The software one is given more memory, so that memory alone would pick it.
     std::vector<Gpu> cards{made(8, true, true), made(2, true)};
 
-    CHECK(chosen(cards, true) == 1);
+    CHECK(chosen(cards, true).value() == 1);
 }
 
 
 TEST_CASE("nothing is chosen when no card traces rays") {
     std::vector<Gpu> cards{made(8, false), made(0, false, true)};
 
-    CHECK_FALSE(chosen(cards, true).has_value());
+    auto refusal = chosen(cards, true);
+
+    REQUIRE_FALSE(refusal.ok());
+    CHECK(refusal.error().code == "notFound");
+    CHECK(refusal.error().path == "gpu");
+    CHECK(refusal.error().detail.find("RTX 20-series") != std::string::npos);
 }
 
 
@@ -76,23 +81,14 @@ TEST_CASE("every GPU here is listed with whether it traces rays") {
     CHECK(software);
 
     std::string choice = "nothing, as no card here traces rays";
-    if (pick) {
-        choice = cards[*pick].name + ", as a real card comes ahead of software, then most memory";
+    if (pick.ok()) {
+        auto why = ", as a real card comes ahead of software, then most memory";
+        choice = cards[pick.value()].name + why;
     }
 
     std::string answer = gpu() ? "yes" : "no";
     MESSAGE("open would choose ", choice);
     MESSAGE("gpu() says ", answer);
-}
-
-
-TEST_CASE("with no GPU that traces rays, opening says so" * doctest::skip(gpu())) {
-    Quiet quiet;
-    auto renderer = opened();
-
-    REQUIRE_FALSE(renderer.ok());
-    CHECK(renderer.error().code == "notFound");
-    CHECK(renderer.error().path == "gpu");
 }
 
 

@@ -7,6 +7,7 @@
 #include "render/shader.h"
 
 #include "core/json.h"
+#include "core/platform.h"
 
 #include <slang-com-helper.h>
 #include <slang-com-ptr.h>
@@ -225,7 +226,9 @@ Result<std::vector<uint8_t>> Shaders::find(std::string_view file, std::string_vi
     const auto& main = reader.read(name);
     if (!main) {
         last = reader.files;
-        return Error{"notFound", name, "There's no shader of this name that can be read.", "", ""};
+        auto detail = std::format("There's no shader of this name that can be read. Looked in {}.",
+                                  platform::spell(folder));
+        return Error{"notFound", name, detail, "", ""};
     }
 
     auto listKey = keyed("shaderlist", name, point, reader.files);

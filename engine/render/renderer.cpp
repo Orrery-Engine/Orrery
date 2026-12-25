@@ -1,7 +1,6 @@
 // The renderer's face. What it asks of Windows is in direct3d.cpp.
 #include "render/renderer.h"
 
-#include "core/platform.h"
 #include "render/direct3d.h"
 #include "render/shader.h"
 
@@ -9,6 +8,7 @@
 
 #include <cstring>
 #include <format>
+#include <optional>
 #include <utility>
 
 namespace orrery::render {
@@ -116,18 +116,12 @@ Result<std::unique_ptr<Renderer>> Renderer::open(Cache& cache, bool software) {
         return device.error();
     }
 
-    auto folder = direct3d::shaders();
-    auto inside = std::make_unique<Inside>(std::move(device.value()), Shaders(folder, cache));
+    Shaders shaders(direct3d::shaders(), cache);
+    auto inside = std::make_unique<Inside>(std::move(device.value()), std::move(shaders));
 
     auto pipelines = make(*inside->device.nvrhi, inside->shaders);
     if (!pipelines.ok()) {
-        auto error = pipelines.error();
-        // A shader's name alone doesn't tell a person where to put it.
-        if (error.code == "notFound" && error.path != "gpu") {
-            error.detail += " Looked in " + platform::spell(folder) + ".";
-        }
-
-        return error;
+        return pipelines.error();
     }
 
     inside->pipelines = std::move(pipelines.value());
