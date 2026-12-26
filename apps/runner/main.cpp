@@ -1,6 +1,7 @@
 // orrery-run runs a scene's game with no window, alone or following a running hub, and takes the captures asked of it. It
 // prints what happened to stdout and errors to stderr, both as JSON. It exits with 0, with 1 when it can't do what was asked,
 // with 2 when there's no graphics card to take a capture on, and with 3 when a recording had to stop early.
+// What Direct3D's debug layer said about a capture goes to stderr as it is, and turns a 0 into a 1.
 
 #include "capture.h"
 #include "follow.h"
@@ -15,6 +16,7 @@
 #include "link/link.h"
 #include "project/project.h"
 #include "project/validate.h"
+#include "render/direct3d.h"
 #include "sim/replay.h"
 
 #include <charconv>
@@ -58,7 +60,8 @@ static const char* const usage = "orrery-run <workspace> scene=<name or ID> tick
                                  "capture takes a picture from a camera after the last tick, or after each tick in at, where 0 is the\n"
                                  "level before anything has moved. Several ticks put each one in its file's name, as shot-5.png. A\n"
                                  "capture's ms is from it being due to its file being in place, so the first one's has opening the\n"
-                                 "graphics card in it. With no graphics card that can take it, the exit code is 2.\n";
+                                 "graphics card in it. With no graphics card that can take it, the exit code is 2.\n"
+                                 "With ORRERY_GRAPHICS_DEBUG=1, what Direct3D says of a capture is printed and fails the run.\n";
 
 // What somebody typed.
 struct Typed {
@@ -498,5 +501,20 @@ int main(int argc, char** argv) {
 
     Migrations migrations;
     if (!typed.value().replay.empty()) return playBack(typed.value(), project.value(), migrations);
-    return run(typed.value(), project.value(), migrations);
+    int code = run(typed.value(), project.value(), migrations);
+
+    // Asked once run has returned and closed the renderer, as the debug layer then reports what's
+    // still alive. Only of a run with captures, as asking can load Direct3D.
+    if (typed.value().shots) {
+        for (const auto& message : render::direct3d::said()) {
+            std::fprintf(stderr, "%s\n", message.c_str());
+
+            // 2 and 3 already say what went wrong.
+            if (code == 0) {
+                code = 1;
+            }
+        }
+    }
+
+    return code;
 }
