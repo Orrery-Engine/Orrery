@@ -1,12 +1,14 @@
 // Photographs the approved page's inspector while it's being used, in dark and light at 100%, for tests/editor/controls.ps1: at rest, a
-// number under the pointer and then dragged, the slider held, the thumb 60 ms after Spot is pressed, and the bar about movement. Run by
-// Playwright, with prototypes/editor served on 8791. page.js says why the browser is started the way it is.
+// number under the pointer and then dragged, the slider held, the thumb 60 ms after Spot is pressed, the bar about movement, and a number being typed in. That one's taken at 150%
+// too. Run by Playwright, with prototypes/editor served on 8791. page.js says why the browser is started the way it is.
 async (page) => {
-    for (const look of ["dark", "light"]) for (const motion of ["reduce", "no-preference"]) {
-        const browser = await page.context().browser().browserType().launch({ ignoreDefaultArgs: ["--hide-scrollbars"], args: ["--force-device-scale-factor=1", "--window-size=1920,1080"] });
+    for (const scale of [1, 1.5]) for (const look of ["dark", "light"]) for (const motion of ["reduce", "no-preference"]) {
+        // Only the typing is wanted at 150%.
+        if (scale !== 1 && motion !== "reduce") continue;
+        const browser = await page.context().browser().browserType().launch({ ignoreDefaultArgs: ["--hide-scrollbars"], args: [`--force-device-scale-factor=${scale}`, "--window-size=1920,1080"] });
         const context = await browser.newContext({ viewport: null, reducedMotion: motion, colorScheme: "dark" });
         const editor = await context.newPage();
-        const shoot = (name) => editor.screenshot({ path: `C:/Orrery/prototypes/imgui-check/build/page-controls-${name}-${look}.png` });
+        const shoot = (name) => editor.screenshot({ path: `C:/Orrery/prototypes/imgui-check/build/page-controls-${name}-${look}${scale === 1 ? "" : "-150"}.png`, scale: "device", caret: "initial" });
         // As in page.js, the makers' changes never arrive.
         await editor.addInitScript((look) => {
             localStorage.setItem("appearance", look);
@@ -18,7 +20,25 @@ async (page) => {
         await editor.waitForFunction("!moving", null, { timeout: 60000 });
         await editor.waitForTimeout(700);
 
-        if (motion === "reduce") {
+        const type = async () => {
+            await editor.mouse.move(1690, 187);
+            await editor.mouse.down();
+            await editor.mouse.up();
+            await editor.mouse.move(900, 900);
+            await editor.waitForTimeout(500);
+            await shoot("focused");
+            // Held lit, or the picture can catch the caret in its dark half.
+            await editor.addStyleTag({ content: "input { caret-animation: manual }" });
+            await editor.keyboard.type("3.75");
+            await editor.keyboard.press("ArrowLeft");
+            await editor.waitForTimeout(300);
+            await shoot("caret");
+            await editor.keyboard.press("Escape");
+        };
+
+        if (motion === "reduce" && scale !== 1) {
+            await type();
+        } else if (motion === "reduce") {
             await editor.mouse.move(900, 900);
             await shoot("rest");
             await editor.mouse.move(1690, 187);
@@ -28,6 +48,7 @@ async (page) => {
             await shoot("dragged");
             await editor.mouse.move(1690, 187, { steps: 5 });
             await editor.mouse.up();
+            await type();
             await editor.mouse.move(1694, 412);
             await editor.mouse.down();
             await editor.mouse.move(1734, 412, { steps: 5 });
