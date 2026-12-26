@@ -185,25 +185,54 @@ TEST_CASE("the near and far of the view make room for the distance") {
 }
 
 
-TEST_CASE("framing a 1 m box at 60 degrees stands 1.44 m back") {
-    // 0.5 / (0.6 * tan 30) = 1.4433756729740645
+TEST_CASE("framing a 1 m box at 60 degrees stands 2.5 m back") {
+    // Corner to corner is the square root of 3, and half of it over 0.6 * tan 30 is 2.5.
     Orbit orbit{{}, 5, 30, -20};
     Orbit after = framed(orbit, {{1.5, 2.5, 3.5}, {2.5, 3.5, 4.5}}, angle);
 
-    check(after, {{2, 3, 4}, 1.4433756729740645, 30, -20});
+    check(after, {{2, 3, 4}, 2.5, 30, -20});
 
-    // Half a metre up the view from the middle is 0.6 of its 300 pixels.
-    Vec3 top = after.centre + rotate(view(after, angle).rotation, {0, 0.5, 0});
+    // Half of that diagonal, up the view from the middle, is 0.6 of its 300 pixels.
+    Vec3 top = after.centre + rotate(view(after, angle).rotation, {0, std::sqrt(3.0) / 2, 0});
 
     check(seen(after, top).y, 180);
 }
 
 
-TEST_CASE("framing a long thin box goes by its longest side") {
-    // The longest side is 4 m, so 2 / (0.6 * tan 30) = 5.773502691896258, whichever way it lies.
-    check(framed(level(), {{-2, 0, 0}, {2, 0.1, 0.2}}, angle).distance, 5.773502691896258);
-    check(framed(level(), {{0, -2, 0}, {0.1, 2, 0.2}}, angle).distance, 5.773502691896258);
-    check(framed(level(), {{0, 0, -2}, {0.1, 0.2, 2}}, angle).distance, 5.773502691896258);
+TEST_CASE("framing a long thin box goes from corner to corner") {
+    // The sides are 4, 0.2 and 0.1 m, so corner to corner is the square root of 16.05. Half of that
+    // over 0.6 * tan 30 is the square root of 4.0125 / 0.12 = 33.4375, whichever way it lies.
+    double wanted = std::sqrt(33.4375);
+
+    check(framed(level(), {{-2, 0, 0}, {2, 0.1, 0.2}}, angle).distance, wanted);
+    check(framed(level(), {{0, -2, 0}, {0.1, 2, 0.2}}, angle).distance, wanted);
+    check(framed(level(), {{0, 0, -2}, {0.1, 0.2, 2}}, angle).distance, wanted);
+}
+
+
+TEST_CASE("all eight corners of a framed cube show, however the view is turned") {
+    Box cube{{1.5, 2.5, 3.5}, {2.5, 3.5, 4.5}};
+
+    for (double turn : {0.0, 30.0, 45.0, 90.0, 135.0, 225.0, 315.0, -60.0}) {
+        for (double tilt : {-89.0, -45.0, -20.0, 0.0, 20.0, 45.0, 89.0}) {
+            Orbit after = framed({{}, 5, turn, tilt}, cube, angle);
+
+            // Each of a corner's three bits picks the low or the high side along one axis.
+            for (int corner = 0; corner < 8; corner++) {
+                Vec3 point{
+                    corner & 1 ? cube.most.x : cube.least.x,
+                    corner & 2 ? cube.most.y : cube.least.y,
+                    corner & 4 ? cube.most.z : cube.least.z,
+                };
+
+                // 300 pixels is the edge of the view up and down, and of a square one across.
+                Pixel found = seen(after, point);
+
+                CHECK(std::abs(found.x) < height / 2);
+                CHECK(std::abs(found.y) < height / 2);
+            }
+        }
+    }
 }
 
 

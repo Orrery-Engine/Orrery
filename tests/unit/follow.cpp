@@ -83,8 +83,9 @@ TEST_CASE("following an agent frames the object it last touched") {
     auto found = followed(Json{}, mine, lamp, angle);
     REQUIRE(found);
 
-    // The lamp's longest side is 1.6 m, so 0.8 / (0.6 * tan 30) = 2.309401076758503.
-    check(found->distance, 2.309401076758503);
+    // The lamp is 0.4 by 1.6 by 0.4 m, so corner to corner is the square root of 2.88. Half of that
+    // over 0.6 * tan 30 is the square root of 0.72 / 0.12 = 6.
+    check(found->distance, 2.449489742783178);
     check(found->turn, 40);
     check(found->tilt, -30);
 

@@ -32,8 +32,8 @@ Orbit slid(Orbit orbit, double x, double y, double height, double angle);
 // The orbit after this many notches of the wheel. Positive notches go in.
 Orbit pushed(Orbit orbit, double notches);
 
-// The orbit looking at the box's middle, far enough off that its longest side fills 0.6 of the
-// height of a view with this angle, in degrees. turn and tilt stay.
+// The orbit looking at the box's middle, far enough off that the box from corner to corner fills 0.6
+// of the height of a view with this angle, in degrees. turn and tilt stay.
 Orbit framed(Orbit orbit, const Box& box, double angle);
 
 // Where a view at from, heading for to, has got to after this many seconds. It goes the short way

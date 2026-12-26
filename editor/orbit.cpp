@@ -18,7 +18,8 @@ constexpr double closest = 0.05;
 // The share of the distance that's left after a notch of the wheel.
 constexpr double notchShare = 0.9;
 
-// The share of the view's height that a framed box's longest side fills, at the depth of its middle.
+// The share of the view's height that a framed box fills corner to corner, at the depth of its
+// middle.
 constexpr double filled = 0.6;
 
 // Seconds in which easing gets to a tenth of the way it had left.
@@ -83,11 +84,11 @@ Orbit pushed(Orbit orbit, double notches) {
 
 // The orbit framing the box.
 Orbit framed(Orbit orbit, const Box& box, double angle) {
-    Vec3 size = box.most - box.least;
-    double longest = std::max({size.x, size.y, size.z});
+    // Corner to corner is as large as the box can show from any side.
+    double diagonal = length(box.most - box.least);
 
     orbit.centre = (box.least + box.most) / 2;
-    orbit.distance = longest / 2 / (filled * std::tan(angle * radiansPerDegree / 2));
+    orbit.distance = diagonal / 2 / (filled * std::tan(angle * radiansPerDegree / 2));
 
     return limited(orbit);
 }
