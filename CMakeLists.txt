@@ -164,12 +164,13 @@ add_executable(orrery-hub apps/hub/main.cpp)
 target_link_libraries(orrery-hub PRIVATE core describe hub project)
 target_sources(orrery-hub PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 
-add_executable(orrery apps/cli/main.cpp)
+add_executable(orrery apps/cli/main.cpp apps/cli/capture.cpp)
 target_link_libraries(orrery PRIVATE bench core describe command hub link project)
 target_sources(orrery PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 
-add_executable(orrery-run apps/runner/main.cpp apps/runner/game.cpp apps/runner/follow.cpp)
-target_link_libraries(orrery-run PRIVATE core describe command hub link project sim render)
+add_executable(orrery-run apps/runner/main.cpp apps/runner/game.cpp apps/runner/follow.cpp
+    apps/runner/capture.cpp)
+target_link_libraries(orrery-run PRIVATE core describe command hub link project sim asset render)
 target_sources(orrery-run PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 
 add_executable(orrery-editor apps/editor/main.cpp)

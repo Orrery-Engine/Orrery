@@ -2,6 +2,7 @@
 #include "core/hash.h"
 #include "core/platform.h"
 #include "describe/builtin.h"
+#include "desk.h"
 #include "hub/hub.h"
 #include "project/project.h"
 #include "project/validate.h"
@@ -9,8 +10,8 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
-#include <fstream>
 #include <limits>
 #include <string>
 #include <vector>
@@ -32,7 +33,8 @@ struct Switch {
 Id id(const char* text) { return Id::parse(text).value(); }
 
 const Id root = id("e_7f3k2m9q4d1x"), bulb = id("e_3c5g7j9m1p2r"), lampId = id("p_4n8t1v6w2y5z"), first = id("e_0a1b2c3d4e5f"),
-         second = id("e_6g7h8j9k0m1n"), shelf = id("e_2b8d1x0c9k3m"), scene = id("s_1h0vse000000"), attic = id("s_2att1c000000");
+         second = id("e_6g7h8j9k0m1n"), shelf = id("e_2b8d1x0c9k3m"), tall = id("e_9d1f3h5j7k9m"), scene = id("s_1h0vse000000"),
+         attic = id("s_2att1c000000");
 
 Record object(Id own, const std::string& name, Id parent = {}) {
     Record made;
@@ -66,16 +68,6 @@ Prefab chain(int levels) {
     for (int each = 1; each <= levels; each++)
         prefab.objects[Id{uint64_t(each)}] = object(Id{uint64_t(each)}, "Link", Id{uint64_t(each - 1)});
     return prefab;
-}
-
-std::string slurp(const files::path& file) {
-    std::ifstream in(file, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-}
-
-void spill(const files::path& file, const std::string& text) {
-    files::create_directories(file.parent_path());
-    std::ofstream(file, std::ios::binary) << text;
 }
 
 struct Lamps {
@@ -544,6 +536,70 @@ TEST_CASE_FIXTURE(Shelf, "a file that prefab.create erased is reported when it c
     spill(file, text);
 
     CHECK(problems() == Lines{at(bulb) + " invalid "});
+}
+
+TEST_CASE_FIXTURE(Shelf, "a prefab.create that can't save its instance leaves the children's files") {
+    put(object(root, "Lamp"));
+    put(object(bulb, "Bulb", root)); // its ID is lower than the top object's
+    const auto file = project().file(scene, bulb);
+    const auto text = slurp(file);
+    auto hub = std::move(orrery::Hub::open(folder, schema, migrations).value());
+
+    // A file put back needs its .tmp, so one that was erased stays erased, as after a kill.
+    auto blocked = file;
+    blocked += ".tmp";
+    files::create_directories(blocked);
+    auto held = project().file(scene, root);
+    held += ".tmp";
+    spill(held, "");
+    {
+        Pin hold(held);
+        CHECK_FALSE(hub->run({"prefab.create", Json::Map{{"from", root.text()}}, "remy"}).ok());
+    }
+
+    CHECK(files::exists(file));
+    CHECK(slurp(file) == text);
+}
+
+TEST_CASE_FIXTURE(Shelf, "an undone prefab.create keeps its instance until every child is back") {
+    put(object(root, "Lamp"));
+    put(object(tall, "Shade", root)); // its ID is higher than the top object's
+    auto hub = std::move(orrery::Hub::open(folder, schema, migrations).value());
+    REQUIRE(hub->run({"prefab.create", Json::Map{{"from", root.text()}}, "remy"}).ok());
+
+    // Set back, so that a write a moment later can't look like the same time.
+    const auto top = project().file(scene, root);
+    files::last_write_time(top, files::last_write_time(top) - std::chrono::hours(1));
+    const auto written = files::last_write_time(top);
+    auto blocked = project().file(scene, tall);
+    blocked += ".tmp";
+    files::create_directories(blocked);
+
+    CHECK_FALSE(hub->run({"undo", Json::Map(), "remy"}).ok());
+    CHECK(files::last_write_time(top) == written);
+
+    files::remove(blocked);
+    CHECK(hub->run({"undo", Json::Map(), "remy"}).ok());
+}
+
+TEST_CASE_FIXTURE(Shelf, "prefab.create, undo and redo stay whole with children either side") {
+    put(object(root, "Lamp"));
+    put(object(bulb, "Bulb", root));
+    put(object(tall, "Shade", root));
+    auto hub = std::move(orrery::Hub::open(folder, schema, migrations).value());
+    const auto before = hub->hash(scene);
+
+    REQUIRE(hub->run({"prefab.create", Json::Map{{"from", root.text()}}, "remy"}).ok());
+    const auto made = hub->hash(scene);
+    CHECK(problems() == Lines{});
+
+    REQUIRE(hub->run({"undo", Json::Map(), "remy"}).ok());
+    CHECK(hub->hash(scene) == before);
+    CHECK(problems() == Lines{});
+
+    REQUIRE(hub->run({"redo", Json::Map(), "remy"}).ok());
+    CHECK(hub->hash(scene) == made);
+    CHECK(problems() == Lines{});
 }
 
 TEST_CASE_FIXTURE(Shelf, "migrating brings a prefab's file up to date") {

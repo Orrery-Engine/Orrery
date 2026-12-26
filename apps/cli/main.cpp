@@ -1,7 +1,9 @@
 // orrery, the command line. With a hub running it sends the command there. With none it opens the project itself, holding
 // the claim when the command writes. Results go to stdout and errors to stderr, both as JSON, and it exits with 0 or 1.
+// capture also exits with 2, when there's no graphics card to take the picture on.
 
 #include "bench/bench.h"
+#include "capture.h"
 #include "command/command.h"
 #include "core/platform.h"
 #include "describe/builtin.h"
@@ -14,6 +16,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <map>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -33,6 +36,7 @@ static const char* const usage =
     "orrery migrate\n"
     "orrery describe [method=<method> | component=<name>]\n"
     "orrery bench [<name> | all]\n"
+    "orrery capture scene=<name or ID> camera=<name or ID> size=<width>x<height> out=<file.png> [tick=<n>]\n"
     "\n"
     "describe lists the methods. A command needs a maker, from --maker or else ORRERY_MAKER, and runs on the project\n"
     "in this folder or one above it. A value that reads as JSON is sent as JSON, so name=123 is a number. To send it\n"
@@ -42,6 +46,7 @@ static const char* const usage =
 struct Typed {
     std::string method, word, maker; // word is new's folder or bench's name
     Json params = Json::Map();
+    std::map<std::string, std::string> words; // each param's value as it was typed, for capture
 };
 
 static Result<Typed> split(int argc, char** argv) {
@@ -70,6 +75,7 @@ static Result<Typed> split(int argc, char** argv) {
             if (key.empty() || typed.params.has(key))
                 return Error{"invalid", key.empty() ? argument : key, "Each param has a name and is given once.", "", argument};
             if (key == "maker") return Error{"invalid", key, "Give the maker with --maker <name> or in ORRERY_MAKER.", "", ""};
+            typed.words[key] = value;
             auto json = parse(value);
             typed.params[key] = json.ok() ? std::move(json.value()) : Json(value);
         }
@@ -235,6 +241,10 @@ int main(int argc, char** argv) {
 
     auto workspace = locate();
     if (!workspace.ok()) return refuse(workspace.error());
+
+    if (typed.method == "capture") {
+        return capture::run(workspace.value(), typed.words, typed.maker, refuse);
+    }
 
     if (validating) {
         auto project = Project::open(workspace.value());
