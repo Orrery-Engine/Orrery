@@ -1,6 +1,6 @@
 # Weighs the editor's letters, its glass and the light on its panels against the approved page's, and
 # puts the two side by side with the page on the left. Both have the command box open first, which dims
-# them alike, and the light is then compared again with it shut. It's a tool and tests nothing:
+# them alike, and the light is then compared again with it shut. Ctrl+K opens ours, as the page's was. It's a tool and tests nothing:
 # somebody reads what it prints and looks at what it saves.
 #   tests/editor/compare.ps1 [-to <folder>] [-pages <folder>]
 # Build first. The pages are the pictures that prototypes/imgui-check/edge.js takes, which are left
@@ -35,8 +35,9 @@ $places = [ordered]@{
 }
 
 # How much lower ours is than the page's, in the page's pixels. The page has the lamp's ID under its
-# name, and ours has the name alone in the middle of the picture.
-$lower = @{ 'Lamp, 17 strong' = 10; 'lamp' = 10 }
+# name, and ours has the name alone in the middle of the picture. Ours also has a row for shadows, with
+# the button that adds a component under it.
+$lower = @{ 'Lamp, 17 strong' = 10; 'lamp' = 10; 'Add component, 13' = 36 }
 
 # Places on the glass with nothing written on them, on the page or on ours.
 $bare = [ordered]@{
@@ -69,11 +70,10 @@ $lights = [ordered]@{
     'gap'     = 200, 1024, 96, 56
 }
 
-# The icons that are in the same place on both: copy, the fold, the axes' link and the plus from
-# the inspector, and the search from the command box.
+# The icons that are in the same place on both: copy, the fold and the axes' link from the inspector,
+# and the search from the command box.
 $icons = @(
-    @(1870, 76, 24, 24), @(1876, 143, 24, 24), @(1622, 247, 24, 24), @(1670, 476, 24, 24),
-    @(640, 140, 24, 24)
+    @(1870, 76, 24, 24), @(1876, 143, 24, 24), @(1622, 247, 24, 24), @(640, 140, 24, 24)
 )
 
 if (-not $pages) {
@@ -223,8 +223,8 @@ $null = New-Item -ItemType Directory -Force $to
 $to = (Resolve-Path $to).ProviderPath
 $editor = "$PSScriptRoot\..\..\build\dev\orrery-editor.exe"
 
-$shut = "$to\shut.script"
-'key Escape' | Set-Content $shut
+$open = "$to\open.script"
+'key Ctrl+K' | Set-Content $open
 
 foreach ($scale in 1.0, 1.5) {
     foreach ($look in 'dark', 'light') {
@@ -233,7 +233,7 @@ foreach ($scale in 1.0, 1.5) {
         $shot = "$to\sheet-$name.png"
 
         $page = Get-Page "page-edge-$look-$percent"
-        Save-Sheet $shot $look $scale @()
+        Save-Sheet $shot $look $scale @('--script', $open)
 
         $theirs = [System.Drawing.Bitmap]::new($page)
         $ours = [System.Drawing.Bitmap]::new($shot)
@@ -276,7 +276,7 @@ foreach ($scale in 1.0, 1.5) {
 
         $shot = "$to\sheet-open-$name.png"
         $page = Get-Page "page-open-$look-$percent"
-        Save-Sheet $shot $look $scale @('--script', $shut)
+        Save-Sheet $shot $look $scale @()
 
         $theirs = [System.Drawing.Bitmap]::new($page)
         $ours = [System.Drawing.Bitmap]::new($shot)
