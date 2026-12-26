@@ -93,6 +93,29 @@ TEST_CASE("a name is free again once its editor has been gone three seconds") {
     CHECK(presence.join("alex", 9.0) == "alex");
 }
 
+TEST_CASE("an editor that opens under a name just let go keeps only its slot") {
+    Presence presence;
+    orrery::Random ids(1);
+    const Id object = Id::make(Id::Kind::object, ids);
+    presence.say("kit", "", 0.0);
+    presence.tell("alex", {}, camera(), {object}, 0.0);
+    presence.touched("alex", {}, object, 0.0);
+    presence.say("alex", "moving the lamps", 0.0);
+
+    // Four seconds on, the first alex is still listed.
+    CHECK(presence.join("alex", 4.0) == "alex");
+
+    const auto alex = presence.list(4.0).front();
+    CHECK(alex.slot == 1);
+    CHECK(alex.selection.empty());
+    CHECK(alex.trail.empty());
+    CHECK(alex.saying.empty());
+    CHECK(alex.age == 0);
+
+    // The name is held again from the join.
+    CHECK(presence.join("alex", 6.0) == "alex 2");
+}
+
 TEST_CASE("saying or selecting something doesn't hold a name") {
     Presence presence;
     presence.tell("alex", {}, {}, {}, 0.0);

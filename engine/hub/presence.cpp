@@ -27,7 +27,11 @@ std::string Presence::join(const std::string& maker, double now) {
         name = maker + " " + std::to_string(number);
     }
 
-    heard(name, now).held = now;
+    // Somebody of that name may have closed a moment ago and still be listed. What they said and where
+    // they were isn't true of the one who just opened.
+    Maker& joined = heard(name, now);
+    joined = Maker{.slot = joined.slot, .heard = now, .held = now};
+
     return name;
 }
 

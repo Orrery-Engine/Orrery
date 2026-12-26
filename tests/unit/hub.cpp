@@ -2212,10 +2212,11 @@ TEST_CASE_FIXTURE(Desk, "an undo or a redo puts its maker at the object it chang
 
 TEST_CASE_FIXTURE(Desk, "a join under a name that's taken leaves that maker's notices") {
     open();
-    REQUIRE(call("alex", "presence.join").ok());
     REQUIRE(call("alex", "object.set", setting(lamp, "light.lumens", "450")).ok());
     REQUIRE(call("remy", "object.delete", idOnly(lamp)).ok());
 
+    // No save comes between the two joins, as a slow one could outlast the hold on the name.
+    REQUIRE(call("alex", "presence.join").value()["maker"] == Json("alex"));
     const auto second = call("alex", "presence.join").value();
     CHECK(second["maker"] == Json("alex 2"));
     CHECK(second["slot"] == Json(2));
