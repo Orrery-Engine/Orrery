@@ -14,16 +14,26 @@ constexpr size_t selectionLimit = 256;
 constexpr size_t sayingLimit = 120;
 
 
-// The first of maker, maker 2, maker 3 and so on that nobody holds.
+// The first of maker, maker 2, maker 3 and so on that no editor holds and no agent works under.
 std::string Presence::join(const std::string& maker, double now) {
-    auto held = [&](const std::string& name) {
+    auto taken = [&](const std::string& name) {
         const auto found = makers.find(name);
+        if (found == makers.end()) {
+            return false;
+        }
 
-        return found != makers.end() && now - found->second.held <= cameraLife;
+        const Maker& other = found->second;
+        const bool held = now - other.held <= cameraLife;
+
+        // Somebody heard from this long after a camera last held the name has no camera, which is an
+        // agent. An editor tells its camera every second, so one that closed was last heard close to it.
+        const bool working = now - other.heard <= markerLife && other.heard - other.held > cameraLife;
+
+        return held || working;
     };
 
     std::string name = maker;
-    for (int number = 2; held(name); number++) {
+    for (int number = 2; taken(name); number++) {
         name = maker + " " + std::to_string(number);
     }
 

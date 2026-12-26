@@ -58,7 +58,8 @@ static const std::map<std::string, Own, std::less<>> own = {
       false}},
     {"presence.join",
      {"Gives the name an editor is to go by, and its slot. An editor calls this once when it opens and uses that name from then "
-      "on. It has to tell a camera at least every 3 seconds from the join, or the name can be given to somebody else.",
+      "on. It has to tell a camera at least every 3 seconds from the join, or the name can be given to somebody else. A maker "
+      "with no camera, such as an agent, keeps its name from editors for 30 seconds after it was last heard from.",
       {},
       false}},
     {"presence.list",
