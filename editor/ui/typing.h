@@ -66,8 +66,8 @@ std::optional<Place> place();
 std::optional<Box> arrived();
 
 
-// How many seconds a caret is lit and then dark, or 0 for one that never blinks. It's told at each
-// frame, as a person can change it in Windows.
+// How many seconds a caret stays lit, and then as long again dark, or 0 for one that never blinks.
+// It's told at each frame, as a person can change it in Windows.
 void pace(double blink);
 
 

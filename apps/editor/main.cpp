@@ -45,7 +45,7 @@ constexpr double asleep = 3600;
 // The time that a script's changes are put down to, or its pictures would differ each time.
 constexpr const char* scriptTime = "14:33:00";
 
-// Seconds that a script's caret is lit and then dark, which is what Windows starts out with, near
+// Seconds that a script's caret stays lit, and then as long again dark, which is what Windows starts out with, near
 // enough. A person can change theirs, and the pictures would differ.
 constexpr double scriptBlink = 0.5;
 
@@ -451,6 +451,8 @@ static int run(const Typed& typed, std::span<const ui::script::Step> script) {
         Json panel = Json::Map{{"inputs", sheet.heard}, {"lamp", lamp}, {"moving", moving}, {"typing", typing}};
         Json state = Json::Map{{"panels", Json::Map{{"sheet", panel}}}};
         std::printf("%s", write(state).c_str());
+        // A window's thread can still be running as the program ends, and the text would be lost.
+        std::fflush(stdout);
     }
 
     return fine;

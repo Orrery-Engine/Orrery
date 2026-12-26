@@ -39,7 +39,7 @@ uint64_t memory();        // this process's working set, in bytes
 double now();             // seconds on a monotonic clock
 
 bool animated(); // whether Windows has its animations turned on, and true when it can't say
-double blink();  // seconds a caret is lit and then dark, or 0 for one that never blinks
+double blink();  // seconds a caret stays lit, and then as long again dark, or 0 for one that never blinks
 
 // Fills bytes from the system's secure generator, for what nobody may guess. Random in core/random.h is for replays.
 Result<Ok> random(std::span<uint8_t> bytes);
