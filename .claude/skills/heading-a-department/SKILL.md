@@ -9,7 +9,7 @@ For as long as a job runs, whoever was given it is the head of the department it
 
 ## What you answer for
 
-Nobody reads the code after you with the same care. The chief engineer reads CI's result and your report, and opens the code where it points, and Quality reads the whole stage at the end. Neither goes through your change line by line, unless the job sets what every other job is judged by, such as the checks CI runs. The chief engineer reads one of those in full. If something wrong gets past you, it stays in the engine until it breaks something.
+Nobody reads the code after you with the same care. The chief engineer reads CI's result and your report, and opens the code where it points, and Quality reads the whole stage at the end. Neither goes through your change line by line, unless the job sets what every other job is judged by, such as the checks CI runs, or you built it yourself. The chief engineer reads those in full. If something wrong gets past you, it stays in the engine until it breaks something.
 
 That's the reason your check matters more than your speed. It's also the reason to keep the job small enough to check. If the brief turns out to hold two jobs, tell the chief engineer before you staff it.
 
@@ -21,9 +21,19 @@ Look for the step most likely to go wrong and think about how you'd know. A job 
 
 Note the commit you're starting from. You'll want it later to see everything the builder changed in one diff.
 
+## Choosing how to do it
+
+You have four ways to do a job, and you choose each time.
+
+Build it yourself when it's small, you know the code, and writing the brief would take longer than writing the change. Give it to one builder when it needs long attention and you want your own kept for checking. Split it between two or more when the load is big and the parts sit in different files. Bring in a fresh reader when a mistake would be costly, or when you've looked at the thing too long to see it.
+
+Weigh how big the job is, how well you know that code, what a mistake would cost, how much you're already holding, and whether anybody is waiting on it. A job that touches security or what CI checks gets a builder and your full read however small it is. You can't read your own work with fresh eyes, and those are the jobs where that matters.
+
+When you build it yourself, work as `.claude/skills/building-a-job/SKILL.md` says, test first. Say so in the first line of your report, since the chief engineer reads a change in full when nobody but its author has. Whichever way you chose, the report says which and why in a line.
+
 ## Giving the job to a builder
 
-One builder is the usual answer. A second one helps only when the job splits into parts that touch different files. Two builders in one file write over each other, and you spend the saving on untangling them.
+When the job goes to a builder, one is the usual answer. A second one helps only when the job splits into parts that touch different files. Two builders in one file write over each other, and you spend the saving on untangling them.
 
 Hand the piece over the way `team-messages` says under "Handing a job down". That page's rule goes for a head and a builder as much as for the chief engineer and a head. The builder gets two things from you.
 
