@@ -20,14 +20,18 @@ struct Instance {
 
 // The outline an object is inside of: its own, or else that of the nearest object above it that has
 // one. 0 when there's none.
-static uint32_t within(const std::map<Id, uint32_t>& numbers, Id object, const Placed& placed) {
-    if (auto own = numbers.find(object); own != numbers.end()) {
-        return own->second;
-    }
-
-    for (Id each : placed.above) {
-        if (auto found = numbers.find(each); found != numbers.end()) {
+static uint32_t within(const std::map<Id, uint32_t>& numbers, const Scene& scene, Id object) {
+    while (object) {
+        if (auto found = numbers.find(object); found != numbers.end()) {
             return found->second;
+        }
+
+        if (auto placed = scene.objects.find(object); placed != scene.objects.end()) {
+            object = placed->second.parent;
+        } else if (auto bare = scene.bare.find(object); bare != scene.bare.end()) {
+            object = bare->second;
+        } else {
+            object = Id{};
         }
     }
 
@@ -106,7 +110,7 @@ Result<Ok> outlines(nvrhi::IDevice& device,
     // The outlined objects of each model, as each model is drawn once with all of them.
     std::map<Id, std::vector<std::pair<const Mat4*, uint32_t>>> groups;
     for (const auto& [object, placed] : scene.objects) {
-        uint32_t number = within(numbers, object, placed);
+        uint32_t number = within(numbers, scene, object);
         if (number && scene.shapes.at(placed.model).vertices) {
             groups[placed.model].push_back({&placed.pose, number});
         }

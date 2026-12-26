@@ -108,17 +108,17 @@ Id Scene::read(const World& world, Id object) {
         before = held->second.model;
         objects.erase(held);
     }
+    bare.erase(object);
 
     const Mesh* mesh = world.has(object) ? world.read<Mesh>(object) : nullptr;
     Id after = mesh ? mesh->model : Id{};
     if (after) {
-        std::vector<Id> above;
-        for (Id each = world.parent(object); each; each = world.parent(each)) {
-            above.push_back(each);
-        }
-
-        objects.emplace(object, Placed{after, pose(world, object), std::move(above)});
+        objects.emplace(object, Placed{after, pose(world, object), world.parent(object)});
         shapes.try_emplace(after);
+    } else if (world.has(object)) {
+        if (Id parent = world.parent(object)) {
+            bare.emplace(object, parent);
+        }
     }
 
     return before == after ? Id{} : before;
@@ -174,6 +174,7 @@ void Scene::refresh(nvrhi::IDevice& device, nvrhi::ICommandList& commands, const
     }
 
     objects.clear();
+    bare.clear();
     suns.clear();
     for (Id object : world.all()) {
         read(world, object);

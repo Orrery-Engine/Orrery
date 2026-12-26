@@ -525,6 +525,26 @@ TEST_CASE_FIXTURE(Marked, "a parent with no mesh is "
 }
 
 
+TEST_CASE_FIXTURE(Marked, "a parent with no mesh joins an outline when it's moved under it, and "
+                          "leaves with it" *
+                              doctest::skip(!gpu())) {
+    Id outlined = level.box(Id{}, {});
+    Id parent = level.box(Id{}, {});
+    Id child = square(-5, -5, 11, 11);
+    REQUIRE(level.world.reparent(child, parent).ok());
+    open();
+    picture(ahead());
+
+    REQUIRE(level.world.reparent(parent, outlined).ok());
+    renderer->changed(level.world, std::vector<Id>{parent});
+    CHECK(colour(ringed({{outlined, red}}), middle - 6, centre) == pureRed);
+
+    REQUIRE(level.world.reparent(parent, Id{}).ok());
+    renderer->changed(level.world, std::vector<Id>{parent});
+    CHECK(colour(ringed({{outlined, red}}), middle - 6, centre) == blank);
+}
+
+
 TEST_CASE_FIXTURE(Marked, "a child moved to another parent "
                           "leaves the first one's outline" *
                               doctest::skip(!gpu())) {

@@ -80,11 +80,11 @@ struct Sun {
 };
 
 
-// An object with a model, its pose in the world, and everything it's under, the nearest first.
+// An object with a model, its pose in the world, and what it's under, empty at the top.
 struct Placed {
     Id model;
     Mat4 pose;
-    std::vector<Id> above;
+    Id parent;
 };
 
 
@@ -106,6 +106,10 @@ struct Scene {
     std::map<Id, Placed> objects; // by the object's ID
     std::map<Id, Shape> shapes;   // by the model's ID
     std::map<Id, Sun> suns;       // by the object's ID
+
+    // What each object with no mesh is under, for those that are under something. With the parents
+    // in objects, it's the way up from anything that's drawn, for an outline to walk.
+    std::map<Id, Id> bare;
 
     // Where each object of a frame is, which every draw writes again. It grows when there are more
     // objects, and bound is made again with it.
