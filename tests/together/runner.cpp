@@ -858,6 +858,21 @@ TEST_CASE_FIXTURE(Workspace, "a linked run names an object the hub couldn't load
     CHECK(alone.exit == 0);
     REQUIRE(alone.out["problems"].asList().size() >= 2);
     CHECK(linked.out["problems"] == alone.out["problems"]);
+
+    // orrery-hub looks through the folder again as it starts. That words a child's problem its own way and can change the
+    // order, so from here only the files are compared.
+    serving.hub->rescan();
+    auto again = run("scene=Room ticks=2 sample hub --maker remy");
+
+    const auto files = [](const Ran& ran) {
+        std::multiset<std::string> named;
+        for (const auto& problem : ran.out["problems"].asList()) {
+            named.insert(problem["file"].asText());
+        }
+        return named;
+    };
+    CHECK(again.exit == 0);
+    CHECK(files(again) == files(alone));
 }
 
 

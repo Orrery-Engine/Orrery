@@ -10,6 +10,8 @@
 
 #include <doctest/doctest.h>
 #include <httplib.h>
+// A macro of Windows' own, which httplib.h brings in. It would stand in for any name spelled so.
+#undef small
 
 #include <atomic>
 #include <chrono>
@@ -23,6 +25,9 @@
 #include <system_error>
 #include <thread>
 #include <vector>
+
+// In s, how long a runner gets to do the thing a test waits for. A loaded laptop has taken over twenty.
+constexpr double hang = 60;
 
 inline const std::string token = "these-words-stand-in-for-a-token";
 inline const std::filesystem::path root = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path();
@@ -153,11 +158,11 @@ struct Serving {
         return orrery::ask(port, token, {method, params, "kit"}).value();
     }
 
-    // Waits until the runner has been given the scene, and gives up after twenty seconds. That it has
+    // Waits until the runner has been given the scene, or gives up. That it has
     // asked for something isn't enough, as it asks for status first, and an edit made then would
     // already be in the scene it reads.
     void await() const {
-        const auto deadline = orrery::platform::now() + 20;
+        const auto deadline = orrery::platform::now() + hang;
         while (reads == 0 && orrery::platform::now() < deadline) {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
