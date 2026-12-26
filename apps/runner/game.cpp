@@ -24,10 +24,7 @@ Result<Id> named(const Project& project, const std::string& scene, const Migrati
 
 // A game with nothing in its world yet, its components registered and its settings checked.
 static std::unique_ptr<Game> blank(const Project& project, Replay replay, bool sampled, const Migrations& migrations) {
-    const Json settings = project.settings("simulation", migrations);
-    const auto rate = static_cast<int>(settings["tickRate"].asInt());
-
-    auto game = std::make_unique<Game>(migrations, std::move(replay), rate);
+    auto game = std::make_unique<Game>(migrations, std::move(replay));
     builtin(game->schema);
     if (sampled) {
         sample(game->schema, game->sim);

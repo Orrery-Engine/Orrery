@@ -67,7 +67,7 @@ Replay record(uint64_t seed, bool edited = true) {
     Game game(seed);
     crowd(game);
     orrery::Random random(9);
-    Replay replay{Id::make(Id::Kind::scene, random), seed, 600, {}, ""};
+    Replay replay{Id::make(Id::Kind::scene, random), seed, 60, 600, {}, ""};
     replay.start = orrery::hex(orrery::hash(game.world));
 
     while (game.sim.tick() < replay.ticks) {
@@ -227,9 +227,25 @@ TEST_CASE("the largest seed there is comes back from a replay file unchanged") {
     CHECK(read.value().seed == std::numeric_limits<uint64_t>::max());
 }
 
+TEST_CASE("a tick rate other than 60 comes back from a replay file") {
+    auto replay = record(5);
+    replay.tickRate = 30;
+
+    auto read = orrery::readReplay(orrery::writeReplay(replay).value());
+
+    REQUIRE(read.ok());
+    CHECK(read.value().tickRate == 30);
+}
+
+TEST_CASE("a replay file says its tick rate even when the rate is 60") {
+    auto text = orrery::writeReplay(record(5)).value();
+
+    CHECK(text.find("\"tickRate\": 60") != std::string::npos);
+}
+
 TEST_CASE("a recording is refused only when it's too long to be read back") {
     orrery::Random random(9);
-    Replay replay{Id::make(Id::Kind::scene, random), 1, 10, {}, "0123456789abcdef"};
+    Replay replay{Id::make(Id::Kind::scene, random), 1, 60, 10, {}, "0123456789abcdef"};
     const auto renamed = set(ids(1)[0], "name", std::string(longName, 'a'));
     replay.start = replay.hash;
 
@@ -246,8 +262,8 @@ TEST_CASE("a recording is refused only when it's too long to be read back") {
 }
 
 TEST_CASE("a replay file with something wrong in it is refused where the fault is") {
-    const std::string good =
-        R"("scene": "s_000000000001", "seed": 1, "ticks": 10, "hash": "0123456789abcdef", "start": "fedcba9876543210")";
+    const std::string good = R"("scene": "s_000000000001", "seed": 1, "tickRate": 60, "ticks": 10, )"
+                             R"("hash": "0123456789abcdef", "start": "fedcba9876543210")";
     auto file = [&](const std::string& frames) { return "{" + good + ", \"frames\": " + frames + "}"; };
     // The good file with one of its values swapped.
     auto with = [&](const std::string& from, const std::string& to) {
@@ -272,6 +288,10 @@ TEST_CASE("a replay file with something wrong in it is refused where the fault i
         {with("s_000000000001", "e_000000000001"), "invalid", "scene"},
         {with("\"scene\": \"s_000000000001\", ", ""), "invalid", "scene"},
         {with("\"seed\": 1", "\"seed\": 1.5"), "mismatch", "seed"},
+        {with("\"tickRate\": 60, ", ""), "invalid", "tickRate"},
+        {with("\"tickRate\": 60", "\"tickRate\": 59.5"), "mismatch", "tickRate"},
+        {with("\"tickRate\": 60", "\"tickRate\": 0"), "range", "tickRate"},
+        {with("\"tickRate\": 60", "\"tickRate\": 2147483648"), "range", "tickRate"},
         {with("\"ticks\": 10", "\"ticks\": -1"), "range", "ticks"},
         {with("0123456789abcdef", "0123456789ABCDEF"), "invalid", "hash"},
         {with("0123456789abcdef", "0123"), "invalid", "hash"},
@@ -302,6 +322,14 @@ TEST_CASE("a replay file with something wrong in it is refused where the fault i
         CHECK(read.error().path == fault.path);
         CHECK_FALSE(read.error().detail.empty());
     }
+}
+
+TEST_CASE("a recording with no tick rate says to record the run again") {
+    const auto read = orrery::readReplay(R"({"scene": "s_000000000001", "seed": 1, "ticks": 10, "frames": {},)"
+                                         R"( "hash": "0123456789abcdef", "start": "fedcba9876543210"})");
+
+    REQUIRE_FALSE(read.ok());
+    CHECK(read.error().detail == "The recording was made before recordings kept their tick rate. Record the run again.");
 }
 
 TEST_CASE("an object that wanders past its bound says so once") {
@@ -365,7 +393,7 @@ TEST_CASE("a prefab made and placed in one tick goes in, and a replay does the s
     Game again;
     wanderer(again.world, made[0]);
     const auto began = orrery::hex(orrery::hash(again.world));
-    const Replay replay{Id::make(Id::Kind::scene, random), 1, 1, {{0, {{}, {make, place}}}}, "", began};
+    const Replay replay{Id::make(Id::Kind::scene, random), 1, 60, 1, {{0, {{}, {make, place}}}}, "", began};
 
     CHECK(orrery::play(again.sim, replay).value() == live.sim.hash());
     CHECK(again.world.has(made[1]));

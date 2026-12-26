@@ -360,6 +360,38 @@ TEST_CASE_FIXTURE(Workspace, "a refused tick rate is listed, and the run goes at
     CHECK(usual.out["hash"] != slower.out["hash"]);
 }
 
+TEST_CASE_FIXTURE(Workspace, "a recording keeps its own rate when the project's has changed") {
+    const auto setRate = [this](const std::string& rate) {
+        const auto text = "{\n  \"tickRate\": " + rate + ",\n  \"v\": 1\n}\n";
+        spit(folder / "settings" / "simulation.json", text);
+    };
+
+    for (const std::string made : {"60", "30"}) {
+        const std::string now = made == "60" ? "30" : "60";
+        CAPTURE(made);
+
+        setRate(made);
+        auto recorded = run("scene=Room ticks=120 seed=5 sample record=" + quoted("run.replay"));
+        REQUIRE(recorded.exit == 0);
+        auto unchanged = run("sample replay=" + quoted("run.replay"));
+        CHECK(unchanged.out["problems"] == Json(Json::List()));
+
+        setRate(now);
+        auto played = run("sample replay=" + quoted("run.replay"));
+
+        CHECK(played.exit == 0);
+        CHECK(played.out["hash"] == recorded.out["hash"]);
+        REQUIRE(played.out["problems"].asList().size() == 1);
+        const auto& problem = played.out["problems"][0];
+        CHECK(problem["file"] == Json("settings/simulation.json"));
+        CHECK(problem["line"] == Json(0));
+        CHECK(problem["code"] == Json("mismatch"));
+        CHECK(problem["path"] == Json("tickRate"));
+        CHECK(problem["detail"] == Json("The recording was made at " + made + " ticks a second, so it plays back at " + made +
+                                        " and not at the project's " + now + "."));
+    }
+}
+
 TEST_CASE_FIXTURE(Workspace, "a level with instances runs, plays back and gives one hash every time") {
     saveStand(folder, {{"transform", Json::Map()}, {"light", Json::Map()}, {"velocity", Json::Map()}, {"wander", Json::Map()}});
     saveInstance(folder, left, 100.0);

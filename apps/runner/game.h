@@ -28,8 +28,9 @@ struct Game {
     std::vector<Problem> problems;
     std::optional<uint64_t> seq; // the hub's, that a linked run started from
 
-    Game(const Migrations& migrations, Replay replay, int tickRate)
-        : commands(schema, migrations, prefabs), sim(world, commands, prefabs, replay.seed, tickRate), recording(std::move(replay)) {}
+    Game(const Migrations& migrations, Replay replay)
+        : commands(schema, migrations, prefabs), sim(world, commands, prefabs, replay.seed, replay.tickRate), recording(std::move(replay)) {
+    }
 };
 
 
