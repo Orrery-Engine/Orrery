@@ -1,7 +1,7 @@
 // orrery-run runs a scene's game with no window, alone or following a running hub, takes the captures asked of it and draws
 // saved shaders again. It prints what happened to stdout and errors to stderr, both as JSON. It exits with 0, with 1 when it
 // can't do what was asked, with 2 when there's no graphics card to draw on, and with 3 when a recording had to stop early.
-// What Direct3D's debug layer said about a capture goes to stderr as it is, and turns a 0 into a 1.
+// What Direct3D's debug layer said about a capture or a reload goes to stderr as it is, and turns a 0 into a 1.
 
 #include "capture.h"
 #include "follow.h"
@@ -66,7 +66,7 @@ static const char* const usage = "orrery-run <workspace> scene=<name or ID> tick
                                  "reload prints a line when it's ready, then looks for saved shaders four times a second. It prints a\n"
                                  "line for a frame drawn with one, or for one that won't compile. With no graphics card for either, the\n"
                                  "exit code is 2.\n"
-                                 "With ORRERY_GRAPHICS_DEBUG=1, what Direct3D says of a capture is printed and fails the run.\n";
+                                 "With ORRERY_GRAPHICS_DEBUG=1, what Direct3D says of either is printed and fails the run.\n";
 
 // What somebody typed.
 struct Typed {
@@ -550,8 +550,8 @@ int main(int argc, char** argv) {
     int code = run(typed.value(), project.value(), migrations);
 
     // Asked once run has returned and closed the renderer, as the debug layer then reports what's
-    // still alive. Only of a run with captures, as asking can load Direct3D.
-    if (typed.value().shots) {
+    // still alive. Only of a run that draws, as asking can load Direct3D.
+    if (typed.value().shots || typed.value().reload) {
         for (const auto& message : render::direct3d::said()) {
             std::fprintf(stderr, "%s\n", message.c_str());
 
