@@ -9,10 +9,10 @@ $build = "$PSScriptRoot\..\build\dev"
 # These have to start on a machine with no graphics card, as CI is one.
 $plain = 'orrery-hub', 'orrery'
 # These link render or window.
-$drawing = 'orrery-run', 'orrery-editor', 'runtimeTests', 'graphicsTests', 'gpuTests'
+$drawing = 'orrery-run', 'orrery-editor', 'runtimeTests', 'graphicsTests', 'captureTests', 'gpuTests'
 # These have to start where a graphics DLL is missing, to say that they can't draw. So they load
 # none until it's first used.
-$late = @('orrery-editor')
+$late = 'orrery-run', 'orrery-editor'
 # slang.dll only passes calls on to slang-compiler.dll, so a program could name either.
 $graphics = 'slang.dll', 'slang-compiler.dll', 'dxcompiler.dll', 'd3d12.dll', 'dxgi.dll', 'SDL3.dll'
 # SDL is built static, so a program that uses it loads no SDL3.dll. What it was linked from

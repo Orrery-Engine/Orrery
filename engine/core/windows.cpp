@@ -8,6 +8,7 @@
 #include <bcrypt.h>
 #include <objbase.h>
 #include <psapi.h>
+#include <shlobj_core.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 
@@ -147,6 +148,49 @@ Result<Ok> overwrite(const std::filesystem::path& file, std::string_view text, s
     }
 
     return Ok{};
+}
+
+
+// ORRERY_CACHE is asked for in wide letters, as a folder's name can hold ones that the narrow calls
+// lose.
+Result<std::filesystem::path> cache() {
+    // Asked for its length first, which is nothing when it isn't set.
+    std::wstring named(GetEnvironmentVariableW(L"ORRERY_CACHE", nullptr, 0), L'\0');
+    if (!named.empty()) {
+        auto size = static_cast<DWORD>(named.size());
+        named.resize(GetEnvironmentVariableW(L"ORRERY_CACHE", named.data(), size));
+    }
+    // Set to nothing counts as not set.
+    if (!named.empty()) {
+        return std::filesystem::path(named);
+    }
+
+    wchar_t* local = nullptr;
+    HRESULT found = SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local);
+    // Freed whether or not the call worked, as Windows asks.
+    std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> held(local, CoTaskMemFree);
+    if (FAILED(found)) {
+        return Error{"notFound", "cache",
+                     "Windows didn't say where your local application data is. Set ORRERY_CACHE to "
+                     "a folder for the cache.",
+                     "", "Windows status " + std::to_string(static_cast<uint32_t>(found))};
+    }
+
+    return std::filesystem::path(local) / "Orrery" / "cache";
+}
+
+// The running program's own path. A path that fills the buffer was cut short, and can be far longer
+// than MAX_PATH.
+std::filesystem::path executable() {
+    std::wstring program(MAX_PATH, L'\0');
+    DWORD length = GetModuleFileNameW(nullptr, program.data(), DWORD(program.size()));
+    while (length == program.size()) {
+        program.resize(program.size() * 2);
+        length = GetModuleFileNameW(nullptr, program.data(), DWORD(program.size()));
+    }
+    program.resize(length);
+
+    return program;
 }
 
 
