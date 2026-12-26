@@ -40,7 +40,7 @@ function Test-Inside($commit, $other) {
 
 # What GitHub knows of a pull request: its last commit, its issue lines, how its own tests went, and
 # every reason it can't be joined.
-function Get-Member($number) {
+function Read-Member($number) {
     $fields = 'number,title,body,state,isDraft,baseRefName,headRefOid'
     $pull = Get-Answer 'pr', 'view', $number, '--json', $fields
     $faults = [Collections.Generic.List[string]]::new()
@@ -124,7 +124,7 @@ try {
     }
     if ($numbers.Count -lt 2) { throw 'Joining takes two or more pull requests.' }
 
-    $members = @($numbers | ForEach-Object { Get-Member $_ })
+    $members = @($numbers | ForEach-Object { Read-Member $_ })
     $refused = @(foreach ($member in $members) {
             foreach ($fault in $member.faults) { "Pull request $($member.number): $fault." }
         })
