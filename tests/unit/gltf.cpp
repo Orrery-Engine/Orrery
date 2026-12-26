@@ -43,14 +43,26 @@ static std::string slurp(const files::path& file) {
 }
 
 
+// The folder spill writes in, deleted when the program ends. Its name isn't the one earlier builds
+// left behind, so that a process ID used again can't take one of those with it.
+struct Spilled {
+    files::path folder = files::temp_directory_path() / ("orrery spill " + std::to_string(orrery::platform::pid()));
+
+    ~Spilled() {
+        std::error_code ignored;
+        files::remove_all(folder, ignored);
+    }
+};
+
+
 // Writes a file of this test's own and gives back where it is.
 static files::path spill(const std::string& bytes, const char* name = "model.gltf") {
-    auto own = "orrery gltf " + std::to_string(orrery::platform::pid());
-    auto folder = files::temp_directory_path() / own;
-    files::create_directories(folder);
-    std::ofstream(folder / name, std::ios::binary) << bytes;
+    static const Spilled spilled;
 
-    return folder / name;
+    files::create_directories(spilled.folder);
+    std::ofstream(spilled.folder / name, std::ios::binary) << bytes;
+
+    return spilled.folder / name;
 }
 
 
@@ -583,7 +595,7 @@ struct Folders {
     Folders() {
         static int made = 0;
         auto own = "orrery named " + std::to_string(orrery::platform::pid());
-        root = files::temp_directory_path() / own / std::to_string(made++);
+        root = files::temp_directory_path() / (own + " " + std::to_string(made++));
         model = root / "model";
         files::remove_all(root);
         files::create_directories(model);

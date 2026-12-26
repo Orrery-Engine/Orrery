@@ -7,8 +7,8 @@
 
 namespace orrery::ui::sample {
 
-// A panel resting on the backdrop: its shadow, the line round it and its face.
-void panel(const Pen& pen, const Box& box);
+// A panel resting on the backdrop: its shadow, the line round it and its face, lit by the view.
+void panel(const Pen& pen, const Box& box, const Box& view);
 
 
 // The title a panel opens with, and something quieter after it.

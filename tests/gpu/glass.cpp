@@ -1,10 +1,9 @@
-// The sample's glass, with the room's picture still under it and then moving.
+// The sample's command box: its glass over the room's picture, the keys that open and shut it, and
+// where it stays when the window scrolls.
 #include "editor.h"
 
-#include <cstdlib>
-#include <filesystem>
-#include <fstream>
-#include <string>
+#include <algorithm>
+#include <cstddef>
 
 using namespace orrery;
 
@@ -16,17 +15,27 @@ struct Bare {
 };
 
 
-// The sheet once a script has been played.
-Picture played(const Temporary& folder, const std::string& script) {
-    std::filesystem::create_directories(folder.path);
-    auto steps = folder.path / "test.script";
-    auto shot = folder.path / "test.png";
-    std::ofstream(steps, std::ios::binary) << script;
+// The name of the box's first offer, in a window of 1280 by 650.
+struct Offer {
+    int left = 395, top = 165, right = 500, bottom = 200;
+};
 
-    auto ended = edit({"--sheet", "--size", "1920x1080", "--script", platform::spell(steps), "--shot", platform::spell(shot)});
-    INFO(ended.printed);
-    REQUIRE(ended.code == 0);
-    return saved(shot);
+
+// Which pixels of the first offer have something written on them. The glass under them is darker.
+std::vector<bool> written(const Picture& picture) {
+    // The least of a pixel's three colours, where the letters are almost white.
+    constexpr int white = 150;
+
+    Offer offer;
+    std::vector<bool> marks;
+
+    for (int y = offer.top; y < offer.bottom; y++) {
+        for (int x = offer.left; x < offer.right; x++) {
+            marks.push_back(std::ranges::min(colour(picture, x, y)) > white);
+        }
+    }
+
+    return marks;
 }
 
 
@@ -60,4 +69,45 @@ TEST_CASE("the glass follows what moves under it" * doctest::skip(!gpu())) {
     auto still = played(folder, "wait 1000\n");
     auto later = played(folder, "wait 1200\n");
     CHECK(changed(still, later) == 0);
+}
+
+
+TEST_CASE("Esc shuts the command box, and a second Esc leaves it shut" * doctest::skip(!gpu())) {
+    Temporary folder{L"orrery glass"};
+    auto open = played(folder, "wait 100\n");
+    auto shut = played(folder, "key Escape\n");
+    auto still = played(folder, "key Escape\nkey Escape\n");
+
+    CHECK(changed(open, shut) > 1000);
+    CHECK(changed(shut, still) == 0);
+}
+
+
+TEST_CASE("Ctrl+K shuts the command box and opens it again" * doctest::skip(!gpu())) {
+    Temporary folder{L"orrery glass"};
+    auto open = played(folder, "wait 100\n");
+    auto shut = played(folder, "key Ctrl+K\n");
+    auto again = played(folder, "key Ctrl+K\nkey Ctrl+K\n");
+
+    CHECK(changed(open, shut) > 1000);
+    CHECK(changed(open, again) == 0);
+}
+
+
+TEST_CASE("the command box stays where it is when the window scrolls" * doctest::skip(!gpu())) {
+    Temporary folder{L"orrery glass"};
+    auto before = written(played(folder, "point 640 300\n", "1280x650"));
+    auto after = written(played(folder, "point 640 300\nwheel -5\n", "1280x650"));
+
+    auto letters = std::ranges::count(before, true);
+    REQUIRE(letters > 50);
+
+    // What's behind the glass has moved, and that changes the faintest edge of a letter.
+    int moved = 0;
+    for (size_t index = 0; index < before.size(); index++) {
+        if (before[index] != after[index]) {
+            moved++;
+        }
+    }
+    CHECK(moved < letters / 5);
 }

@@ -60,7 +60,7 @@ A new folder in the engine needs a line in `$allowed` in `.github/scripts/rules.
 
 The job summary counts the cases of every test ctest runs whose name ends in `Tests`, and of `gpu`. A new test program named that way needs no line in `summary.ps1`, and none in `reach.ps1`.
 
-A change in a new folder at the top of the repo gets built, unless it's only Markdown. That stays so until somebody lists the folder in `.github/scripts/builds.ps1` among the things that can't change the build.
+A change in a new folder at the top of the repo gets built, unless it's only Markdown. That stays so until somebody lists the folder in `.github/scripts/builds.ps1` among the things that can't change the build. A CMake file outside `prototypes` can't name anything on that list, and `tests/rules.ps1` fails if one does. It follows paths from the top of the repo or the file's own folder, and not one held in another variable.
 
 A new version of an action arrives as a pull request from Dependabot, once a month and at least a week after the release. It doesn't have to name an issue. If it changes `ci-build.yml`, it costs a Windows build.
 

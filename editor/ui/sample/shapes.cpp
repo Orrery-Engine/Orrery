@@ -1,6 +1,7 @@
 // Panels, their headers and the names of keys.
 #include "ui/sample/shapes.h"
 
+#include "ui/light.h"
 #include "ui/look.h"
 #include "ui/shadow.h"
 #include "ui/text.h"
@@ -20,12 +21,9 @@ constexpr float keySide = 4;
 constexpr float keyRound = 5;
 
 
-void sample::panel(const Pen& pen, const Box& box) {
-    float hair = pen.hair();
-
+void sample::panel(const Pen& pen, const Box& box, const Box& view) {
     shadow::draw(pen, box, look::wide, pen.look.resting);
-    pen.fill(box, look::wide, pen.look.edge);
-    pen.fill(box.inset(hair), look::wide - hair, pen.look.panel);
+    light::face(pen, box, view);
 }
 
 
