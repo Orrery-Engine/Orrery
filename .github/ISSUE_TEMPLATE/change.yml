@@ -2,6 +2,13 @@ name: Design change
 description: A change to the approved design. The director decides it.
 labels: [change, director]
 body:
+    - type: input
+      id: part
+      attributes:
+          label: Part
+          description: The part of Orrery it's about, in a word or two, such as Hub, Editor, Renderer or CI. The title starts with the same word and a colon.
+      validations:
+          required: true
     - type: markdown
       attributes:
           value: |
