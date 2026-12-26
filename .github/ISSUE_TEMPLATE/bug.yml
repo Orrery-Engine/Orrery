@@ -2,6 +2,13 @@ name: Bug
 description: Something broke.
 labels: [bug]
 body:
+    - type: input
+      id: part
+      attributes:
+          label: Part
+          description: The part of Orrery it's about, in a word or two, such as Hub, Editor, Renderer or CI. The title starts with the same word and a colon.
+      validations:
+          required: true
     - type: textarea
       id: did
       attributes:
