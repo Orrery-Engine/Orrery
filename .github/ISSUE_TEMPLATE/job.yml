@@ -3,6 +3,13 @@ description: A job big enough to stand alone. A job from a stage's plan is a lin
 labels: [job]
 body:
     - type: input
+      id: part
+      attributes:
+          label: Part
+          description: The part of Orrery it's about, in a word or two, such as Hub, Editor, Renderer or CI. The title starts with the same word and a colon.
+      validations:
+          required: true
+    - type: input
       id: stage
       attributes:
           label: Stage
