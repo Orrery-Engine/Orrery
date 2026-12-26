@@ -73,7 +73,7 @@ Three more ways are for the chief engineer to call. A head can use the second on
 
 A short team is for one problem that crosses departments and keeps going back and forth between them. The chief engineer writes its brief, and names the lead and the heads who'll advise. The lead has the job as any head does, and the change is written by the lead or by one builder. The kinds of job that always go to a builder still do.
 
-The lead starts the other heads, tells them they're advising, and gets their answers back as a builder's would come. Each of them reads the lines in their own department's files, and the chief engineer reads the whole change in full. If they disagree, or the answer changes the design, it goes to the chief engineer. The team ends with the lead's report, whether the problem is solved or stuck.
+The lead asks the chief engineer for each adviser when it needs one. The chief engineer starts that head, tells them they're advising, and passes the answer to the lead, so there's always somebody who knows who is out and in which folder. Each of them reads the lines in their own department's files, and the chief engineer reads the whole change in full. If they disagree, or the answer changes the design, it goes to the chief engineer. The team ends with the lead's report, whether the problem is solved or stuck.
 
 A thin slice comes first when nobody knows yet whether a thing is any good, or how to build it. One small piece is built and finished properly, and the chief engineer looks at it before anything is built on it. Anything a person will look at is always done this way.
 
