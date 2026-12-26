@@ -113,11 +113,7 @@ bool glass::fit(nvrhi::IDevice& device, card::Frost& frost, const card::Layer& p
     }
 
     auto reads = [&](const card::Made& made, const card::Layer& layer) {
-        auto items = nvrhi::BindingSetDesc()
-                         .addItem(nvrhi::BindingSetItem::PushConstants(0, sizeof(Push)))
-                         .addItem(nvrhi::BindingSetItem::Texture_SRV(0, layer.texture))
-                         .addItem(nvrhi::BindingSetItem::Sampler(0, frost.sampler));
-        return device.createBindingSet(items, made.layout);
+        return card::reads(device, made, layer, frost.sampler, sizeof(Push));
     };
     frost.behind = reads(frost.shrink, picture);
     frost.across = reads(frost.blur, frost.small[0]);

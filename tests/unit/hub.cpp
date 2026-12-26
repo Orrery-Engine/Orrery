@@ -27,6 +27,11 @@ std::string child(const std::string& id, const std::string& parent) {
     return "{\n  \"id\": \"" + id + "\",\n  \"name\": \"Lid\",\n  \"parent\": \"" + parent + "\",\n  \"v\": 1\n}\n";
 }
 
+// The params that put an object under another, or at the top when no parent is given.
+std::string moving(const std::string& object, const std::string& parent = "") {
+    return setting(object, "parent", parent.empty() ? "null" : "\"" + parent + "\"");
+}
+
 } // namespace
 
 TEST_CASE_FIXTURE(Desk, "each applied change takes the next number and reaches the disk before the call returns") {
@@ -964,6 +969,130 @@ TEST_CASE_FIXTURE(Desk, "a move can't be undone into a loop that another maker h
     CHECK(call("kit", "object.get", idOnly(lamp)).value()["parent"] == Json(room));
 }
 
+TEST_CASE_FIXTURE(Desk, "an undo is refused when it would leave another maker's undo making a loop") {
+    open();
+    REQUIRE(call("remy", "object.set", moving(lamp)).ok());
+    REQUIRE(call("remy", "object.set", moving(room, lamp)).ok());
+    REQUIRE(call("kit", "object.set", moving(room)).ok());
+    REQUIRE(call("otis", "object.set", moving(lamp, room)).ok());
+    REQUIRE(call("otis", "object.set", moving(lamp)).ok());
+
+    auto refused = call("kit", "undo");
+    CHECK(refused.error().code == "conflict");
+    CHECK(refused.error().path == "parent");
+    CHECK(refused.error().got == lamp);
+    CHECK(refused.error().detail.find("otis") == 0);
+
+    REQUIRE(call("otis", "undo").ok());
+    REQUIRE(call("otis", "undo").ok());
+    REQUIRE(call("kit", "undo").ok());
+    CHECK(call("kit", "object.get", idOnly(room)).value()["parent"] == Json(lamp));
+}
+
+TEST_CASE_FIXTURE(Desk, "a loop through an object further up also refuses the undo") {
+    open();
+    auto hall = call("remy", "object.create", R"({"name": "Hall", "scene": "Room"})").value()["id"].asText();
+    REQUIRE(call("remy", "object.set", moving(lamp, hall)).ok());
+    REQUIRE(call("remy", "object.set", moving(room, lamp)).ok());
+    REQUIRE(call("kit", "object.set", moving(room)).ok());
+    REQUIRE(call("otis", "object.set", moving(hall, room)).ok());
+    REQUIRE(call("otis", "object.set", moving(hall)).ok());
+
+    auto refused = call("kit", "undo");
+    CHECK(refused.error().code == "conflict");
+    CHECK(refused.error().got == hall);
+    CHECK(refused.error().detail.find("otis") == 0);
+
+    REQUIRE(call("otis", "undo").ok());
+    REQUIRE(call("otis", "undo").ok());
+    CHECK(call("kit", "undo").ok());
+}
+
+TEST_CASE_FIXTURE(Desk, "a loop two makers made between them names whoever's link closes it") {
+    open();
+    auto hall = call("remy", "object.create", R"({"name": "Hall", "scene": "Room"})").value()["id"].asText();
+    REQUIRE(call("remy", "object.set", moving(lamp)).ok());
+    REQUIRE(call("remy", "object.set", moving(room, lamp)).ok());
+    REQUIRE(call("remy", "object.set", moving(hall, room)).ok());
+    REQUIRE(call("kit", "object.set", moving(room)).ok());
+    REQUIRE(call("otis", "object.set", moving(lamp, hall)).ok());
+    REQUIRE(call("remy", "object.set", moving(hall)).ok());
+    REQUIRE(call("otis", "object.set", moving(lamp)).ok());
+
+    // Only two steps back is the lamp under the hall while the hall is under the room.
+    auto refused = call("kit", "undo");
+    CHECK(refused.error().code == "conflict");
+    CHECK(refused.error().got == hall);
+    CHECK(refused.error().detail.find("remy") == 0);
+
+    REQUIRE(call("remy", "undo").ok());
+    CHECK(call("kit", "undo").error().detail.find("otis") == 0);
+    REQUIRE(call("otis", "undo").ok());
+    REQUIRE(call("otis", "undo").ok());
+    CHECK(call("kit", "undo").ok());
+}
+
+TEST_CASE_FIXTURE(Desk, "a loop through an object another maker has since deleted refuses the undo") {
+    open();
+    auto hall = call("remy", "object.create", R"({"name": "Hall", "scene": "Room"})").value()["id"].asText();
+    REQUIRE(call("remy", "object.set", moving(lamp)).ok());
+    REQUIRE(call("remy", "object.set", moving(room, lamp)).ok());
+    REQUIRE(call("kit", "object.set", moving(room)).ok());
+    REQUIRE(call("otis", "object.set", moving(lamp, hall)).ok());
+    REQUIRE(call("otis", "object.set", moving(hall, room)).ok());
+    REQUIRE(call("otis", "object.set", moving(lamp)).ok());
+    REQUIRE(call("otis", "object.delete", idOnly(hall)).ok());
+
+    auto refused = call("kit", "undo");
+    CHECK(refused.error().code == "conflict");
+    CHECK(refused.error().detail.find("otis") == 0);
+
+    for (int step = 0; step < 4; step++) {
+        REQUIRE(call("otis", "undo").ok());
+    }
+    CHECK(call("kit", "undo").ok());
+}
+
+TEST_CASE_FIXTURE(Desk, "a later move that closes no loop leaves the undo free") {
+    open();
+    auto hall = call("remy", "object.create", R"({"name": "Hall", "scene": "Room"})").value()["id"].asText();
+    REQUIRE(call("remy", "object.set", moving(lamp)).ok());
+    REQUIRE(call("remy", "object.set", moving(room, lamp)).ok());
+    REQUIRE(call("kit", "object.set", moving(room)).ok());
+    REQUIRE(call("otis", "object.set", moving(lamp, hall)).ok());
+    CHECK(call("kit", "undo").ok());
+}
+
+TEST_CASE_FIXTURE(Desk, "a redo is refused when it would leave another maker's undo making a loop") {
+    open();
+    REQUIRE(call("remy", "object.set", moving(lamp)).ok());
+    REQUIRE(call("kit", "object.set", moving(room, lamp)).ok());
+    REQUIRE(call("kit", "undo").ok());
+    REQUIRE(call("otis", "object.set", moving(lamp, room)).ok());
+    REQUIRE(call("otis", "object.set", moving(lamp)).ok());
+
+    auto refused = call("kit", "redo");
+    CHECK(refused.error().code == "conflict");
+    CHECK(refused.error().detail.find("otis") == 0);
+
+    REQUIRE(call("otis", "undo").ok());
+    REQUIRE(call("otis", "undo").ok());
+    CHECK(call("kit", "redo").ok());
+}
+
+TEST_CASE_FIXTURE(Desk, "a loop between other objects, seen only by stepping back, lets the undo in") {
+    open();
+    auto hall = call("remy", "object.create", R"({"name": "Hall", "scene": "Room"})").value()["id"].asText();
+    REQUIRE(call("remy", "object.set", moving(lamp, hall)).ok());
+    REQUIRE(call("remy", "object.set", moving(door, lamp)).ok());
+    REQUIRE(call("kit", "object.set", moving(door)).ok());
+    REQUIRE(call("otis", "object.set", moving(lamp)).ok());
+    // By hand, so no undo entry steps the hall back out from under the lamp.
+    spill(file(hall), child(hall, lamp));
+    hub->rescan();
+    CHECK(call("kit", "undo").ok());
+}
+
 TEST_CASE_FIXTURE(Desk, "a move can be undone after another maker deleted something under what moved") {
     open();
     auto hall = call("remy", "object.create", R"({"name": "Hall", "scene": "Room"})").value()["id"].asText();
@@ -1049,8 +1178,7 @@ TEST_CASE_FIXTURE(Desk, "a file held open partway through an undo leaves everyth
     spill(temporary, "");
     {
         Pin hold(temporary);
-        // Project says a temporary file it can't open couldn't be written.
-        CHECK(call("remy", "undo").error().code == "invalid");
+        CHECK(call("remy", "undo").error().code == "busy");
     }
     CHECK(snapshot(folder) == before);
     CHECK(hub->hash(scene) == held);
@@ -1289,7 +1417,6 @@ TEST_CASE_FIXTURE(Desk, "an instance's file that can't be put back is listed as 
 TEST_CASE_FIXTURE(Desk, "several makers undoing and redoing at once keep the disk and the log right") {
     bool moves = false;
     SUBCASE("with parents moving") { moves = true; }
-    // Moving can leave a loop for an undo to run into, so only this half is undone all the way back.
     SUBCASE("with nothing moving") {}
 
     spill(folder / "prefabs" / "p_222222222222.json", cratePrefab());
@@ -1367,7 +1494,6 @@ TEST_CASE_FIXTURE(Desk, "several makers undoing and redoing at once keep the dis
 
     CHECK(reloaded(scene) == hub->hash(scene));
     CHECK(replayed() == hub->hash(scene));
-    if (moves) return;
 
     for (bool undid = true; undid;) {
         undid = false;
@@ -1376,6 +1502,7 @@ TEST_CASE_FIXTURE(Desk, "several makers undoing and redoing at once keep the dis
     for (int maker = 0; maker < makers; maker++) {
         auto left = call("maker" + std::to_string(maker), "undo");
         REQUIRE_FALSE(left.ok());
+        CAPTURE(maker);
         CAPTURE(left.error().code);
         CAPTURE(left.error().path);
         CAPTURE(left.error().detail);
@@ -1898,4 +2025,99 @@ TEST_CASE("an object got after where a list stopped stays seen") {
     notices.saw("kit", object, 4);
     notices.saw("kit", 0, 2);
     CHECK(notices.losers(object, "name", "kit").empty());
+}
+
+
+namespace {
+
+// The name a hub gives beside its seq.
+std::string hubName(Desk& desk) { return desk.call("remy", "status").value()["hub"].asText(); }
+
+// What changes is asked by a client that last heard from the hub of that name.
+std::string following(int since, const std::string& hub) { return "{\"since\": " + std::to_string(since) + ", \"hub\": \"" + hub + "\"}"; }
+
+} // namespace
+
+TEST_CASE_FIXTURE(Desk, "a seq from a hub that has stopped is refused and a read catches up") {
+    open();
+    for (int lumens = 101; lumens <= 105; lumens++) {
+        REQUIRE(call("remy", "object.set", setting(lamp, "light.lumens", std::to_string(lumens))).ok());
+    }
+    const auto before = call("kit", "changes", R"({"since": 0})").value();
+    REQUIRE(before["seq"] == Json(5));
+    const auto old = before["hub"].asText();
+
+    open();
+    for (int lumens = 201; lumens <= 208; lumens++) {
+        REQUIRE(call("remy", "object.set", setting(lamp, "light.lumens", std::to_string(lumens))).ok());
+    }
+    const auto running = hubName(*this);
+    REQUIRE(running != old);
+
+    // An error has no room for changes, and none of its words may hand over the running hub's name.
+    auto refused = call("kit", "changes", following(5, old));
+    REQUIRE_FALSE(refused.ok());
+    const auto& error = refused.error();
+    CHECK(error.code == "stale");
+    CHECK(error.path == "hub");
+    CHECK(error.want.empty());
+    CHECK(error.got == old);
+    CHECK(error.detail.find(running) == std::string::npos);
+
+    const auto read = sceneRead(*this, "kit");
+    CHECK(read["seq"] == Json(8));
+    CHECK(read["objects"][lamp]["light"]["lumens"] == Json(208.0));
+    REQUIRE(call("remy", "object.set", setting(lamp, "light.lumens", "300")).ok());
+
+    auto next = call("kit", "changes", following(8, read["hub"].asText())).value();
+    REQUIRE(next["changes"].asList().size() == 1);
+    CHECK(next["changes"][0]["seq"] == Json(9));
+}
+
+TEST_CASE_FIXTURE(Desk, "another hub's name is refused from 0, and ahead of the hub without waiting") {
+    open();
+    const auto old = hubName(*this);
+    open();
+
+    auto fromStart = call("kit", "changes", following(0, old));
+    REQUIRE_FALSE(fromStart.ok());
+    CHECK(fromStart.error().code == "stale");
+    CHECK(fromStart.error().path == "hub");
+
+    const auto start = orrery::platform::now();
+    auto ahead = call("kit", "changes", "{\"since\": 9, \"wait\": 10000, \"hub\": \"" + old + "\"}");
+    CHECK(ahead.error().code == "stale");
+    CHECK(ahead.error().path == "hub");
+    CHECK(orrery::platform::now() - start < 5);
+
+    auto number = call("kit", "changes", R"({"since": 0, "hub": 12})");
+    CHECK(number.error().code == "invalid");
+    CHECK(number.error().path == "hub");
+}
+
+TEST_CASE_FIXTURE(Desk, "a call refused for its hub takes no notices and marks nothing as seen") {
+    open();
+    const auto old = hubName(*this);
+    open();
+    REQUIRE(call("remy", "object.set", setting(lamp, "light.lumens", "450")).ok());
+    REQUIRE(call("remy", "object.set", setting(lamp, "name", "\"Torch\"")).ok());
+    // Last, as a notice leaves with the next answer its maker gets.
+    REQUIRE(call("otis", "object.set", setting(lamp, "light.lumens", "300")).ok());
+
+    CHECK_FALSE(call("remy", "changes", following(0, old)).ok());
+    CHECK_FALSE(call("kit", "changes", following(0, old)).ok());
+
+    CHECK(call("remy", "notices").value()["notices"].asList().size() == 1);
+    auto renamed = call("kit", "object.set", setting(lamp, "name", "\"Beacon\"")).value();
+    CHECK(renamed["replaced"]["by"] == Json("remy"));
+}
+
+TEST_CASE_FIXTURE(Desk, "a hub gives one name, and it reads as text on a command line") {
+    open();
+    const auto name = hubName(*this);
+    CHECK(sceneRead(*this, "kit")["hub"] == Json(name));
+    CHECK(call("kit", "changes", following(0, name)).value()["hub"] == Json(name));
+    CHECK(name.starts_with("hub_"));
+    CHECK_FALSE(orrery::parse(name).ok());
+    CHECK_FALSE(Id::parse(name).ok());
 }

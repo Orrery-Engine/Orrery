@@ -92,6 +92,11 @@ struct Look {
     std::span<const Stop> wall;
     std::span<const Shadow> well;
 
+    // How much of the view's light a panel's face takes at its edge, how much of it the line there
+    // keeps back, and how much falls on the backdrop beside the view. The sheet calls the first two
+    // catch and cover.
+    float caught, kept, spilt;
+
     Pane pane;
 };
 
@@ -224,6 +229,9 @@ inline constexpr Look dark{
     .pillShadow = night::pill,
     .wall = {},
     .well = night::well,
+    .caught = 0.13f,
+    .kept = 0,
+    .spilt = 0.2f,
     .pane =
         {
             .glass = {.blur = 44, .rich = 2, .glow = 1.4f, .tint = paint(0x1e1e20, 0.6f)},
@@ -262,6 +270,9 @@ inline constexpr Look day{
     .pillShadow = noon::pill,
     .wall = noon::wall,
     .well = noon::well,
+    .caught = 0.05f,
+    .kept = 0.8f,
+    .spilt = 0.1f,
     .pane =
         {
             .glass = {.blur = 44, .rich = 1.5f, .glow = 1.5f, .tint = paint(0xfbfbfd, 0.84f)},
@@ -289,6 +300,9 @@ inline constexpr float wide = 14, round = 8, tight = 6;
 
 // The space between panels, and the space at a panel's sides.
 inline constexpr float gap = 8, side = 16;
+
+// How far over a panel's face the view's light goes, from the side and from above.
+inline constexpr float reach = 150, reachUnder = 100;
 
 } // namespace look
 

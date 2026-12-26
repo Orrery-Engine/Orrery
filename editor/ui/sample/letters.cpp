@@ -7,10 +7,10 @@
 namespace orrery::ui {
 
 // From the panel's top to its first row, the height of a row, and the width of the column that
-// names the styles, which is the inspector's.
+// names the styles.
 constexpr float start = 44;
 constexpr float row = 36;
-constexpr float names = 84;
+constexpr float names = 64;
 
 
 // A style, and what the panel calls it.
@@ -25,8 +25,8 @@ constexpr Sample samples[] = {
 };
 
 
-void sample::letters(const Pen& pen, const Box& box) {
-    panel(pen, box);
+void sample::letters(const Pen& pen, const Box& box, const Box& view) {
+    panel(pen, box, view);
     header(pen, box, "Letters", "three sizes, three greys");
 
     float left = box.x + look::side;
