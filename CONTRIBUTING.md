@@ -38,7 +38,7 @@ The department head pushes the branch and opens the pull request as a draft.
 
 ```powershell
 git push -u origin HEAD
-gh pr create --draft --base main --title "Pick up edits made outside the hub" --body-file <file>
+gh pr create --draft --base main --title "Hub: Pick up edits made outside the hub" --body-file <file>
 ```
 
 A draft gets `rules` and `lint`. When the job is done and its own tests pass on your machine, run by name as in `tools/dev.ps1 test world`, mark it ready, which starts the build.

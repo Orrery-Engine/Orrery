@@ -63,6 +63,14 @@ Prompts written for a machine have habits of their own, and a brief can pick the
 
 "You must ensure all tests pass" is a line from one of those. To a colleague you'd say something like "Run the whole suite before you hand over. The last job went up with a failure nobody had seen." Now they know what to do and what happens when it's skipped. Each time you add something to a brief, read the whole of it again as something said to a person.
 
+## Titles
+
+A pull request's title starts with the part of Orrery it changes, then a colon, then what the change does: `CI: Keep the library cache across test changes and raise the build limit to 45 minutes`. In a list of forty pull requests the eye finds a part before it reads a sentence.
+
+The part is one or two words that somebody outside the job would look for, with a capital: `Hub`, `Editor`, `Renderer`, `World`, `Build`, `CI`, `Tests`, `Team pages`. Use the same word the last pull request on that part used. What follows starts with a capital, is written as an instruction and has no full stop. It is still a sentence you'd say aloud, so the words this page keeps out stay out of it.
+
+A job's line on its issue and a report's title are written the same way. A commit's subject isn't: it has no part in front, as the next section says.
+
 ## Commits, comments and test names
 
 Somebody will read a commit a year from now, trying to find out why a line exists. The subject says what changed, in sentence case and as an instruction, in 72 characters or fewer, with no full stop and no `fix:` in front. "Update world code" tells them a file changed. "Refuse to put an object under its own child" tells them what the code now does. The reason goes in the body.

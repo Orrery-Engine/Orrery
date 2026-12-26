@@ -1,5 +1,6 @@
-<!-- Give it a plain title, like "Refuse to put an object under its own child". A small change can be a few
-sentences with the headings deleted, as long as the issue line stays. CONTRIBUTING.md has the rest. -->
+<!-- Start the title with the part it changes, like "World: Refuse to put an object under its own child".
+A small change can be a few sentences with the headings deleted, as long as the issue line stays.
+CONTRIBUTING.md has the rest. -->
 
 ## Problem
 
