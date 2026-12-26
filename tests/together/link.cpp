@@ -344,7 +344,8 @@ TEST_CASE_FIXTURE(Followable, "a link from 0 hears every change once when one an
     for (int each = 0; each < 5; each++) send("remy", "object.set", setting(lamp, "name", name));
 
     Link link(port, token, 0, "remy.run");
-    // The 10 MiB takes several seconds on a busy machine.
+    // A minute, as 10 MiB through a real hub took this test up to 9.5 s on a busy laptop, and gather
+    // gives up after ten. It's only a limit, and a run ends as soon as the five are in.
     auto taken = gather(link, 5, 60);
     send("remy", "object.set", setting(lamp, "name", "\"Lantern\""));
     for (auto& change : gather(link, 1).changes) taken.changes.push_back(std::move(change));
