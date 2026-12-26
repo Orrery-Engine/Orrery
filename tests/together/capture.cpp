@@ -36,6 +36,8 @@ constexpr int alike = 2;
 constexpr double openLimit = 60;
 // In s, how long it gets to draw a saved shader.
 constexpr double drawLimit = 20;
+// The ticks of a reload run that a test sees to its end, 40 s of them, which outlasts the saves.
+constexpr int reloadTicks = 2400;
 // In s, how long it prints nothing before it's taken to have said all it will. That's eight looks.
 constexpr double silence = 2;
 
@@ -138,6 +140,24 @@ Json next(orrery::platform::Program& runner) {
     REQUIRE(read.ok());
     return read.value();
 }
+
+
+// The surface shader, with its pixel part writing a fourth picture where three are bound for it.
+// Direct3D warns about that and still draws. It says nothing of a bound picture that's left unwritten.
+std::string upsetting(std::string text) {
+    const auto put = [&](const std::string& after, const std::string& line) {
+        const auto at = text.find(after);
+        REQUIRE(at != std::string::npos);
+        text.insert(at + after.size(), "\n" + line);
+    };
+    put("uint object : SV_Target2;", "float4 extra : SV_Target3;");
+    put("buffers.object = shaded.object;", "buffers.extra = 0;");
+
+    return text;
+}
+
+// What the debug layer's warning of it has in it.
+const std::string upset = "Render Target View bound to slot 3";
 
 
 int apart(const Picture& one, const Picture& other) {
@@ -411,24 +431,14 @@ TEST_CASE_FIXTURE(Room,
     const auto shaders = folder / "shaders";
     files::copy(root / "shaders", shaders, files::copy_options::recursive);
 
-    // The surface's pixel shader writes a fourth picture, where three are bound for it. Direct3D
-    // warns about that and still draws. It says nothing of a bound picture that's left unwritten.
-    auto text = slurp(shaders / "surface.slang");
-    const auto put = [&](const std::string& after, const std::string& line) {
-        const auto at = text.find(after);
-        REQUIRE(at != std::string::npos);
-        text.insert(at + after.size(), "\n" + line);
-    };
-    put("uint object : SV_Target2;", "float4 extra : SV_Target3;");
-    put("buffers.object = shaded.object;", "buffers.extra = 0;");
-    std::ofstream(shaders / "surface.slang", std::ios::binary) << text;
+    std::ofstream(shaders / "surface.slang", std::ios::binary) << upsetting(slurp(root / "shaders" / "surface.slang"));
 
     Named named(shaders);
     auto ran = run("scene=Room ticks=0" + small + capture("shot.png"));
 
     INFO(ran.complaint);
     CHECK(ran.exit == 1);
-    CHECK(ran.complaint.find("Render Target View bound to slot 3") != std::string::npos);
+    CHECK(ran.complaint.find(upset) != std::string::npos);
     // The run got to its end, so the words are all that failed it.
     CHECK(ran.out["captures"].asList().size() == 1);
     CHECK(files::exists(folder / "shot.png"));
@@ -701,9 +711,7 @@ TEST_CASE_FIXTURE(Reloading, "a shader saved while a runner has reload on is dra
 }
 
 TEST_CASE_FIXTURE(Reloading, "a broken shader is named once and the runner keeps ticking" * doctest::skip(!gpu())) {
-    // 40 s of ticks, which outlasts the saves.
-    constexpr int ticks = 2400;
-    auto runner = start(ticks);
+    auto runner = start(reloadTicks);
     ready(runner);
 
     const std::string colour = "float4(push.colour.rgb, 1)";
@@ -729,5 +737,24 @@ TEST_CASE_FIXTURE(Reloading, "a broken shader is named once and the runner keeps
     INFO(document);
     auto ended = orrery::parse(document);
     REQUIRE(ended.ok());
-    CHECK(ended.value()["ticks"] == Json(ticks));
+    CHECK(ended.value()["ticks"] == Json(reloadTicks));
+}
+
+TEST_CASE_FIXTURE(Reloading,
+                  "a reload that upsets the debug layer prints what it said and exits with 1" * doctest::skip(!gpu() || !listening())) {
+    auto runner = start(reloadTicks);
+    ready(runner);
+
+    save(upsetting(surface));
+    CHECK(next(runner)["reload"] == Json(true));
+
+    // A program's errors come in the same lines as the rest.
+    std::string said;
+    while (auto line = runner.line(openLimit)) {
+        said += *line + "\n";
+    }
+    INFO(said);
+    CHECK(runner.wait(drawLimit) == 1);
+    CHECK(said.find("\"ticks\": " + std::to_string(reloadTicks)) != std::string::npos);
+    CHECK(said.find(upset) != std::string::npos);
 }
