@@ -46,6 +46,6 @@ Not yet. This is the one we are on.
 
 - Two people on two computers, each with an agent, edit one level at once, and every change goes in or is reported back to its maker.
 
-## 7. Linux first, then other platforms.
+## 7. Linux first, then other platforms
 
 - The design doesn't say yet what would finish this one.

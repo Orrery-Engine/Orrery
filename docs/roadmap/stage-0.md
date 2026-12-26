@@ -69,3 +69,7 @@ Memory and starting a game are inside their budgets. A single change takes 8.6 t
 ## Reading the whole stage
 
 Quality read everything at once and found small faults the separate jobs had missed. Most are mended, and the rest are on the stage's list.
+
+## A recording keeps its speed
+
+A recorded run remembers how many steps a second it was made at, and plays back at that speed whatever the project says. Recordings made before 26 December have to be made again.
