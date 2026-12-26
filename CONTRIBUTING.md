@@ -41,7 +41,7 @@ git push -u origin HEAD
 gh pr create --draft --base main --title "Hub: Pick up edits made outside the hub" --body-file <file>
 ```
 
-A draft gets `rules` and `lint`. When the job is done and its own tests pass on your machine, run by name as in `tools/dev.ps1 test world`, mark it ready, which starts the build.
+A draft gets `rules` and `lint`. When the job is done and its own tests pass on your machine, run by name as in `tools/dev.ps1 test world`, leave it a draft and begin the Checked row of its box with "Finished, waiting to be joined". The chief engineer joins finished jobs so that they're built together once. Mark it ready only when the chief engineer asks, which starts a build for it alone.
 
 ```powershell
 gh pr ready
