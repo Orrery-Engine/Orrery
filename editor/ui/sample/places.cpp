@@ -16,8 +16,9 @@ constexpr float bar = 44;
 constexpr float wide = 360;
 constexpr float list = 256;
 
-// How tall each panel is. The inspector's is the page's own, and the other two fit their rows.
-constexpr float inspectorTall = 474;
+// How tall each panel is. The inspector's is the page's own with a row for shadows added, and the
+// other two fit their rows.
+constexpr float inspectorTall = 510;
 constexpr float lettersTall = 310;
 constexpr float iconsTall = 324;
 
@@ -25,7 +26,7 @@ constexpr float iconsTall = 324;
 // inspector wouldn't fit beside it. The width is what a window of 1280 leaves between the columns,
 // which is a screen of 1920 at 150%.
 constexpr float leastWide = 632;
-constexpr float leastTall = 480;
+constexpr float leastTall = 516;
 
 
 sample::Places sample::arrange(float width, float height) {

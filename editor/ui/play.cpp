@@ -5,6 +5,7 @@
 #include "ui/input.h"
 
 #include <algorithm>
+#include <optional>
 #include <string>
 
 namespace orrery::ui {
@@ -20,7 +21,7 @@ constexpr double sliver = 1e-9;
 
 
 Result<Ok> script::play(std::span<const Step> steps, const std::function<void(const Input&)>& hear,
-                        const std::function<Result<bool>(double seconds)>& frame) {
+                        const std::function<Result<std::optional<double>>(double seconds)>& frame) {
     // Or a script's Ctrl+C would write over the person's own clipboard.
     static std::string copied;
     copied.clear();
@@ -33,13 +34,13 @@ Result<Ok> script::play(std::span<const Step> steps, const std::function<void(co
     double last = 0; // when a frame was last drawn
 
     auto draw = [&]() -> Result<Ok> {
-        auto moving = frame(now - last);
-        if (!moving.ok()) {
-            return moving.error();
+        auto next = frame(now - last);
+        if (!next.ok()) {
+            return next.error();
         }
 
         last = now;
-        due.drew(moving.value());
+        due.drew(next.value());
         return Ok{};
     };
 
@@ -77,7 +78,8 @@ Result<Ok> script::play(std::span<const Step> steps, const std::function<void(co
         double end = now + step.wait;
         while (now < end - sliver) {
             now = std::min(now + tick, end);
-            if (!due.owed()) {
+            auto rest = due.rest(now - last);
+            if (!rest || *rest > sliver) {
                 continue;
             }
 

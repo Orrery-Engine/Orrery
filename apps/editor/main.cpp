@@ -16,9 +16,11 @@
 #include "ui/script.h"
 #include "ui/sheet.h"
 #include "ui/text.h"
+#include "ui/typing.h"
 #include "window/window.h"
 
 #include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -39,6 +41,13 @@ constexpr int noCard = 2;
 
 // Seconds that a window with nothing to draw sleeps before it looks again. Any input wakes it.
 constexpr double asleep = 3600;
+
+// The time that a script's changes are put down to, or its pictures would differ each time.
+constexpr const char* scriptTime = "14:33:00";
+
+// Seconds that a script's caret stays lit, and then as long again dark, which is what Windows starts out with, near
+// enough. A person can change theirs, and the pictures would differ.
+constexpr double scriptBlink = 0.5;
 
 // A shot's size, and a window's that fits a laptop's screen with its title bar and the taskbar.
 constexpr Size pictured{1920, 1080};
@@ -93,16 +102,54 @@ static Json told(const window::Input& input) {
 }
 
 
-// The sheet as the program holds it: what draws it, what it has heard, and whether it's moving.
+// The time of day where the person is, as 14:32:07.
+static std::string hour() {
+    std::time_t now = std::time(nullptr);
+    std::tm local{};
+    localtime_s(&local, &now);
+
+    char words[sizeof("14:32:07")];
+    std::strftime(words, sizeof(words), "%H:%M:%S", &local);
+    return words;
+}
+
+
+// What --state says of the lamp.
+static Json told(const ui::sample::Lamp& lamp) {
+    return Json::Map{
+        {"kind", lamp.kind},
+        {"lumens", lamp.lumens},
+        {"name", lamp.name},
+        {"position", Json::List(lamp.position.begin(), lamp.position.end())},
+        {"rotation", Json::List(lamp.rotation.begin(), lamp.rotation.end())},
+        {"scale", lamp.scale},
+        {"shadows", lamp.shadows},
+        {"steps", lamp.steps},
+    };
+}
+
+
+// What --state says of the line that's being typed in, which is nothing when there's none. The
+// selection runs from where it was begun to the caret, counted in letters.
+static Json told(const std::optional<ui::typing::Place>& place) {
+    if (!place) {
+        return nullptr;
+    }
+
+    return Json::Map{{"field", place->name}, {"from", place->from}, {"text", place->words}, {"to", place->to}};
+}
+
+
+// The sheet as the program holds it: what draws it, what it has heard, and when it's drawn again.
 struct Sheet {
     ui::Drawing& drawing;
     const ui::Look& look;
     const Typed& typed;
     ui::Sheet sample;
-    Json::List heard;    // every input, kept for --state
-    float scale = 0;     // that the fonts are open at
-    bool moving = false; // whether the last frame wants another after it
-    int frames = 0;      // drawn so far
+    Json::List heard;           // every input, kept for --state
+    float scale = 0;            // that the fonts are open at
+    std::optional<double> next; // how long after the last frame it wants another, in seconds
+    int frames = 0;             // drawn so far
 
     // A window's input and a script's both come through here.
     void hear(const window::Input& input) {
@@ -121,9 +168,14 @@ struct Sheet {
             }
         }
 
+        // A script plays the same on every machine, whatever Windows says there.
+        sample.animated = typed.movement.value_or(typed.headless() || platform::animated());
+        sample.time = typed.headless() ? scriptTime : hour();
+        sample.blink = typed.headless() ? scriptBlink : platform::blink();
+
         double start = platform::now();
         ui::Pen pen{&drawing.begin(width, height, seconds), scale, look};
-        moving = ui::sheet::draw(pen, float(width) / scale, float(height) / scale, sample);
+        next = ui::sheet::draw(pen, float(width) / scale, float(height) / scale, sample);
         auto drawn = drawing.finish();
         frames++;
 
@@ -195,13 +247,13 @@ static Result<Ok> play(Sheet& sheet, std::span<const ui::script::Step> steps) {
     Size size = sheet.typed.size.value_or(pictured);
 
     auto hear = [&](const window::Input& input) { sheet.hear(input); };
-    auto frame = [&](double seconds) -> Result<bool> {
+    auto frame = [&](double seconds) -> Result<std::optional<double>> {
         double scale = sheet.typed.scale.value_or(1);
         auto drawn = sheet.frame(size.width, size.height, scale, seconds);
         if (!drawn.ok()) {
             return drawn.error();
         }
-        return sheet.moving;
+        return sheet.next;
     };
 
     auto played = ui::script::play(steps, hear, frame);
@@ -242,9 +294,9 @@ static Result<Ok> show(Sheet& sheet, window::Window& window) {
 
     for (;;) {
         bool hidden = window.width() < 1 || window.height() < 1;
-        bool resting = hidden || !due.owed();
+        double left = hidden ? asleep : due.rest(platform::now() - last).value_or(asleep);
 
-        for (const auto& input : resting ? window.wait(asleep) : window.poll()) {
+        for (const auto& input : left > 0 ? window.wait(left) : window.poll()) {
             if (input.kind == window::Input::Kind::close) {
                 return Ok{};
             }
@@ -255,11 +307,11 @@ static Result<Ok> show(Sheet& sheet, window::Window& window) {
         // Read once, as a drag can change them while a frame is drawn.
         int width = window.width();
         int height = window.height();
-        if (width < 1 || height < 1 || !due.owed()) {
+        double now = platform::now();
+        if (width < 1 || height < 1 || due.rest(now - last).value_or(asleep) > 0) {
             continue;
         }
 
-        double now = platform::now();
         double scale = sheet.typed.scale.value_or(window.scale());
         auto drawn = sheet.frame(width, height, scale, now - last);
         last = now;
@@ -273,8 +325,9 @@ static Result<Ok> show(Sheet& sheet, window::Window& window) {
             return shown.error();
         }
         if (shown.ok()) {
-            due.drew(sheet.moving);
+            due.drew(sheet.next);
         }
+        window.show(ui::input::pointer());
     }
 }
 
@@ -392,9 +445,14 @@ static int run(const Typed& typed, std::span<const ui::script::Step> script) {
     }
 
     if (typed.state) {
-        Json panel = Json::Map{{"inputs", sheet.heard}, {"moving", sheet.moving}};
+        bool moving = sheet.next == 0;
+        Json lamp = told(sheet.sample.lamp);
+        Json typing = told(ui::typing::place());
+        Json panel = Json::Map{{"inputs", sheet.heard}, {"lamp", lamp}, {"moving", moving}, {"typing", typing}};
         Json state = Json::Map{{"panels", Json::Map{{"sheet", panel}}}};
         std::printf("%s", write(state).c_str());
+        // A window's thread can still be running as the program ends, and the text would be lost.
+        std::fflush(stdout);
     }
 
     return fine;

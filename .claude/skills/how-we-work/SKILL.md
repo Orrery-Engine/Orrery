@@ -82,6 +82,24 @@ The list holds however small your case is and however easy it would be to undo. 
 
 If you can't tell whether your case is one of these, ask one level up before you go on.
 
+## Staying inside the project
+
+Everything we need is in the project's folder or in your session's scratch folder. Don't list or search anywhere else to find out where something is. The laptop is the director's own, with their other work and their own files on it, and a search from the top of the disk goes through all of that.
+
+On 26 December 2026 two builders each ran `find /` to look for a library's source. It was in the project's `build` folder all along, and `cmake/deps.cmake` says where each library is unpacked. Nobody had told them not to, which was this page's fault. When you can't find something, ask your head, and a head who doesn't know asks the chief engineer.
+
+Running a program you know is there is fine. The compiler and the formatter live in Visual Studio's folder and `tools/dev.ps1` starts them from it. What's ruled out is looking round outside to see what's there.
+
+Nothing of the director's goes into what we write, either. No path or file name of theirs, and no name of a program they run on the laptop, belongs in a report, a note, a commit, a pull request or a test. If a tool prints one, leave it out of what you write down. Zombies2 and the studio's own folders are there to read when a brief says so, and nothing is copied out of them into the repo.
+
+## When the laptop is wanted alone
+
+A timing is only worth having on a quiet laptop, and the director sometimes gives an evening to one piece of work. Either way the chief engineer says who has the laptop and until when, and everybody else writes and reads without building or testing.
+
+That word has to reach the builders, and a head can't pass on a message while its builder is out, because it sits unread until the builder comes back. Twice on 26 December a builder tested through a quiet time for that reason. So a quiet time is named before builders are sent out, and it goes in their notes. A head sends no builder out across a quiet time without telling them when it starts. A builder who's about to run the same test many times says so to its head first.
+
+While the laptop is held, say in every report which tests are written and have never run.
+
 ## The departments
 
 A department owns folders, and a job goes to whichever department owns most of the files it touches. When a job has to change a file that belongs to another department, the brief names that file. Unit tests belong to the department whose code they test.
