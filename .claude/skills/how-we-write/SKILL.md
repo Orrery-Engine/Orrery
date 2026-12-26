@@ -69,7 +69,7 @@ A pull request's title starts with the part of Orrery it changes, then a colon, 
 
 The part is one or two words that somebody outside the job would look for, with a capital: `Hub`, `Editor`, `Renderer`, `World`, `Build`, `CI`, `Tests`, `Team pages`. Use the same word the last pull request on that part used. What follows starts with a capital, is written as an instruction and has no full stop. It is still a sentence you'd say aloud, so the words this page keeps out stay out of it.
 
-A job's line on its issue and a report's title are written the same way. A commit's subject isn't: it has no part in front, as the next section says.
+An issue's title, a job's line on its issue and a report's title are written the same way. A commit's subject isn't: it has no part in front, as the next section says.
 
 ## Commits, comments and test names
 
