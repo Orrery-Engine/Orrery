@@ -20,10 +20,11 @@ namespace orrery::runner {
 struct Joined {
     Address address;
     Start start;
+    std::vector<Problem> problems; // what the hub lists for this scene's objects
 };
 
 
-// Finds the workspace's hub and reads the scene from it. Gives back both, or why it couldn't.
+// Finds the workspace's hub and reads the scene from it. Gives back all three, or why it couldn't.
 Result<Joined> find(const std::filesystem::path& workspace, const std::string& maker, const std::string& scene);
 
 

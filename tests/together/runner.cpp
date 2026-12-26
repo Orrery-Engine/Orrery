@@ -23,6 +23,7 @@
 #include <future>
 #include <iterator>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <sstream>
 #include <string>
@@ -89,6 +90,19 @@ struct Workspace : Folder {
             REQUIRE(project.save(scene, record).ok());
         }
     }
+
+    // Takes the movers out again, for a test that counts what a hub lists. A hub knows nothing of their components.
+    void still() const {
+        std::vector<files::path> movers;
+        for (const auto& file : files::directory_iterator(folder / "scenes" / scene.text() / "objects")) {
+            if (slurp(file.path()).find("\"velocity\"") != std::string::npos) {
+                movers.push_back(file.path());
+            }
+        }
+        for (const auto& mover : movers) {
+            files::remove(mover);
+        }
+    }
 };
 
 void rename(const Serving& serving, const std::string& name) {
@@ -144,7 +158,8 @@ struct Scripted {
     std::atomic<int> calls = 0;
     std::thread listener;
     std::function<void()> handing = [] {}; // runs just before the changes are handed out, when the runner has loaded
-    bool dies = false;                     // fails every status
+    bool dies = false;                     // fails every status after the first
+    std::atomic<int> looks = 0;            // at status
     bool outgrown = false;                 // refuses every read of the scene after the first, as too big
     std::atomic<int> reads = 0;
     std::atomic<int> ended = 0; // how many calls to changes had come when the run's ticks were over
@@ -180,11 +195,11 @@ struct Scripted {
                 }
                 result["changes"] = call == quietCalls ? changes : call == quietCalls + 1 ? then : Json::List();
             }
-            // A runner asks for status after its last tick. The link goes on calling after that, while the run prints and
-            // writes its recording.
+            // A runner asks for status before it reads the scene, and again after its last tick. The link goes on calling after
+            // that, while the run prints and writes its recording.
             if (asked["method"] == Json("status")) {
                 ended = calls.load();
-                if (dies) {
+                if (dies && looks++ > 0) {
                     response.status = httplib::StatusCode::InternalServerError_500;
                     return;
                 }
@@ -358,6 +373,38 @@ TEST_CASE_FIXTURE(Workspace, "a refused tick rate is listed, and the run goes at
     // The movers' positions depend on the length of a tick, so the hash shows the rate.
     CHECK(refused.out["hash"] == usual.out["hash"]);
     CHECK(usual.out["hash"] != slower.out["hash"]);
+}
+
+TEST_CASE_FIXTURE(Workspace, "a recording keeps its own rate when the project's has changed") {
+    const auto setRate = [this](const std::string& rate) {
+        const auto text = "{\n  \"tickRate\": " + rate + ",\n  \"v\": 1\n}\n";
+        spit(folder / "settings" / "simulation.json", text);
+    };
+
+    for (const std::string made : {"60", "30"}) {
+        const std::string now = made == "60" ? "30" : "60";
+        CAPTURE(made);
+
+        setRate(made);
+        auto recorded = run("scene=Room ticks=120 seed=5 sample record=" + quoted("run.replay"));
+        REQUIRE(recorded.exit == 0);
+        auto unchanged = run("sample replay=" + quoted("run.replay"));
+        CHECK(unchanged.out["problems"] == Json(Json::List()));
+
+        setRate(now);
+        auto played = run("sample replay=" + quoted("run.replay"));
+
+        CHECK(played.exit == 0);
+        CHECK(played.out["hash"] == recorded.out["hash"]);
+        REQUIRE(played.out["problems"].asList().size() == 1);
+        const auto& problem = played.out["problems"][0];
+        CHECK(problem["file"] == Json("settings/simulation.json"));
+        CHECK(problem["line"] == Json(0));
+        CHECK(problem["code"] == Json("mismatch"));
+        CHECK(problem["path"] == Json("tickRate"));
+        CHECK(problem["detail"] == Json("The recording was made at " + made + " ticks a second, so it plays back at " + made +
+                                        " and not at the project's " + now + "."));
+    }
 }
 
 TEST_CASE_FIXTURE(Workspace, "a level with instances runs, plays back and gives one hash every time") {
@@ -540,6 +587,7 @@ TEST_CASE_FIXTURE(Workspace, "a recording too long to play back is refused and n
 }
 
 TEST_CASE_FIXTURE(Workspace, "a runner whose hub stops keeps ticking and starts again from the next hub's scene") {
+    still();
     auto first = std::make_unique<Serving>(*this);
     auto running = std::async(std::launch::async, [this] { return run("scene=Room ticks=600 hub echo pace=real --maker remy"); });
     first->await();
@@ -604,6 +652,7 @@ TEST_CASE_FIXTURE(Workspace, "a runner whose hub dies just before its last tick 
 }
 
 TEST_CASE_FIXTURE(Workspace, "a runner whose hub never comes back finishes and says so") {
+    still();
     auto serving = std::make_unique<Serving>(*this);
     auto running = std::async(std::launch::async, [this] { return run("scene=Room ticks=600 sample hub pace=real --maker remy"); });
     serving->await();
@@ -635,7 +684,8 @@ TEST_CASE_FIXTURE(Workspace, "a runner linked while eight makers write ends with
     }
 
     Serving serving(*this);
-    std::atomic<int> refused = 0;
+    std::mutex noting;
+    std::vector<orrery::Error> refusals; // the writers', under noting
     bool reached = false;
 
     // A run that ends before the last write says nothing about it, so a longer one is tried. A gap fails at once.
@@ -646,8 +696,10 @@ TEST_CASE_FIXTURE(Workspace, "a runner linked while eight makers write ends with
                 for (int each = 0; each < setsEach; each++) {
                     const auto& object = objects[static_cast<size_t>(each * writers + writer)];
                     const Json params = Json::Map{{"id", object}, {"path", "name"}, {"value", std::to_string(go)}};
-                    if (!serving.hub->run({"object.set", params, "maker" + std::to_string(writer)}).ok()) {
-                        refused++;
+                    const auto done = serving.hub->run({"object.set", params, "maker" + std::to_string(writer)});
+                    if (!done.ok()) {
+                        std::lock_guard lock(noting);
+                        refusals.push_back(done.error());
                     }
                 }
             });
@@ -673,7 +725,10 @@ TEST_CASE_FIXTURE(Workspace, "a runner linked while eight makers write ends with
     }
 
     CHECK(reached);
-    CHECK(refused == 0);
+    // In full, as a save is refused here now and then, and nobody has found out why.
+    for (const auto& refusal : refusals) {
+        FAIL_CHECK("a save was refused: ", refusal.code, ", ", refusal.path, ", ", refusal.detail, " ", refusal.got);
+    }
 }
 
 TEST_CASE_FIXTURE(Workspace, "a frozen runner holds the level as it stood at its seq") {
@@ -724,6 +779,7 @@ TEST_CASE_FIXTURE(Workspace, "a frozen runner holds the level as it stood at its
 }
 
 TEST_CASE_FIXTURE(Workspace, "a linked runner reads no scene files") {
+    still();
     Serving serving(*this);
     spit(folder / "scenes" / scene.text() / "scene.json", "{");
     spit(folder / "scenes" / scene.text() / "objects" / (door + ".json"), "{");
@@ -825,4 +881,73 @@ TEST_CASE_FIXTURE(Workspace, "an edit the run refuses is echoed with the tick of
     const auto replay = orrery::readReplay(slurp(folder / "run.replay")).value();
     REQUIRE(replay.frames.size() == 1);
     CHECK(static_cast<int64_t>(replay.frames.begin()->first) == ran.lines[0]["tick"].asInt() - 1);
+}
+
+
+TEST_CASE_FIXTURE(Workspace, "a linked run names an object the hub couldn't load, as a run from the files does") {
+    // The door's parent, so that the door can't load either and there are two to name.
+    still();
+    spit(folder / "scenes" / scene.text() / "objects" / "e_jjm925ftyp4e.json", "{");
+    Serving serving(*this);
+
+    auto linked = run("scene=Room ticks=2 sample hub --maker remy");
+    auto alone = run("scene=Room ticks=2 sample");
+
+    CHECK(linked.exit == 0);
+    CHECK(alone.exit == 0);
+    REQUIRE(alone.out["problems"].asList().size() >= 2);
+    CHECK(linked.out["problems"] == alone.out["problems"]);
+
+    // orrery-hub looks through the folder again as it starts. That words a child's problem its own way and can change the
+    // order, so from here only the files are compared.
+    serving.hub->rescan();
+    auto again = run("scene=Room ticks=2 sample hub --maker remy");
+
+    const auto files = [](const Ran& ran) {
+        std::multiset<std::string> named;
+        for (const auto& problem : ran.out["problems"].asList()) {
+            named.insert(problem["file"].asText());
+        }
+        return named;
+    };
+    CHECK(again.exit == 0);
+    CHECK(files(again) == files(alone));
+}
+
+
+TEST_CASE_FIXTURE(Workspace, "a linked run lists no problem from another scene, a prefab or other settings") {
+    still();
+    const auto cellar = folder / "scenes" / "s_000000000001";
+    files::create_directories(cellar / "objects");
+    spit(cellar / "scene.json", "{\n  \"id\": \"s_000000000001\",\n  \"name\": \"Cellar\",\n  \"v\": 1\n}\n");
+    spit(cellar / "objects" / "e_000000000009.json", "{");
+    const auto prefab = folder / orrery::Project::prefabFile(stand);
+    files::create_directories(prefab.parent_path());
+    spit(prefab, "{");
+    spit(folder / "settings" / "input.json", "{");
+    Serving serving(*this);
+    REQUIRE(serving.send("status", Json::Map())["problems"].asList().size() == 3);
+
+    auto ran = run("scene=Room ticks=2 sample hub --maker remy");
+
+    CHECK(ran.exit == 0);
+    CHECK(ran.out["problems"] == Json(Json::List()));
+}
+
+
+TEST_CASE_FIXTURE(Workspace, "a hub that comes back with a broken object has it in the run's problems") {
+    still();
+    auto first = std::make_unique<Serving>(*this);
+    auto running = std::async(std::launch::async, [this] { return run("scene=Room ticks=600 sample hub pace=real --maker remy"); });
+    first->await();
+    first.reset();
+
+    spit(folder / "scenes" / scene.text() / "objects" / (door + ".json"), "{");
+    Serving second(*this);
+    second.await();
+
+    auto ran = running.get();
+    CHECK(ran.exit == 0);
+    REQUIRE(ran.out["problems"].asList().size() == 1);
+    CHECK(ran.out["problems"][0]["file"] == Json("scenes/" + scene.text() + "/objects/" + door + ".json"));
 }
