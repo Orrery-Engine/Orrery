@@ -191,11 +191,13 @@ TEST_CASE("Show movement puts the bar away and lets a thumb slide" * doctest::sk
 
 
 TEST_CASE("a press on a control behind the open command box does nothing" * doctest::skip(!gpu())) {
-    std::string presses = spot + click + shadows + click + position + "press\npoint 1730 187\nrelease\n";
+    const std::string open = "key Ctrl+K\n";
+    const std::string drag = position + "press\npoint 1730 187\nrelease\n";
 
-    CHECK(lamp("key Ctrl+K\n" + presses)["steps"].asNumber() == 0);
+    // Each press shuts the box, so it's opened again for the next.
+    CHECK(lamp(open + spot + click + open + shadows + click + open + drag)["steps"].asNumber() == 0);
     // The same presses land once it's shut.
-    CHECK(lamp("key Ctrl+K\nkey Escape\n" + presses)["steps"].asNumber() == 3);
+    CHECK(lamp(open + "key Escape\n" + spot + click + shadows + click + drag)["steps"].asNumber() == 3);
 }
 
 

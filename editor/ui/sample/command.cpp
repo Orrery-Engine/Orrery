@@ -1,8 +1,10 @@
-// The command box as palette.css and offers.js have it before anything is typed, with some of what
-// it offers. Its line takes typing and finds nothing yet.
+// The command box as palette.css and offers.js have it, with some of what it offers. Nothing it
+// offers is done yet: the name of what's chosen goes back to the sheet.
 #include "ui/glass.h"
 #include "ui/icon.h"
 #include "ui/look.h"
+#include "ui/popup.h"
+#include "ui/sample/offers.h"
 #include "ui/sample/parts.h"
 #include "ui/sample/shapes.h"
 #include "ui/shadow.h"
@@ -11,8 +13,10 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <string>
+#include <vector>
 
 namespace orrery::ui {
 
@@ -56,82 +60,88 @@ constexpr float bar = 44;
 // The least space between the box and the sides of the room.
 constexpr float margin = 24;
 
+// The tallest the list is with the space round it, in the page's pixels and as a share of the
+// window.
+constexpr float tallest = 464;
+constexpr float share = 0.43f;
 
-struct Offer {
-    const char* icon;
-    const char* name;
-    const char* about = "";
-    const char* worth = ""; // what it is now, or the key for it
-    bool key = false;       // whether worth is a key
-    bool on = false;
-};
-
-
-struct Group {
-    const char* name;
-    std::span<const Offer> offers;
-};
+// The space between a row's worth or its key and the key that says Enter takes it.
+constexpr float besideKey = 8;
+constexpr float besideWorth = 12;
 
 
-constexpr Offer lamp[] = {
-    {"crosshair", "Focus on Lamp", "", "F", true},
-    {"eye-slash", "Hide Lamp"},
-};
-
-constexpr Offer last[] = {{"play", "Play", "Run the game in the whole window"}};
-
-constexpr Offer editor[] = {
-    {"grid-nine", "Grid", "Lines on the floor", "Off"}, {"magnet", "Snap while dragging", "", "On", false, true},
-    {"cursor", "Select tool", "", "Q", true},           {"arrows-out-cardinal", "Move tool", "", "W", true, true},
-    {"arrows-clockwise", "Rotate tool", "", "E", true}, {"arrows-out-simple", "Scale tool", "", "R", true},
-};
-
-constexpr Group groups[] = {{"Lamp", lamp}, {"Last run", last}, {"Editor", editor}};
-
-
-// Calls head with each group's name and offer with each row, and how far down the list each one
-// starts, for as many as fit in this height. Gives back how far down the last of them ends.
-template <class Head, class Row> static float list(float most, Head head, Row offer) {
-    float down = 0;
-
-    for (const Group& group : groups) {
-        float over = down > 0 ? overNext : overFirst;
-        // A name with no row under it says nothing.
-        if (down + over + under + row > most) {
-            break;
-        }
-        head(down + over, group);
-        down += over + under;
-
-        for (const Offer& each : group.offers) {
-            if (down + row > most) {
-                return down;
-            }
-            offer(down, each);
-            down += row;
-        }
+// The spaces that the groups' names go in.
+static std::vector<lists::Heading> spaces(const sample::Answers& shown) {
+    std::vector<lists::Heading> made;
+    for (const auto& group : shown.groups) {
+        made.push_back({group.row, (group.row > 0 ? overNext : overFirst) + under});
     }
 
-    return down;
+    return made;
 }
 
 
-// Draws a row whose top left corner is here and that ends at right.
-static void draw(const Pen& pen, const Offer& offer, float left, float top, float right) {
+// The list of what fits, with these spaces in it, which have to outlive what this gives back.
+static lists::Rows shape(const sample::Answers& shown, std::span<const lists::Heading> between, const Pane& pane) {
+    return {
+        .count = int(shown.found.size()),
+        .tall = row,
+        .headings = between,
+        .corner = litCorner,
+        .light = pane.lit,
+        .bar = pane.key,
+    };
+}
+
+
+// Writes some words with the letters that matched standing out from the rest, and gives back where
+// they end. With none that matched they're all in the brighter ink.
+static float mark(const Pen& pen, float x, float top, const std::string& words, const std::vector<int>& places, ImU32 ink, ImU32 rest) {
+    if (places.empty()) {
+        text::draw(pen, body, x, top, line, ink, words);
+        return x + text::width(body, words);
+    }
+
+    auto matched = [&](size_t byte) { return std::ranges::binary_search(places, int(byte)); };
+    size_t from = 0;
+
+    while (from < words.size()) {
+        bool stands = matched(from);
+        size_t to = from + 1;
+        while (to < words.size() && matched(to) == stands) {
+            to++;
+        }
+
+        std::string piece = words.substr(from, to - from);
+        Style style = stands ? strong : body;
+        text::draw(pen, style, x, top, line, stands ? ink : rest, piece);
+        x += text::width(style, piece);
+        from = to;
+    }
+
+    return x;
+}
+
+
+// Draws a row. Only the lit one says that Enter takes it.
+static void draw(const Pen& pen, const sample::Found& found, const Box& box, bool lit) {
     const Pane& pane = pen.look.pane;
-    float middle = top + (row - line) / 2;
+    const sample::Offer& offer = *found.offer;
+    float middle = box.y + (row - line) / 2;
 
     auto weight = offer.on ? icon::Weight::filled : icon::Weight::regular;
-    float centred = top + (row - small) / 2;
+    float centred = box.y + (row - small) / 2;
     // The page keeps 24 pixels for a small picture and puts an icon in the middle of them.
-    icon::draw(pen, offer.icon, left + side + 4, centred, small, pane.dim, weight);
+    icon::draw(pen, offer.icon, box.x + side + 4, centred, small, pane.dim, weight);
 
-    float at = left + side + name;
-    text::draw(pen, body, at, middle, line, pane.ink, offer.name);
-    at += text::width(body, offer.name) + about;
-    text::draw(pen, body, at, middle, line, pane.faint, offer.about);
+    float at = mark(pen, box.x + side + name, middle, offer.name, found.places, pane.ink, lit ? pane.ink : pane.dim);
+    ImU32 quiet = found.aboutPlaces.empty() ? pane.faint : pane.ink;
+    mark(pen, at + about, middle, offer.about, found.aboutPlaces, quiet, pane.faint);
 
-    float end = right - side;
+    float end = box.right() - side;
+    if (lit) {
+        end = sample::key(pen, end, middle, pane.key, pane.dim, "Enter") - (offer.key ? besideKey : besideWorth);
+    }
     if (offer.key) {
         sample::key(pen, end, middle, pane.key, pane.dim, offer.worth);
     } else {
@@ -142,7 +152,7 @@ static void draw(const Pen& pen, const Offer& offer, float left, float top, floa
 
 
 // The line that's typed in, across the top of the box as far as this. Gives back its words.
-static std::string ask(const Pen& pen, const Box& box, float end, const std::string& asked) {
+static std::string ask(const Pen& pen, const Box& box, float end, const std::string& words) {
     const Pane& pane = pen.look.pane;
     constexpr const char* field = "command";
 
@@ -155,37 +165,41 @@ static std::string ask(const Pen& pen, const Box& box, float end, const std::str
         .colour = pane.ink,
     };
 
-    if (asked.empty()) {
+    if (words.empty()) {
         text::draw(pen, typed, start, slot.room.y, written, pane.faint, "Run a command");
     }
-    std::string words = typing::line(pen, field, slot, asked).words;
+    std::string now = typing::line(pen, field, slot, words).words;
+    popup::keep(field);
 
-    // The typing goes on whatever else is pressed, once the press is let go. Dear ImGui keeps the
-    // caret out of every line until then, so the keys wait too.
-    bool active = typing::active(field);
-    if (!active && ImGui::GetIO().MouseDown[ImGuiMouseButton_Left]) {
-        typing::expect();
-    } else if (!active) {
-        typing::focus(ImGui::GetID(field), true);
-    }
-
-    return words;
+    return now;
 }
 
 
-std::string sample::command(const Pen& pen, const Box& room, float width, float height, const std::string& asked) {
+std::optional<std::string> sample::command(const Pen& pen, const Box& room, float width, float height, Search& search) {
+    search::refresh(search, commands);
+    if (!search.open) {
+        return std::nullopt;
+    }
+
     const Pane& pane = pen.look.pane;
-    auto nothing = [](float, const auto&) {};
 
     // The page's own arithmetic, from .answers in palette.css and spread in palette.js.
     float wide = std::clamp(540 + (width - 1366) * 0.253f, 540.0f, 680.0f);
     float top = room.y - bar + std::max(64.0f, height * 0.115f);
-    float most = std::min(464.0f, height * 0.43f) - 2 * inset;
+    float most = std::min(tallest, height * share) - 2 * inset;
 
     wide = std::min(wide, room.w - 2 * margin);
     float left = std::min((width - wide) / 2 + 4, room.right() - margin - wide);
-    float tall = head + 2 * inset + list(most, nothing, nothing);
-    Box box{std::max(left, room.x + margin), top, wide, tall};
+
+    // The height goes by what was typed up to the last frame, as the line that hears this frame's
+    // keys is on the glass. With nothing found there's one row's height for the sentence that says
+    // so.
+    Answers shown = answers(search.words);
+    auto between = spaces(shown);
+    float needed = shown.found.empty() ? row : float(lists::whole(shape(shown, between, pane)));
+    float listTall = std::min(most, needed);
+    Box box{std::max(left, room.x + margin), top, wide, head + 2 * inset + listTall};
+    popup::hear(pen, box);
 
     pen.fill({0, 0, width, height}, 0, pane.dimming);
     shadow::draw(pen, box, corner, pane.shadow);
@@ -194,29 +208,34 @@ std::string sample::command(const Pen& pen, const Box& room, float width, float 
     float centred = box.y + (head - large) / 2;
     icon::draw(pen, "magnifying-glass", box.x + 18, centred, large, pane.dim);
     float end = key(pen, box.right() - 16, box.y + (head - line) / 2 - 0.5f, pane.key, pane.dim, "Esc");
-    std::string words = ask(pen, box, end - apart, asked);
+    search::take(search, ask(pen, box, end - apart, search.words));
     pen.fill({box.x, box.y + head, box.w, pen.hair()}, 0, pane.line);
 
-    float start = box.x + inset;
-    float right = box.right() - inset;
-    float first = box.y + head + inset;
-    bool lit = true;
+    shown = answers(search.words);
+    between = spaces(shown);
+    Box area{box.x + inset, box.y + head + inset, box.w - 2 * inset, listTall};
+    if (shown.found.empty()) {
+        std::string none = "Nothing here fits \u201c" + search.words + "\u201d.";
+        std::string fits = text::fit(body, none, area.w - 2 * side);
+        text::draw(pen, body, area.x + side, area.y + (row - line) / 2, line, pane.dim, fits);
+    }
 
-    auto named = [&](float down, const Group& group) {
-        text::draw(pen, fine, start + side, first + down, nameTall, pane.faint, group.name);
-    };
-    auto offer = [&](float down, const Offer& each) {
-        // The first row is the chosen one.
-        if (lit) {
-            pen.fill({start, first + down, right - start, row}, litCorner, pane.lit);
-            lit = false;
+    auto draws = [&](const lists::Row& each) {
+        for (const Group& group : shown.groups) {
+            if (group.row == each.number) {
+                text::draw(pen, fine, area.x + side, each.box.y - under, nameTall, pane.faint, group.name);
+            }
         }
-        draw(pen, each, start, first + down, right);
+        draw(pen, shown.found[size_t(each.number)], each.box, each.lit);
     };
-    list(most, named, offer);
-
+    auto chosen = lists::draw(pen, commands, area, shape(shown, between, pane), search.rows, true, draws);
     shadow::draw(pen, box, corner, pane.rim);
-    return words;
+
+    if (!chosen) {
+        return std::nullopt;
+    }
+    popup::shut();
+    return shown.found[size_t(*chosen)].offer->name;
 }
 
 } // namespace orrery::ui

@@ -12,13 +12,16 @@
 #include "ui/draw.h"
 #include "ui/due.h"
 #include "ui/input.h"
+#include "ui/lists.h"
 #include "ui/look.h"
+#include "ui/popup.h"
 #include "ui/script.h"
 #include "ui/sheet.h"
 #include "ui/text.h"
 #include "ui/typing.h"
 #include "window/window.h"
 
+#include <cmath>
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
@@ -116,7 +119,15 @@ static std::string hour() {
 
 // What --state says of the lamp.
 static Json told(const ui::sample::Lamp& lamp) {
+    // As the six figures of its colour say it.
+    Json::List colour;
+    for (double part : lamp.colour) {
+        colour.push_back(std::round(part * 255));
+    }
+
     return Json::Map{
+        {"added", Json::List(lamp.added.begin(), lamp.added.end())},
+        {"colour", colour},
         {"kind", lamp.kind},
         {"lumens", lamp.lumens},
         {"name", lamp.name},
@@ -137,6 +148,18 @@ static Json told(const std::optional<ui::typing::Place>& place) {
     }
 
     return Json::Map{{"field", place->name}, {"from", place->from}, {"text", place->words}, {"to", place->to}};
+}
+
+
+// What --state says of the lists that the last frame drew.
+static Json told(const std::vector<ui::lists::Seen>& lists) {
+    Json::List all;
+    for (const auto& list : lists) {
+        Json lit = list.count > 0 ? Json(list.lit) : Json(nullptr);
+        all.push_back(Json::Map{{"drawn", list.drawn}, {"lit", lit}, {"name", list.name}, {"rows", list.count}, {"scroll", list.down}});
+    }
+
+    return all;
 }
 
 
@@ -179,9 +202,12 @@ struct Sheet {
         auto drawn = drawing.finish();
         frames++;
 
-        // No list here has rows yet.
         if (typed.count) {
-            std::printf("frame %d: %.3f ms, 0 rows\n", frames, (platform::now() - start) * 1000);
+            int rows = 0;
+            for (const auto& list : ui::lists::seen()) {
+                rows += list.drawn;
+            }
+            std::printf("frame %d: %.3f ms, %d rows\n", frames, (platform::now() - start) * 1000, rows);
             // Or a program reading along would get the lines only when this one ends.
             std::fflush(stdout);
         }
@@ -448,7 +474,12 @@ static int run(const Typed& typed, std::span<const ui::script::Step> script) {
         bool moving = sheet.next == 0;
         Json lamp = told(sheet.sample.lamp);
         Json typing = told(ui::typing::place());
-        Json panel = Json::Map{{"inputs", sheet.heard}, {"lamp", lamp}, {"moving", moving}, {"typing", typing}};
+        Json lists = told(ui::lists::seen());
+        auto open = ui::popup::which();
+        Json popup = open ? Json(*open) : Json(nullptr);
+        Json panel = Json::Map{
+            {"inputs", sheet.heard}, {"lamp", lamp}, {"lists", lists}, {"moving", moving}, {"popup", popup}, {"typing", typing},
+        };
         Json state = Json::Map{{"panels", Json::Map{{"sheet", panel}}}};
         std::printf("%s", write(state).c_str());
         // A window's thread can still be running as the program ends, and the text would be lost.

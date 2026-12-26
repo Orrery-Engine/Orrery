@@ -1,16 +1,22 @@
 // The inspector's words stand where prototypes/editor has them in a window 1920 wide, which is how
 // tests/editor/compare.ps1 can weigh ours against the page's. Only the lamp's name is lower.
+#include "ui/controls/hex.h"
 #include "ui/controls/number.h"
+#include "ui/controls/picker.h"
 #include "ui/controls/segments.h"
 #include "ui/controls/slider.h"
+#include "ui/controls/swatch.h"
 #include "ui/controls/toggle.h"
 #include "ui/controls/words.h"
 #include "ui/icon.h"
 #include "ui/look.h"
+#include "ui/motion.h"
+#include "ui/popup.h"
 #include "ui/sample/parts.h"
 #include "ui/sample/shapes.h"
 #include "ui/shadow.h"
 #include "ui/text.h"
+#include "ui/typing.h"
 
 #include <algorithm>
 #include <cmath>
@@ -59,9 +65,6 @@ constexpr float kept = 7;
 // The space between a letter or a dial and the number it's for.
 constexpr float before = 6;
 
-// The lamp's own colour.
-constexpr ImU32 flame = paint(0xffb866);
-
 // A dial's width, how thick its lines are, and how much of its circle shows.
 constexpr float dialWide = 14;
 constexpr float dialLine = 1.5f;
@@ -83,15 +86,6 @@ static const Measure metres;
 static const Measure factor;
 static const Measure degrees{.step = 1, .mark = "°"};
 static const Measure lumens{.step = 5, .least = 0, .most = 1600, .unit = "lm"};
-
-
-// A field with a value at its right side.
-static void value(const Pen& pen, const Box& box, const std::string& words) {
-    pen.fill(box, look::round, pen.look.fill);
-
-    float left = box.right() - inside - text::width(body, words);
-    text::draw(pen, body, left, box.y + drop, normalLine, pen.look.ink, words);
-}
 
 
 // An angle as the hand of a small clock, which points up at nought.
@@ -162,7 +156,7 @@ static void rename(sample::Lamp& lamp, const std::string& words) {
 }
 
 
-// The line round a small picture or a patch of colour.
+// The line round a small picture.
 static void ring(const Pen& pen, const Box& box) {
     const Shadow line[] = {{0, 0, 1, pen.look.ring, true}};
     shadow::draw(pen, box, look::round, line);
@@ -255,11 +249,16 @@ void sample::inspector(const Pen& pen, const Box& box, const Box& view, ImTextur
 
     top += step;
     name("Colour", top);
-    Box swatch{start, top, field, field};
+    Box patch{start, top, field, field};
+    if (swatch::draw(pen, "patch", patch, lamp.colour, popup::shown(picker::name))) {
+        popup::open(picker::name, patch);
+    }
     float after = field + apart;
-    pen.fill(swatch, look::round, flame);
-    ring(pen, swatch);
-    value(pen, {start + after, top, wide - after, field}, "FFB866");
+    Box code{start + after, top, wide - after, field};
+    if (auto written = hex::draw(pen, "hex", code, lamp.colour)) {
+        lamp.colour = *written;
+        lamp.steps++;
+    }
 
     top += step;
     name("Lumens", top);
@@ -290,9 +289,24 @@ void sample::inspector(const Pen& pen, const Box& box, const Box& view, ImTextur
     const char* words = "Add component";
     float plus = mark + 6;
     float first = button.x + (button.w - text::width(body, words) - plus) / 2;
-    pen.fill(button, look::round, pen.look.fill);
-    icon::draw(pen, "plus", first, button.y + 7, mark, pen.look.dim);
-    text::draw(pen, body, first + plus, button.y + drop, normalLine, pen.look.dim, words);
+
+    bool pressed = control::press(pen, "add", button);
+    // Its popup opens with the caret in a line, so what's typed before the button is let go is for
+    // that line. It would be dropped otherwise, as it is in a drag.
+    if (ImGui::IsItemActive()) {
+        typing::expect();
+    }
+
+    float brightness = motion::ease(ImGui::GetID("add lit"), ImGui::IsItemHovered(), look::fade);
+    ImU32 colour = control::mix(pen.look.dim, pen.look.ink, brightness);
+
+    pen.fill(button, look::round, control::mix(pen.look.fill, pen.look.lit, brightness));
+    icon::draw(pen, "plus", first, button.y + 7, mark, colour);
+    text::draw(pen, body, first + plus, button.y + drop, normalLine, colour, words);
+
+    if (pressed) {
+        popup::open("components", button);
+    }
 }
 
 } // namespace orrery::ui

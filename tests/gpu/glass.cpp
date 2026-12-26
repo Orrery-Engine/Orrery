@@ -4,15 +4,22 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <string>
 
 using namespace orrery;
 
 namespace {
 
-// A part of the glass with nothing written on it, in a sheet of 1920 by 1080.
-struct Bare {
-    int left = 820, top = 460, right = 1200, bottom = 630;
+struct Part {
+    int left, top, right, bottom;
 };
+
+// A part of the glass with nothing written on it, in a sheet of 1920 by 1080.
+constexpr Part bare{820, 460, 1200, 630};
+
+// The column of letters left of the box, in a window of 1280 by 650. It moves when the window
+// scrolls.
+constexpr Part column{20, 60, 250, 340};
 
 
 // The name of the box's first offer, in a window of 1280 by 650.
@@ -39,13 +46,12 @@ std::vector<bool> written(const Picture& picture) {
 }
 
 
-// How many pixels of the bare part aren't the same in both, in any of their colours.
-int changed(const Picture& one, const Picture& other) {
-    Bare bare;
+// How many pixels of a part aren't the same in both, in any of their colours.
+int changed(const Picture& one, const Picture& other, const Part& part = bare) {
     int count = 0;
 
-    for (int y = bare.top; y < bare.bottom; y++) {
-        for (int x = bare.left; x < bare.right; x++) {
+    for (int y = part.top; y < part.bottom; y++) {
+        for (int x = part.left; x < part.right; x++) {
             if (colour(one, x, y) != colour(other, x, y)) {
                 count++;
             }
@@ -98,9 +104,14 @@ TEST_CASE("Ctrl+K opens the command box, shuts it and opens it again" * doctest:
 
 TEST_CASE("the command box stays where it is when the window scrolls" * doctest::skip(!gpu())) {
     Temporary folder{L"orrery glass"};
-    auto before = written(played(folder, "key Ctrl+K\npoint 640 300\n", "1280x650"));
-    auto after = written(played(folder, "key Ctrl+K\npoint 640 300\nwheel -5\n", "1280x650"));
+    auto top = played(folder, "point 640 300\nkey Ctrl+K\n", "1280x650");
+    auto scrolled = played(folder, "point 640 300\nwheel -1\nkey Ctrl+K\n", "1280x650");
 
+    // Or the box would have had nothing to stay put against.
+    REQUIRE(changed(top, scrolled, column) > 1000);
+
+    auto before = written(top);
+    auto after = written(scrolled);
     auto letters = std::ranges::count(before, true);
     REQUIRE(letters > 50);
 
@@ -112,4 +123,17 @@ TEST_CASE("the command box stays where it is when the window scrolls" * doctest:
         }
     }
     CHECK(moved < letters / 5);
+}
+
+
+TEST_CASE("nothing behind an open command box scrolls" * doctest::skip(!gpu())) {
+    Temporary folder{L"orrery glass"};
+    auto before = played(folder, "key Ctrl+K\n", "1280x650");
+
+    // On the room under the box, and on the box's own list.
+    for (const char* spot : {"point 600 550\n", "point 640 300\n"}) {
+        INFO(spot);
+        auto after = played(folder, std::string("key Ctrl+K\n") + spot + "wheel -1\n", "1280x650");
+        CHECK(changed(before, after, column) == 0);
+    }
 }

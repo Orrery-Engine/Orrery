@@ -26,8 +26,8 @@ constexpr Part margin{10, 520, 20, 620};
 // The inspector's own edge, beside the darkest part of the room.
 constexpr Part dark{1555, 230, 1561, 330};
 
-// The same panel as the candles', further from the room than the light reaches, below its icons.
-constexpr Part past{20, 860, 60, 960};
+// The same panel as the candles', further from the room than the light reaches, left of its rows.
+constexpr Part past{10, 860, 15, 960};
 
 
 // The average red, green and blue in a part.

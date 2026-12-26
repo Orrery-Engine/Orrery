@@ -2,9 +2,12 @@
 #include "ui/sheet.h"
 
 #include "core/platform.h"
+#include "ui/controls/picker.h"
 #include "ui/light.h"
+#include "ui/lists.h"
 #include "ui/look.h"
 #include "ui/motion.h"
+#include "ui/popup.h"
 #include "ui/quiet.h"
 #include "ui/sample/parts.h"
 #include "ui/sample/places.h"
@@ -77,30 +80,38 @@ Result<Sheet> sheet::open(Drawing& drawing) {
         return room.error();
     }
 
-    return Sheet{.room = room.value()};
+    return Sheet{.room = room.value(), .objects = sample::scatter()};
 }
 
 
-// Opens the command box, or shuts it and gives the caret back to what was being typed in.
-static void ask(Sheet& sheet, bool open) {
-    if (open) {
-        typing::leave();
-        sheet.asked.clear();
-    } else {
-        typing::back();
+// Whether a button or a key went down in this frame.
+static bool touched() {
+    for (int button = 0; button < ImGuiMouseButton_COUNT; button++) {
+        if (ImGui::IsMouseClicked(button)) {
+            return true;
+        }
     }
 
-    sheet.asking = open;
+    for (int key = ImGuiKey_Keyboard_BEGIN; key < ImGuiKey_Keyboard_END; key++) {
+        if (ImGui::IsKeyPressed(ImGuiKey(key), false)) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 
-// What this is, what there is to try now, and what Space does.
+// What this is, what was just chosen or else what there is to try now, and what Space does.
 static void top(const Pen& pen, float y, float width, const Sheet& sheet) {
     std::string name = "Sample.";
     // The long way of saying it, and the short one for where that doesn't fit.
     std::string all = "Drag a number, or click it to type. Ctrl+K opens the command box.";
     std::string some = "Drag a number, or click it to type.";
-    if (sheet.asking) {
+    if (!sheet.said.empty()) {
+        all = sheet.said;
+        some = sheet.said;
+    } else if (popup::shown(sample::commands)) {
         all = "This box doesn't run anything yet. Esc shuts it.";
         some = "Esc shuts this box.";
     }
@@ -115,11 +126,11 @@ static void top(const Pen& pen, float y, float width, const Sheet& sheet) {
     float wide = beside + keyed + after + words + beside;
 
     Box box{width - look::gap - wide, y + (bar - pill) / 2, wide, pill};
-    // The words come first, and a narrow window has no room for the pill. With the command box open
-    // Space is typed in it, so the pill would be wrong.
+    // The words come first, and a narrow window has no room for the pill. With a popup open Space is
+    // typed in it, so the pill would be wrong.
     float room = width - look::side - then;
     float left = box.x - look::side - then;
-    bool pilled = !sheet.asking && text::width(body, some) <= left;
+    bool pilled = !popup::shown() && text::width(body, some) <= left;
     const std::string& works = text::width(body, all) <= (pilled ? left : room) ? all : some;
 
     text::draw(pen, strong, look::side, y, bar, pen.look.ink, name);
@@ -156,35 +167,38 @@ std::optional<double> sheet::draw(const Pen& pen, float width, float height, She
     const ImGuiIO& io = ImGui::GetIO();
     motion::begin(io.DeltaTime, !sheet.chosen.value_or(sheet.animated));
     typing::pace(sheet.blink);
+    lists::begin();
+    if (touched()) {
+        sheet.said.clear();
+    }
 
     // Moved ahead of the key, or the first frame would count the time it stood still.
     if (sheet.moving) {
         sheet.along += std::min(double(io.DeltaTime), longest);
     }
-    bool writing = sheet.asking || typing::busy();
+    bool writing = popup::shown() || typing::busy();
     if (ImGui::IsKeyPressed(ImGuiKey_Space, false) && !writing) {
         sheet.moving = !sheet.moving;
     }
 
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && sheet.asking) {
-        ask(sheet, false);
-        // Held a moment too long it would repeat, and the line that gets the caret back would take
-        // that for an Esc of its own and drop what was typed.
-        ImGui::SetKeyOwner(ImGuiKey_Escape, ImGui::GetID("command box"), ImGuiInputFlags_LockUntilRelease);
-    }
     // Not in the middle of a drag, which would be cut off with its control still under the pointer.
     bool dragging = io.MouseDown[ImGuiMouseButton_Left];
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_K) && !dragging) {
-        ask(sheet, !sheet.asking);
+        if (popup::shown(sample::commands)) {
+            popup::shut();
+        } else {
+            popup::open(sample::commands, {});
+        }
     }
 
     auto places = sample::arrange(width, height);
     float furthest = std::max(0.0f, places.height - height);
-    sheet.scroll = std::clamp(sheet.scroll - io.MouseWheel * notch, 0.0f, furthest);
+    bool still = popup::shown() || lists::pointed();
+    sheet.scroll = std::clamp(sheet.scroll - (still ? 0 : io.MouseWheel * notch), 0.0f, furthest);
 
     // The command box is placed by the room before it scrolls, as it stays put.
     Box room = places.room;
-    for (Box* box : {&places.room, &places.inspector, &places.letters, &places.icons}) {
+    for (Box* box : {&places.room, &places.inspector, &places.letters, &places.icons, &places.objects}) {
         box->y -= sheet.scroll;
     }
 
@@ -192,9 +206,17 @@ std::optional<double> sheet::draw(const Pen& pen, float width, float height, She
     top(pen, -sheet.scroll, width, sheet);
     sample::room(pen, places.room, sheet.room, sheet.along);
 
+    // Nothing behind a popup can be pointed at or pressed. It's asked once, as a button in here can
+    // open one.
+    bool behind = popup::shown();
+    std::optional<std::string> chosen;
+
     auto others = [&] {
         sample::letters(pen, places.letters, places.room);
         sample::icons(pen, places.icons, places.room);
+        ImGui::BeginDisabled(behind);
+        chosen = sample::objects(pen, places.objects, places.room, sheet.objects);
+        ImGui::EndDisabled();
     };
 
     // At a window's foot there's only a gap for the light under the room. In a window that scrolls
@@ -214,8 +236,7 @@ std::optional<double> sheet::draw(const Pen& pen, float width, float height, She
         others();
     }
 
-    // Nothing behind the command box can be pointed at or pressed.
-    ImGui::BeginDisabled(sheet.asking);
+    ImGui::BeginDisabled(behind);
     if (!sheet.animated && !sheet.chosen) {
         sheet.chosen = quiet::draw(pen, places.room, height);
     }
@@ -223,13 +244,27 @@ std::optional<double> sheet::draw(const Pen& pen, float width, float height, She
     ImGui::EndDisabled();
 
     scrollbar(pen, width, height, sheet.scroll, places.height);
-    // Last, as it dims all of the others.
-    if (sheet.asking) {
-        sheet.asked = sample::command(pen, room, width, height, sheet.asked);
+
+    // The popups come last, as they lie over all of the others.
+    Box window{0, 0, width, height};
+    if (auto change = picker::draw(pen, window, sheet.lamp.colour)) {
+        sheet.lamp.colour = change->value;
+        sheet.lamp.steps += change->first;
+    }
+    auto added = sample::components(pen, window, sheet.lamp, sheet.components);
+    if (auto command = sample::command(pen, room, width, height, sheet.commands)) {
+        chosen = command;
     }
 
-    // Tab can put the caret in a line that's scrolled out of sight.
-    if (auto field = typing::arrived(); field && !sheet.asking) {
+    if (chosen) {
+        sheet.said = "You chose " + *chosen + ". Nothing runs here yet.";
+    } else if (added) {
+        sheet.said = "You added " + *added + ". The sample has no panel for it yet.";
+    }
+
+    // Tab can come to a line or a list that's scrolled out of sight.
+    auto field = typing::arrived() ? typing::arrived() : lists::arrived();
+    if (field && !popup::shown()) {
         float under = field->bottom() / pen.scale + look::gap - height;
         float over = field->y / pen.scale - look::gap;
         sheet.scroll = std::clamp(sheet.scroll + std::max(under, 0.0f) + std::min(over, 0.0f), 0.0f, furthest);

@@ -2,6 +2,7 @@
 // the arithmetic behind it. The cases that rush keys and the one about the command box guard what
 // editor/ui/queue.cpp and typing.cpp lean on inside Dear ImGui, which an update of it can change
 // with no word from the build.
+#include "bench.h"
 #include "editor.h"
 
 #include "core/json.h"
@@ -110,22 +111,9 @@ struct Bench {
     int changes = 0;              // how many there have been of those
 
     Bench() {
-        // One for every case, and never let go. A program has one, so text keeps its fonts for good
-        // and can't open them in a second.
-        static ImGuiContext* context = nullptr;
-        bool opened = context != nullptr;
-        if (!opened) {
-            context = ImGui::CreateContext();
-        }
-        ImGui::SetCurrentContext(context);
-
+        ImGuiContext* context = bench();
         ImGuiIO& io = ImGui::GetIO();
-        io.IniFilename = nullptr;
         io.DisplaySize = {400, 200};
-        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
-        if (!opened) {
-            REQUIRE(text::load(1, look::dark.strong).ok());
-        }
 
         // Or a test would write over the clipboard of whoever runs it.
         static std::string copied;
@@ -369,17 +357,14 @@ TEST_CASE("the command box opens with the caret in it, empty each time" * doctes
     CHECK(written(sheet("key Ctrl+K\ntype lam\nkey Escape\nkey Ctrl+K\n")) == "command: |");
     CHECK(written(sheet("key Ctrl+K\nkey Escape\n")) == "");
 
-    // The typing goes on after a press beside it, and after Enter.
-    CHECK(written(sheet("key Ctrl+K\ntype la\n" + aside + click + "type m\nkey Enter\ntype p\n")) == "command: lamp|");
+    // The typing goes on after a press on the box's own line, past the words.
+    CHECK(written(sheet("key Ctrl+K\ntype la\npoint 900 152\n" + click + "type m\n")) == "command: lam|");
 }
 
 
 TEST_CASE("keys typed in the command box while the button is down wait for its release" * doctest::skip(!gpu())) {
-    // On the box's own line, on the box below it, and beside the box.
-    for (const char* spot : {"point 900 152\n", "point 900 400\n", "point 300 900\n"}) {
-        INFO(spot);
-        CHECK(written(sheet(std::string("key Ctrl+K\n") + spot + "press\nrush g r\nrelease\nrush i\n")) == "command: gri|");
-    }
+    // On the box's own line. A press on a row chooses it, and one beside the box shuts it.
+    CHECK(written(sheet("key Ctrl+K\npoint 900 152\npress\nrush g r\nrelease\nrush i\n")) == "command: gri|");
 }
 
 
