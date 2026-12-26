@@ -61,10 +61,11 @@ target_precompile_headers(gpuTests REUSE_FROM testMain)
 add_dependencies(gpuTests orrery-editor)
 
 # Each script straight in tests is a test of the built programs, which it finds in build/dev.
-# rules.ps1 reads no program, and CI runs it before anything is built.
+# rules.ps1 and join.ps1 read no program, and CI runs them before anything is built.
 find_program(powershell NAMES pwsh powershell REQUIRED)
 file(GLOB scripts CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.ps1)
-list(REMOVE_ITEM scripts ${CMAKE_CURRENT_SOURCE_DIR}/rules.ps1)
+list(REMOVE_ITEM scripts ${CMAKE_CURRENT_SOURCE_DIR}/rules.ps1
+    ${CMAKE_CURRENT_SOURCE_DIR}/join.ps1)
 foreach(script IN LISTS scripts)
     cmake_path(GET script STEM name)
     add_test(NAME ${name} COMMAND ${powershell} -NoProfile -File ${script}
