@@ -1,6 +1,6 @@
-# Gives the compiler's, the Windows SDK's and CMake's versions as one string, for the cache's key in ci-build.yml and
-# libraries.yml. All three are in what the compiled libraries' folder is named from, so a change to any has to change
-# the key, or the libraries compiled for it are never saved.
+# Gives the compiler's, the Windows SDK's and CMake's versions as one string, for the cache's key in
+# ci-build.yml and libraries.yml. All three are in what the compiled libraries' folder is named from,
+# so a change to any has to change the key, or the libraries compiled for it are never saved.
 $ErrorActionPreference = 'Stop'
 
 # The developer shell, entered as run.ps1 does, so that these are the versions the build gets.
