@@ -36,7 +36,7 @@ The design allows 100 ms for a change to show in a running game. That's judged w
 
 The rebuild took 8.6 s that morning, when it linked 11 programs. It links 12 now.
 
-A busy laptop gives slower figures. The first try at the round trip that afternoon, with one test program beside it, gave 10.8 ms at the median and 38.4 at the 99th percentile, and the runner started in 226 ms. No yes or no changed.
+A busy laptop gives slower figures. A first try a few minutes earlier, with a test program beside at least part of it, gave a round trip of 10.8 ms at the median and 38.4 at the 99th percentile, and a runner start of 226 ms. No yes or no changed.
 
 ## How each is measured
 
