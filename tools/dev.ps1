@@ -125,7 +125,8 @@ try {
             # A name can be a file in two programs, so one failing doesn't stop the next.
             $failed = 0
             foreach ($each in $counted) {
-                & ".\build\dev\$each.exe" $filter
+                # Its script fails when the machine's card won't open, where the program alone would skip and pass.
+                if ($each -eq 'gpuTests') { & tests\gpu.ps1 $filter } else { & ".\build\dev\$each.exe" $filter }
                 if ($LASTEXITCODE) { $failed = $LASTEXITCODE }
             }
             exit $failed
