@@ -1,11 +1,10 @@
 // Runs orrery-run as somebody would, on copies of samples/minimal with some things that move. The build puts it in build/dev.
 
+#include "running.h"
+
 #include "core/hash.h"
 #include "core/platform.h"
 #include "describe/builtin.h"
-#include "hub/server.h"
-#include "hub/workspace.h"
-#include "link/ask.h"
 #include "link/link.h"
 #include "project/files.h"
 #include "project/project.h"
@@ -38,10 +37,8 @@ namespace files = std::filesystem;
 
 namespace {
 
-const std::string token = "these-words-stand-in-for-a-token";
 const std::string lamp = "e_kk91haf11gg0", door = "e_ddykaf3a78p6";
 const Id scene = Id::parse("s_8xshnvnfwaxp").value();
-const files::path root = files::path(__FILE__).parent_path().parent_path().parent_path();
 
 // A prefab of a stand with a bulb inside it, and two places to put one.
 const Id stand = Id::parse("p_000000000001").value();
@@ -68,19 +65,11 @@ std::string slurp(const files::path& file) {
 
 void spit(const files::path& file, const std::string& text) { std::ofstream(file, std::ios::binary) << text; }
 
-struct Ran {
-    int exit = -1;
-    Json out, err;           // what it printed at the end, null when it printed nothing
-    std::vector<Json> lines; // what it printed on the way, one to a line
-};
-
 // A project of its own, with five wanderers and one thing that moves in a straight line.
-struct Workspace {
-    files::path folder = files::temp_directory_path() / ("orrery runner " + std::to_string(orrery::platform::pid()));
+struct Workspace : Folder {
     std::string wanderer;
 
-    Workspace() {
-        files::remove_all(folder);
+    Workspace() : Folder("orrery runner") {
         files::copy(root / "samples" / "minimal", folder, files::copy_options::recursive);
         orrery::Migrations migrations;
         auto project = orrery::Project::open(folder).value();
@@ -100,10 +89,6 @@ struct Workspace {
             REQUIRE(project.save(scene, record).ok());
         }
     }
-    ~Workspace() {
-        std::error_code ignored;
-        files::remove_all(folder, ignored);
-    }
 
     // Takes the movers out again, for a test that counts what a hub lists. A hub knows nothing of their components.
     void still() const {
@@ -117,104 +102,12 @@ struct Workspace {
             files::remove(mover);
         }
     }
-
-    std::string quoted(const std::string& name) const { return "\"" + (folder / name).string() + "\""; }
-
-    // Safe to call on a thread of its own, one at a time.
-    Ran run(const std::string& arguments) const {
-        const auto errors = folder / "errors.txt";
-        const auto program = root / "build" / "dev" / "orrery-run.exe";
-        // cmd takes the outer pair of quotes off and leaves the ones inside.
-        const auto line = "\"\"" + program.string() + "\" \"" + folder.string() + "\" " + arguments + " 2>\"" + errors.string() + "\"\"";
-        auto pipe = _popen(line.c_str(), "rb");
-        std::string said;
-        char part[4096];
-        for (size_t got = 0; (got = std::fread(part, 1, sizeof part, pipe)) > 0;) said.append(part, got);
-
-        Ran ran;
-        ran.exit = _pclose(pipe);
-
-        // A line printed on the way starts with {" and the document at the end never does.
-        std::istringstream printed(said);
-        std::string rest;
-        for (std::string next; std::getline(printed, next);) {
-            if (next.starts_with("{\"")) {
-                ran.lines.push_back(orrery::parse(next).value());
-            } else {
-                rest += next + "\n";
-            }
-        }
-        if (auto out = orrery::parse(rest); out.ok()) ran.out = out.value();
-        if (auto err = orrery::parse(slurp(errors)); err.ok()) ran.err = err.value();
-        return ran;
-    }
-
-    void say(int port, const std::string& with) const {
-        files::create_directories(folder / ".orrery");
-        REQUIRE(orrery::Address{orrery::platform::pid(), port, with}.write(folder).ok());
-    }
 };
 
-// A real hub over the workspace, inside this process. It knows the builtin components only, as orrery-hub does. Whoever
-// reads hub.json is passed on to it through a door of the test's own, which sees when the runner has been given the scene.
-struct Serving {
-    orrery::Schema schema;
-    orrery::Migrations migrations;
-    std::unique_ptr<Hub> hub;
-    std::unique_ptr<orrery::Server> server;
-    httplib::Server door;
-    int port = door.bind_to_any_port("127.0.0.1");
-    std::atomic<int> reads = 0; // of the scene, by the runner
-    std::thread listener;
+void rename(const Serving& serving, const std::string& name) {
+    serving.send("object.set", Json::Map{{"id", lamp}, {"path", "name"}, {"value", name}});
+}
 
-    explicit Serving(const Workspace& workspace) {
-        orrery::builtin(schema);
-        hub = std::move(Hub::open(workspace.folder, schema, migrations).value());
-        server = std::make_unique<orrery::Server>(*hub, token);
-        const int behind = server->listen().value();
-
-        door.Post("/rpc", [this, behind](const httplib::Request& request, httplib::Response& response) {
-            httplib::Client client("127.0.0.1", behind);
-            client.set_read_timeout(std::chrono::seconds(40));
-            const httplib::Headers headers{{"Authorization", request.get_header_value("Authorization")}};
-            auto answer = client.Post("/rpc", headers, request.body, "application/json");
-            if (!answer) {
-                response.status = httplib::StatusCode::InternalServerError_500;
-                return;
-            }
-
-            response.status = answer->status;
-            response.set_content(answer->body, "application/json");
-
-            const Json asked = orrery::parse(request.body).value();
-            if (asked["method"] == Json("scene.read") && asked["params"]["maker"] == Json("remy.run")) {
-                reads++;
-            }
-        });
-        listener = std::thread([this] { door.listen_after_bind(); });
-        door.wait_until_ready();
-        workspace.say(port, token);
-    }
-    ~Serving() {
-        door.stop();
-        listener.join();
-        server.reset();
-    }
-
-    Json send(const std::string& method, const Json& params) const { return orrery::ask(port, token, {method, params, "kit"}).value(); }
-
-    // Waits until the runner has been given the scene, and gives up after twenty seconds. That it has asked for something isn't
-    // enough, as it asks for status first, and an edit made then would already be in the scene it reads.
-    void await() const {
-        const auto deadline = orrery::platform::now() + 20;
-        while (reads == 0 && orrery::platform::now() < deadline) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        }
-        REQUIRE(reads > 0);
-    }
-
-    void rename(const std::string& name) const { send("object.set", Json::Map{{"id", lamp}, {"path", "name"}, {"value", name}}); }
-};
 
 // Saves the stand, with these components on the bulb inside it.
 void saveStand(const files::path& folder, const Json::Map& components) {
@@ -555,7 +448,7 @@ TEST_CASE_FIXTURE(Workspace, "a change made in the hub reaches a linked runner")
     Serving serving(*this);
     auto running = std::async(std::launch::async, [this] { return run("scene=Room ticks=600 sample hub pace=real --maker remy"); });
     serving.await();
-    serving.rename("Lantern");
+    rename(serving, "Lantern");
 
     auto ran = running.get();
     CHECK(ran.exit == 0);
@@ -681,7 +574,7 @@ TEST_CASE_FIXTURE(Workspace, "a runner whose hub stops keeps ticking and starts 
     // Not the lamp, as the hub won't save over a file somebody has typed into.
     spit(folder / "scenes" / scene.text() / "objects" / (door + ".json"), "{");
     second.await();
-    second.rename("Lantern");
+    rename(second, "Lantern");
 
     auto ran = running.get();
     CHECK(ran.exit == 0);
@@ -908,7 +801,7 @@ TEST_CASE_FIXTURE(Workspace, "every edit is echoed once with the tick that appli
         });
         serving.await();
         for (int each = 0; each < sets; each++) {
-            serving.rename(std::to_string(ticks) + "-" + std::to_string(each));
+            rename(serving, std::to_string(ticks) + "-" + std::to_string(each));
         }
 
         ran = running.get();

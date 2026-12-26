@@ -95,10 +95,10 @@ struct Taken {
     std::optional<orrery::Error> lost;
 };
 
-// Takes until there are this many changes or the link is lost, and gives up after ten seconds.
-Taken gather(Link& link, size_t wanted = SIZE_MAX) {
+// Takes until there are this many changes or the link is lost, and gives up after this many seconds.
+Taken gather(Link& link, size_t wanted = SIZE_MAX, double patience = 10) {
     Taken taken;
-    const auto deadline = orrery::platform::now() + 10;
+    const auto deadline = orrery::platform::now() + patience;
     while (taken.changes.size() < wanted && orrery::platform::now() < deadline) {
         auto got = link.take();
         if (!got.ok()) {
@@ -338,12 +338,28 @@ TEST_CASE_FIXTURE(Followable, "a link that starts ahead of the hub says since is
     CHECK(taken.lost->path == "since");
 }
 
-TEST_CASE_FIXTURE(Followable, "an answer too big to read is reported as a lost link") {
-    // Each goes in alone, and the three together are over the 8 MiB that can be read back.
-    const std::string name = "\"" + std::string(orrery::textLimit * 3 / 8, 'a') + "\"";
-    for (int each = 0; each < 3; each++) send("remy", "object.set", setting(lamp, "name", name));
+TEST_CASE_FIXTURE(Followable, "a link from 0 hears every change once when one answer can't hold them") {
+    // Five names of 2 MiB, where an answer holds three.
+    const std::string name = "\"" + std::string(orrery::textLimit / 4, 'a') + "\"";
+    for (int each = 0; each < 5; each++) send("remy", "object.set", setting(lamp, "name", name));
 
     Link link(port, token, 0, "remy.run");
+    // A minute, as 10 MiB through a real hub took this test up to 9.5 s on a busy laptop, and gather
+    // gives up after ten. It's only a limit, and a run ends as soon as the five are in.
+    auto taken = gather(link, 5, 60);
+    send("remy", "object.set", setting(lamp, "name", "\"Lantern\""));
+    for (auto& change : gather(link, 1).changes) taken.changes.push_back(std::move(change));
+
+    CHECK_FALSE(taken.lost);
+    REQUIRE(taken.changes.size() == 6);
+    for (uint64_t each = 0; each < 6; each++) CHECK(taken.changes[each].seq == each + 1);
+}
+
+TEST_CASE("an answer too big to read is reported as a lost link") {
+    Impostor hub([](const httplib::Request&, httplib::Response& response) {
+        response.set_content(std::string(orrery::textLimit + 1, ' '), "application/json");
+    });
+    Link link(hub.port, token, 0, "remy.run");
     auto taken = gather(link);
     CHECK(taken.changes.empty());
     REQUIRE(taken.lost);

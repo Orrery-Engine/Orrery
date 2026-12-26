@@ -1,7 +1,8 @@
-// orrery-run runs a scene's game with no picture, alone or following a running hub. It prints what happened to stdout and
-// errors to stderr, both as JSON. It exits with 0, with 1 when it can't do what was asked, and with 3 when a recording had to
-// stop early.
+// orrery-run runs a scene's game with no window, alone or following a running hub, and takes the captures asked of it. It
+// prints what happened to stdout and errors to stderr, both as JSON. It exits with 0, with 1 when it can't do what was asked,
+// with 2 when there's no graphics card to take a capture on, and with 3 when a recording had to stop early.
 
+#include "capture.h"
 #include "follow.h"
 #include "game.h"
 
@@ -36,18 +37,28 @@ using namespace orrery::runner;
 
 // In s, how often a run whose hub has gone looks for another.
 constexpr double lookPause = 0.1;
+// The exit code of a capture with no graphics card to take it.
+constexpr int noCard = 2;
 // The exit code of a recording that had to stop before its last tick.
 constexpr int cutShort = 3;
+// In pixels, the fewest and the most a side of a capture has. They're the renderer's own, checked here
+// so that a size is refused before a card is opened.
+constexpr uint64_t smallestSide = 16, largestSide = 8192;
 
 static const char* const usage = "orrery-run <workspace> scene=<name or ID> ticks=<n> [seed=<n>] [record=<file>] [pace=real]\n"
                                  "           [hub [frozen] [echo]] [sample]\n"
+                                 "           [capture=<file.png> camera=<name or ID> size=<width>x<height> [at=<tick>[,<tick>...]]]\n"
                                  "orrery-run <workspace> replay=<file> [scene=<name or ID>] [sample]\n"
                                  "\n"
                                  "hub follows the project's running hub, and needs a maker from --maker <name> or else ORRERY_MAKER.\n"
                                  "frozen takes the level as the hub has it at the start and follows nothing after that.\n"
                                  "echo prints a line for each edit, once a tick has applied it.\n"
                                  "A recording that loses its hub, or meets a prefab being made or placed, stops there with exit code 3.\n"
-                                 "sample adds the velocity and wander components. A replay needs it when the recorded run had it.\n";
+                                 "sample adds the velocity and wander components. A replay needs it when the recorded run had it.\n"
+                                 "capture takes a picture from a camera after the last tick, or after each tick in at, where 0 is the\n"
+                                 "level before anything has moved. Several ticks put each one in its file's name, as shot-5.png. A\n"
+                                 "capture's ms is from it being due to its file being in place, so the first one's has opening the\n"
+                                 "graphics card in it. With no graphics card that can take it, the exit code is 2.\n";
 
 // What somebody typed.
 struct Typed {
@@ -55,6 +66,8 @@ struct Typed {
     std::string scene, record, replay, maker;
     std::optional<uint64_t> ticks, seed;
     bool real = false, hub = false, frozen = false, echo = false, sample = false;
+    std::string capture, camera, size, at;
+    std::optional<Shots> shots;
 };
 
 static Result<uint64_t> number(const std::string& name, const std::string& value) {
@@ -65,6 +78,64 @@ static Result<uint64_t> number(const std::string& name, const std::string& value
         return Error{"invalid", name, "That has to be a whole number.", "a whole number", value};
     return read;
 }
+
+// The captures that capture, camera, size and at ask for, over a run of this many ticks. Everything
+// but the camera is checked here, as that takes the level.
+static Result<Shots> pictured(const Typed& typed, uint64_t last) {
+    Shots shots;
+    shots.camera = typed.camera;
+
+    std::error_code unknown;
+    shots.file = std::filesystem::absolute(typed.capture, unknown);
+    if (unknown || shots.file.extension() != ".png") {
+        return Error{"invalid", "capture", "A capture is a PNG. End its name in .png.", "a .png file", typed.capture};
+    }
+    if (!std::filesystem::is_directory(shots.file.parent_path(), unknown)) {
+        return Error{"notFound", "capture", "The folder for that file isn't there. Make it first.", "", typed.capture};
+    }
+
+    const auto cross = typed.size.find('x');
+    if (cross == std::string::npos) {
+        return Error{"invalid", "size", "Give the size as a width, an x and a height.", "<width>x<height>", typed.size};
+    }
+    auto width = number("size", typed.size.substr(0, cross));
+    if (!width.ok()) {
+        return width.error();
+    }
+    auto height = number("size", typed.size.substr(cross + 1));
+    if (!height.ok()) {
+        return height.error();
+    }
+    for (auto side : {width.value(), height.value()}) {
+        if (side < smallestSide || side > largestSide) {
+            auto want = std::to_string(smallestSide) + " to " + std::to_string(largestSide);
+            return Error{"range", "size", "That side of a capture is too short or too long.", want, std::to_string(side)};
+        }
+    }
+    shots.width = static_cast<int>(width.value());
+    shots.height = static_cast<int>(height.value());
+
+    if (typed.at.empty()) {
+        shots.ticks = {last};
+        return shots;
+    }
+    for (size_t from = 0; from <= typed.at.size();) {
+        const auto comma = std::min(typed.at.find(',', from), typed.at.size());
+        auto tick = number("at", typed.at.substr(from, comma - from));
+        if (!tick.ok()) {
+            return tick.error();
+        }
+        if (tick.value() > last) {
+            return Error{"range", "at", "The run ends before that tick. Ask for more ticks, or an earlier one.",
+                         "at most " + std::to_string(last), std::to_string(tick.value())};
+        }
+
+        shots.ticks.insert(tick.value());
+        from = comma + 1;
+    }
+    return shots;
+}
+
 
 static Result<Typed> split(int argc, char** argv) {
     Typed typed;
@@ -90,7 +161,8 @@ static Result<Typed> split(int argc, char** argv) {
                 return Error{"invalid", "--maker", "Give --maker a name after it.", "--maker <name>", ""};
             typed.maker = argv[++each];
         } else if (equals == std::string::npos ||
-                   (name != "scene" && name != "ticks" && name != "seed" && name != "record" && name != "replay" && name != "pace")) {
+                   (name != "scene" && name != "ticks" && name != "seed" && name != "record" && name != "replay" && name != "pace" &&
+                    name != "capture" && name != "camera" && name != "size" && name != "at")) {
             return Error{"unknown", argument, "orrery-run takes nothing by that name. Run it with no arguments to see what it takes.", "",
                          ""};
         } else if (value.empty()) {
@@ -101,6 +173,14 @@ static Result<Typed> split(int argc, char** argv) {
             typed.record = value;
         } else if (name == "replay") {
             typed.replay = value;
+        } else if (name == "capture") {
+            typed.capture = value;
+        } else if (name == "camera") {
+            typed.camera = value;
+        } else if (name == "size") {
+            typed.size = value;
+        } else if (name == "at") {
+            typed.at = value;
         } else if (name == "pace") {
             if (value != "real") return Error{"invalid", name, "The one pace to ask for is real.", "real", value};
             typed.real = true;
@@ -117,7 +197,7 @@ static Result<Typed> split(int argc, char** argv) {
     }
 
     if (!typed.replay.empty()) {
-        for (auto name : {"ticks", "seed", "record", "hub", "frozen", "echo", "pace"})
+        for (auto name : {"ticks", "seed", "record", "hub", "frozen", "echo", "pace", "capture", "camera", "size", "at"})
             if (given.contains(name)) return Error{"invalid", name, "A replay brings its own run. Leave that out.", "", ""};
     } else if (typed.scene.empty()) {
         return Error{"invalid", "scene", "Say which scene with scene=<name or ID>.", "", ""};
@@ -131,6 +211,26 @@ static Result<Typed> split(int argc, char** argv) {
     }
     if (typed.hub && typed.maker.empty())
         return Error{"invalid", "maker", "A hub has to know who's asking. Add --maker <name>, or set ORRERY_MAKER.", "", ""};
+
+    for (auto name : {"camera", "size", "at"}) {
+        if (given.contains(name) && !given.contains("capture")) {
+            return Error{"invalid", name, "That only means something with capture. Add capture=<file.png>.", "", ""};
+        }
+    }
+    if (given.contains("capture")) {
+        if (!given.contains("camera")) {
+            return Error{"invalid", "camera", "Say which camera to look through with camera=<name or ID>.", "", ""};
+        }
+        if (!given.contains("size")) {
+            return Error{"invalid", "size", "Say how big a picture to take with size=<width>x<height>.", "", ""};
+        }
+        // A replay has been refused all four above, so there are ticks.
+        auto shots = pictured(typed, *typed.ticks);
+        if (!shots.ok()) {
+            return shots.error();
+        }
+        typed.shots = std::move(shots.value());
+    }
     return typed;
 }
 
@@ -150,7 +250,8 @@ static void tell(const std::string& line) {
 }
 
 
-static void print(const Game& game) {
+// Prints the run's document. captures is null for a run that was asked for none.
+static void print(const Game& game, const Captures* captures) {
     Json::List events;
     int64_t edits = 0;
     for (const auto& [tick, frame] : game.recording.frames) edits += static_cast<int64_t>(frame.edits.size());
@@ -163,6 +264,7 @@ static void print(const Game& game) {
         {"ticks", game.sim.tick()}, {"hash", hex(game.sim.hash())},     {"world", hex(hash(game.world))}, {"events", std::move(events)},
         {"edits", edits},           {"problems", listed(game.problems)}};
     if (game.seq) said["seq"] = *game.seq;
+    if (captures) captures->tell(said);
     std::fputs(write(said).c_str(), stdout);
 }
 
@@ -170,7 +272,7 @@ static int refuse(const Error& error) {
     const Json said =
         Json::Map{{"code", error.code}, {"path", error.path}, {"detail", error.detail}, {"want", error.want}, {"got", error.got}};
     std::fputs(write(said).c_str(), stderr);
-    return 1;
+    return error.code == "notFound" && error.path == "gpu" ? noCard : 1;
 }
 
 static int playBack(const Typed& typed, const Project& project, const Migrations& migrations) {
@@ -198,7 +300,7 @@ static int playBack(const Typed& typed, const Project& project, const Migrations
     Game& run = *game.value();
     const auto played = play(run.sim, run.recording);
     // A refused replay prints too, as its problems may be why the level is another one.
-    print(run);
+    print(run, nullptr);
     if (!played.ok()) return refuse(played.error());
     const auto got = hex(played.value());
     if (got == run.recording.hash) return 0;
@@ -207,8 +309,8 @@ static int playBack(const Typed& typed, const Project& project, const Migrations
 
 // Prints the run and writes its recording. cut is why it stopped early, if it did. Gives back the
 // exit code.
-static int finish(Game& game, const std::string& record, const std::optional<Error>& cut) {
-    print(game);
+static int finish(Game& game, const Captures* captures, const std::string& record, const std::optional<Error>& cut) {
+    print(game, captures);
     if (record.empty()) {
         return 0;
     }
@@ -280,13 +382,34 @@ static int run(const Typed& typed, const Project& project, const Migrations& mig
         game->recording.start = hex(hash(game->world));
     }
 
+    // The camera is looked for now, so that a wrong one is refused before the run.
+    std::optional<Captures> captures;
+    if (typed.shots) {
+        captures.emplace(*typed.shots, project, migrations);
+        auto checked = captures->check(game->world);
+        if (!checked.ok()) {
+            return refuse(checked.error());
+        }
+    }
+
     // For pacing and for finding a hub, and the sim never sees either.
     double started = platform::now();
     double look = 0;
     bool unsaid = false; // a link was let go, and nothing has been said about its hub
     std::optional<Error> cut;
 
-    while (game->sim.tick() < *typed.ticks) {
+    while (true) {
+        // Here, so that tick 0 is pictured before anything has moved and the last tick after it has.
+        if (captures) {
+            auto taken = captures->take(game->world, game->sim.tick());
+            if (!taken.ok()) {
+                return refuse(taken.error());
+            }
+        }
+        if (game->sim.tick() >= *typed.ticks) {
+            break;
+        }
+
         if (typed.real) {
             const auto passed = static_cast<double>(game->sim.tick()) * game->sim.seconds();
             const std::chrono::duration<double> wait(started + passed - platform::now());
@@ -325,6 +448,10 @@ static int run(const Typed& typed, const Project& project, const Migrations& mig
                 link.emplace(address.port, address.token, *game->seq, maker);
                 unsaid = false;
                 started = platform::now();
+                // The run is back at tick 0, and what it had pictured is taken again.
+                if (captures) {
+                    captures->forget();
+                }
                 continue;
             }
 
@@ -356,7 +483,7 @@ static int run(const Typed& typed, const Project& project, const Migrations& mig
         game->problems.push_back({".orrery/hub.json", 0, "notFound", "", words});
     }
 
-    return finish(*game, typed.record, cut);
+    return finish(*game, captures ? &*captures : nullptr, typed.record, cut);
 }
 
 
