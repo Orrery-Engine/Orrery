@@ -28,8 +28,8 @@ string(SHA256 pins "${pins}")
 string(SUBSTRING ${pins} 0 12 pins)
 set(sources ${clone}/build/shared/${pins})
 
-# Off unless a build asks with -DTRACY_ENABLE=ON. Said here so that a build folder with OFF saved and
-# a new one with nothing saved come to the same name.
+# Off unless a build asks with -DTRACY_ENABLE=ON. Said here so that a build folder with OFF saved
+# and a new one with nothing saved come to the same name.
 option(TRACY_ENABLE "Compile Tracy's profiling in" OFF)
 
 # Everything handed to the libraries' project, written as the script that fills its cache. The

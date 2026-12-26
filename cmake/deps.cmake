@@ -1,5 +1,6 @@
-# The libraries the engine builds on, read by cmake/libraries/CMakeLists.txt. Each is pinned to the commit of a release tag, or to the
-# SHA256 of a release's download. NVRHI tags no releases, so it has a commit alone.
+# The libraries the engine builds on, read by cmake/libraries/CMakeLists.txt. Each is pinned to the
+# commit of a release tag, or to the SHA256 of a release's download. NVRHI tags no releases, so it
+# has a commit alone.
 include(FetchContent)
 
 # Where the sources are and who may write them is settled by libraries.cmake, which hands both to
