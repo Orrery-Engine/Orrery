@@ -545,6 +545,48 @@ TEST_CASE_FIXTURE(Marked, "a parent with no mesh joins an outline when it's move
 }
 
 
+// The pass over the picture is kept to where the lines can be. A box behind the camera can't be
+// placed, so outlining one as well makes the pass take the whole picture.
+TEST_CASE_FIXTURE(Marked, "lines are the same whether the pass takes the "
+                          "whole picture or not" *
+                              doctest::skip(!gpu())) {
+    Id inside = square(-5, -5, 11, 11);
+    Id side = square(-middle - 10, 10, 30, 11);
+    Id behind = level.box(grey, {{0, 0, 5}});
+    open();
+    picture(ahead());
+
+    Picture alone = ringed({{inside, red}});
+    Picture wholly = ringed({{inside, red}, {behind, red}});
+    CHECK(alone.pixels == wholly.pixels);
+
+    Picture off = ringed({{side, red}});
+    wholly = ringed({{side, red}, {behind, red}});
+    CHECK(off.pixels == wholly.pixels);
+}
+
+
+// A long flat box that runs from behind the camera to well in front of it, below it. Its corners
+// behind land, mirrored, well inside the picture, far from where the box itself shows.
+TEST_CASE_FIXTURE(Marked, "a box part way behind the camera has its line "
+                          "down to the picture's edge" *
+                              doctest::skip(!gpu())) {
+    Id lengthy = block({0, -1, -2}, {1, 0.1, 20});
+    open();
+    picture(ahead());
+
+    Picture seen = ringed({{lengthy, red}});
+
+    for (int y : {centre + height / 8, centre + height / 3}) {
+        int lined = 0;
+        for (int x = 0; x < width; x++) {
+            lined += colour(seen, x, y) == pureRed;
+        }
+        CHECK(lined > 0);
+    }
+}
+
+
 TEST_CASE_FIXTURE(Marked, "a child moved to another parent "
                           "leaves the first one's outline" *
                               doctest::skip(!gpu())) {

@@ -99,6 +99,8 @@ Result<Ok> Pipelines::make(Made& made) {
     // NVRHI leaves this off. A corner level with the camera comes out of the vertex shader with a w
     // of -0, and unless the card clips it at nearest, it drops every triangle that has that corner.
     state.rasterState.enableDepthClip();
+    // Off too, and a draw's scissor rectangle counts for nothing without it.
+    state.rasterState.enableScissor();
 
     if (listed.blended) {
         nvrhi::BlendState::RenderTarget over;

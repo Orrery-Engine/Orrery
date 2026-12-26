@@ -95,6 +95,7 @@ struct Shape {
     nvrhi::rt::AccelStructHandle traced;   // the same mesh as rays search it
     std::vector<Part> parts;
     std::vector<Surface> surfaces;
+    Box box; // round the whole mesh, in the model's own axes
 };
 
 

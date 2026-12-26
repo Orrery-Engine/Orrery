@@ -41,6 +41,7 @@ static Model standIn() {
     warning.colour[1] = 0;
     model.surfaces = {warning};
     model.parts = {{0, uint32_t(model.indices.size()), 0}};
+    model.box = {{-0.5, -0.5, -0.5}, {0.5, 0.5, 0.5}};
 
     return model;
 }
@@ -73,6 +74,7 @@ static void upload(nvrhi::IDevice& device,
     shape.traced = nullptr;
     shape.parts = model.parts;
     shape.surfaces = model.surfaces;
+    shape.box = model.box;
 
     // The card refuses a buffer with no size.
     if (model.vertices.empty() || model.indices.empty() || model.parts.empty()) {

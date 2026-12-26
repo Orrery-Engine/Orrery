@@ -3,11 +3,17 @@
 // one pass over the picture then finds the edges.
 #include "render/scene.h"
 
+#include <algorithm>
+#include <cmath>
 #include <map>
+#include <optional>
 #include <utility>
 
 namespace orrery::render {
 namespace {
+
+// Pixels past a shape that its line and ring can reach, as outline.slang draws them.
+constexpr int reach = 3;
 
 // Where one outlined object is, as mark.slang reads it. outline is its place in the list, plus one.
 struct Instance {
@@ -36,6 +42,40 @@ static uint32_t within(const std::map<Id, uint32_t>& numbers, const Scene& scene
     }
 
     return 0;
+}
+
+
+// The pixels that hold where this box lands, with room for a line round it. Nothing when a corner
+// is nearer than the camera draws, as there's no saying where such a one lands.
+static std::optional<nvrhi::Rect> landing(const Box& box,
+                                          const Mat4& pose, // the object's, which places the box
+                                          const Lens& camera, double nearest,
+                                          int width, // of the picture, as height is
+                                          int height) {
+    nvrhi::Rect area(width, 0, height, 0);
+    for (int corner = 0; corner < 8; corner++) {
+        Vec3 at{corner & 1 ? box.most.x : box.least.x, //
+                corner & 2 ? box.most.y : box.least.y, //
+                corner & 4 ? box.most.z : box.least.z};
+        Vec3 from = pose * at - camera.position;
+        double ahead = -dot(camera.axes[2], from);
+        if (ahead < nearest) {
+            return std::nullopt;
+        }
+
+        double right = dot(camera.axes[0], from) * camera.projection[0] / ahead;
+        double up = dot(camera.axes[1], from) * camera.projection[1] / ahead;
+
+        // Held to the picture while still a double, as a corner can land too far off for an int.
+        double x = std::clamp((1 + right) * width / 2, -double(reach), double(width + reach));
+        double y = std::clamp((1 - up) * height / 2, -double(reach), double(height + reach));
+        area.minX = std::min(area.minX, std::max(int(std::floor(x)) - reach, 0));
+        area.maxX = std::max(area.maxX, std::min(int(std::ceil(x)) + reach, width));
+        area.minY = std::min(area.minY, std::max(int(std::floor(y)) - reach, 0));
+        area.maxY = std::max(area.maxY, std::min(int(std::ceil(y)) + reach, height));
+    }
+
+    return area;
 }
 
 
@@ -122,12 +162,22 @@ Result<Ok> outlines(nvrhi::IDevice& device,
     Lens camera = lens(view, eye.width, eye.height);
 
     std::vector<Instance> instances;
+    nvrhi::Rect picture(eye.width, eye.height);
+    nvrhi::Rect area(eye.width, 0, eye.height, 0); // of the picture, where lines can show
     for (const auto& [asset, group] : groups) {
+        const Box& box = scene.shapes.at(asset).box;
         for (const auto& [pose, number] : group) {
             Instance instance{};
             rows(*pose, camera, instance.view);
             instance.outline = number;
             instances.push_back(instance);
+
+            auto held = landing(box, *pose, camera, view.nearest, eye.width, eye.height);
+            nvrhi::Rect one = held.value_or(picture);
+            area.minX = std::min(area.minX, one.minX);
+            area.maxX = std::max(area.maxX, one.maxX);
+            area.minY = std::min(area.minY, one.minY);
+            area.maxY = std::max(area.maxY, one.maxY);
         }
     }
 
@@ -204,11 +254,17 @@ Result<Ok> outlines(nvrhi::IDevice& device,
         push.first += count;
     }
 
+    // Every outlined shape is off to one side.
+    if (area.minX >= area.maxX || area.minY >= area.maxY) {
+        return Ok{};
+    }
+
+    // The pass reads many samples for each pixel, so it's kept to where the lines can be.
     auto whole = eye.finished->getFramebufferInfo().getViewport();
     auto drawing = nvrhi::GraphicsState()
                        .setPipeline(line.pipeline)
                        .setFramebuffer(eye.finished)
-                       .setViewport(nvrhi::ViewportState().addViewportAndScissorRect(whole))
+                       .setViewport(nvrhi::ViewportState().addViewport(whole).addScissorRect(area))
                        .addBindingSet(reads);
     commands.setGraphicsState(drawing);
     commands.draw(nvrhi::DrawArguments().setVertexCount(3));
