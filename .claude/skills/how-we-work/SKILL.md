@@ -69,6 +69,18 @@ Every job still has a head. The step that can be left out is the builder. A chan
 
 So each of us picks the way that fits the job in front of us. A head has three ways to do a job, and `heading-a-department` says how to choose between them and which kinds of job always go to a builder. The chief engineer looks a thing up when it takes a few lookups, and brings in a researcher when it's wide. A question about one department's code still goes to that department's head.
 
+Three more ways are for the chief engineer to call. A head can use the second on any job.
+
+A short team is for one problem that crosses departments and keeps going back and forth between them. The chief engineer writes its brief, and names the lead and the heads who'll advise. The lead has the job as any head does, and the change is written by the lead or by one builder. The kinds of job that always go to a builder still do.
+
+The lead starts the other heads, tells them they're advising, and gets their answers back as a builder's would come. Each of them reads the lines in their own department's files, and the chief engineer reads the whole change in full. If they disagree, or the answer changes the design, it goes to the chief engineer. The team ends with the lead's report, whether the problem is solved or stuck.
+
+A thin slice comes first when nobody knows yet whether a thing is any good, or how to build it. One small piece is built and finished properly, and the chief engineer looks at it before anything is built on it. Anything a person will look at is always done this way.
+
+A stretch with no new features is for when faults arrive faster than they're fixed, or something is about to be shown. It stops the plan, so the chief engineer proposes it with how long it would run, and what happens to the jobs already under way, and the director decides.
+
+Builders work side by side only when their parts are in different files. That holds in every one of these ways, a short team included. The chief engineer checks the same thing before giving out two jobs at once.
+
 The chief engineer may write a small change to the team's pages or tools themself. The reader goes over it first, and a chief engineer who didn't write it reads it in full. It merges as any other change does. When there's only one chief engineer at work, it waits for the director.
 
 However a job is done, somebody other than its author reads every line before it goes in, and CI passing doesn't count as that read.

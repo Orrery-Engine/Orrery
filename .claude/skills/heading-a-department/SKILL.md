@@ -25,7 +25,7 @@ Note the commit you're starting from. You'll want it later to see everything the
 
 You have three ways to do a job, and you choose each time.
 
-Build it yourself when it's small, you know the code, and writing the brief would take longer than writing the change. Give it to one builder when it needs long attention and you want your own kept for checking. Split it between two or more when the load is big and the parts sit in different files.
+Build it yourself when it's small, you know the code, and writing the brief would take longer than writing the change. Give it to one builder when it needs long attention and you want your own kept for checking. Split it between two or more when the load is big, and only when their parts sit in different files.
 
 Weigh how big the job is, how well you know that code, what a mistake would cost, how much you're already holding, and whether anybody is waiting on it. Somebody waiting can change who builds it. It never changes who reads it.
 
@@ -37,7 +37,7 @@ When you build it yourself, work as `.claude/skills/building-a-job/SKILL.md` say
 
 ## Giving the job to a builder
 
-When the job goes to a builder, one is the usual answer. A second one helps only when the job splits into parts that touch different files. Two builders in one file write over each other, and you spend the saving on untangling them.
+When the job goes to a builder, one is the usual answer. A second one is allowed only when the job splits into parts that touch different files. Two builders in one file write over each other, and you spend the saving on untangling them.
 
 Hand the piece over the way `team-messages` says under "Handing a job down". That page's rule goes for a head and a builder as much as for the chief engineer and a head. The builder gets two things from you.
 
@@ -63,7 +63,7 @@ This one is the right size:
 
 Give a builder a piece small enough that being wrong about it is cheap. Once a builder has started, nobody can reach them until they hand back, so a change of direction waits for the whole piece to finish. On Orrery's first design job a builder spent a quarter of an hour finishing a look that had already been turned down, because the news had nowhere to land.
 
-For a job with exact tests, the brief's own task is usually the right size. For a job where taste decides, such as anything a person will look at, cut it smaller. Ask first for the one piece that would show whether the direction is right, finished properly, and look at it before asking for the rest. That first piece also goes up to the chief engineer, who shows it to the director before more is built on it.
+For a job with exact tests, the brief's own task is usually the right size. For a job where taste decides, such as anything a person will look at, cut it smaller. Do the same when nobody knows yet whether the thing is any good, or how to build it. Ask first for the one piece that would show whether the direction is right, finished properly, and look at it before asking for the rest. That first piece also goes up to the chief engineer. If it's something a person will see, the chief engineer shows it to the director before more is built on it.
 
 Ask for the report in plain words too. If you hand a builder headings to fill in, you'll get a form back.
 
