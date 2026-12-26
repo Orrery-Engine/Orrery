@@ -349,6 +349,42 @@ TEST_CASE_FIXTURE(Room, "a capture of a level with a broken model says which" * 
     CHECK(picture("shot.png").width == 160);
 }
 
+TEST_CASE_FIXTURE(Room,
+                  "a capture that upsets the debug layer prints what it said and exits with 1" * doctest::skip(!gpu() || !listening())) {
+    const auto shaders = folder / "shaders";
+    files::copy(root / "shaders", shaders, files::copy_options::recursive);
+
+    // The surface's pixel shader writes a fourth picture, where three are bound for it. Direct3D
+    // warns about that and still draws. It says nothing of a bound picture that's left unwritten.
+    auto text = slurp(shaders / "surface.slang");
+    const auto put = [&](const std::string& after, const std::string& line) {
+        const auto at = text.find(after);
+        REQUIRE(at != std::string::npos);
+        text.insert(at + after.size(), "\n" + line);
+    };
+    put("uint object : SV_Target2;", "float4 extra : SV_Target3;");
+    put("buffers.object = shaded.object;", "buffers.extra = 0;");
+    std::ofstream(shaders / "surface.slang", std::ios::binary) << text;
+
+    Named named(shaders);
+    auto ran = run("scene=Room ticks=0" + small + capture("shot.png"));
+
+    INFO(ran.complaint);
+    CHECK(ran.exit == 1);
+    CHECK(ran.complaint.find("Render Target View bound to slot 3") != std::string::npos);
+    // The run got to its end, so the words are all that failed it.
+    CHECK(ran.out["captures"].asList().size() == 1);
+    CHECK(files::exists(folder / "shot.png"));
+}
+
+TEST_CASE_FIXTURE(Room, "three captures of the room with the debug layer on say nothing" * doctest::skip(!gpu() || !listening())) {
+    auto ran = run("scene=Room ticks=2 at=0,1,2" + small + capture("shot.png"));
+
+    CHECK(ran.exit == 0);
+    CHECK(ran.complaint == "");
+    CHECK(ran.out["captures"].asList().size() == 3);
+}
+
 TEST_CASE_FIXTURE(Room, "a capture over an old one leaves no half file" * doctest::skip(!gpu())) {
     const std::string asked = "scene=Room ticks=0" + small + capture("shot.png");
     REQUIRE(run(asked).exit == 0);
@@ -506,7 +542,8 @@ TEST_CASE_FIXTURE(Room, "a hub.json left by a dead hub doesn't stop orrery captu
     // Held on to, so that Windows gives its ID to nobody else meanwhile.
     auto gone = orrery::platform::Program::start("C:/Windows/System32/where.exe", {});
     REQUIRE(gone.ok());
-    REQUIRE(gone.value().wait(10));
+    // On a loaded laptop it has taken over ten seconds to end.
+    REQUIRE(gone.value().wait(60));
     files::create_directories(folder / ".orrery");
     REQUIRE(orrery::Address{gone.value().pid(), 1, token}.write(folder).ok());
 
