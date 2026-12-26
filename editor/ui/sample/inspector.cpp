@@ -4,6 +4,7 @@
 #include "ui/controls/segments.h"
 #include "ui/controls/slider.h"
 #include "ui/controls/toggle.h"
+#include "ui/controls/words.h"
 #include "ui/icon.h"
 #include "ui/look.h"
 #include "ui/sample/parts.h"
@@ -11,6 +12,7 @@
 #include "ui/shadow.h"
 #include "ui/text.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <numbers>
@@ -47,6 +49,14 @@ constexpr float portrait = 56;
 constexpr float roomWide = 1600;
 constexpr float roomTall = 900;
 constexpr Box candle{608, 695, 120, 120};
+
+// From the panel's side to the field with the lamp's name, which has the page's space between the
+// picture and the word. Then the space between that field and the button after it.
+constexpr float named = 60;
+constexpr float kept = 4;
+
+// The space between a letter or a dial and the number it's for.
+constexpr float before = 6;
 
 // The lamp's own colour.
 constexpr ImU32 flame = paint(0xffb866);
@@ -112,16 +122,42 @@ static const sample::Credit& credit(const sample::Lamp& lamp) {
 }
 
 
+// The value a change comes to. The sheet stands in for the hub, which will refuse a number that's
+// out of its range, and it holds the number inside as the page does.
+static double held(const Change& change, const Measure& measure) { return std::clamp(change.value, measure.least, measure.most); }
+
+
 // Sets the lumens as a person has changed them, and notes that they did.
 static void set(sample::Lamp& lamp, const Change& change, const std::string& time) {
+    double value = held(change, lumens);
+    if (value == lamp.lumens) {
+        return;
+    }
+
     if (change.first) {
         lamp.before = credit(lamp);
         lamp.credit = {"You", time, lamp.lumens};
         lamp.steps++;
     }
 
-    lamp.lumens = change.value;
+    lamp.lumens = value;
     lamp.credit.time = time;
+}
+
+
+// Gives the lamp a name that somebody typed. Spaces round it go, as the page has it, and a name
+// that's empty leaves the old one, or there'd be nothing in the panel to click on.
+static void rename(sample::Lamp& lamp, const std::string& words) {
+    size_t first = words.find_first_not_of(' ');
+    if (first == std::string::npos) {
+        return;
+    }
+
+    std::string name = words.substr(first, words.find_last_not_of(' ') + 1 - first);
+    if (name != lamp.name) {
+        lamp.name = name;
+        lamp.steps++;
+    }
 }
 
 
@@ -150,10 +186,10 @@ void sample::inspector(const Pen& pen, const Box& box, const Box& view, ImTextur
         icon::draw(pen, "caret-down", end - fold - 2, top + hair + 16, fold, pen.look.faint);
         return top + hair + 40;
     };
-    // A drag of one of the lamp's plain numbers.
-    auto number = [&](const char* name, const Box& place, double& value, const Measure& measure) {
-        if (auto change = number::draw(pen, name, place, value, measure)) {
-            value = change->value;
+    // One of the lamp's plain numbers, after something this wide.
+    auto number = [&](const char* name, const Box& place, float across, double& value, const Measure& measure) {
+        if (auto change = number::draw(pen, name, place, across + before, value, measure)) {
+            value = held(*change, measure);
             lamp.steps += change->first;
         }
     };
@@ -164,9 +200,14 @@ void sample::inspector(const Pen& pen, const Box& box, const Box& view, ImTextur
     ImVec2 to{candle.right() / roomWide, candle.bottom() / roomTall};
     pen.list->AddImageRounded(picture, pen.low(small), pen.high(small), from, to, IM_COL32_WHITE, look::round * pen.scale);
     ring(pen, small);
+
     // In the middle of the picture. The page has it higher, with the lamp's ID under it.
-    text::draw(pen, title, left + 68, small.y, portrait, pen.look.ink, "Lamp");
-    icon::draw(pen, "copy", end - tool - 6, box.y + 36, tool, pen.look.dim);
+    float copy = end - tool - 6;
+    Box called{left + named, small.y + (portrait - field) / 2, copy - kept - left - named, field};
+    if (auto words = words::draw(pen, "name", called, title, lamp.name)) {
+        rename(lamp, *words);
+    }
+    icon::draw(pen, "copy", copy, box.y + 36, tool, pen.look.dim);
 
     float top = section("Transform", box.y + 88);
     name("Position", top);
@@ -176,7 +217,7 @@ void sample::inspector(const Pen& pen, const Box& box, const Box& view, ImTextur
 
     for (size_t axis = 0; axis < lamp.position.size(); axis++) {
         Box each{start + float(axis) * (third + apart), top, third, field};
-        number(places[axis], each, lamp.position[axis], metres);
+        number(places[axis], each, text::width(fineStrong, axes[axis]), lamp.position[axis], metres);
         text::draw(pen, fineStrong, each.x + inside, top + drop, normalLine, pen.look.axes[axis], axes[axis]);
     }
 
@@ -184,7 +225,7 @@ void sample::inspector(const Pen& pen, const Box& box, const Box& view, ImTextur
     name("Rotation", top);
     for (size_t axis = 0; axis < lamp.rotation.size(); axis++) {
         Box each{start + float(axis) * (third + apart), top, third, field};
-        number(turns[axis], each, lamp.rotation[axis], degrees);
+        number(turns[axis], each, dialWide, lamp.rotation[axis], degrees);
         float centred = each.y + (field - dialWide) / 2;
         dial(pen, each.x + inside, centred, lamp.rotation[axis], pen.look.axes[axis]);
     }
@@ -193,7 +234,8 @@ void sample::inspector(const Pen& pen, const Box& box, const Box& view, ImTextur
     name("Scale", top);
     // In full ink, as the page has it while the three axes are held together.
     icon::draw(pen, "link-simple-horizontal", start - mark - 11, top + 7, mark, pen.look.ink);
-    number("scale", {start, top, wide, field}, lamp.scale, factor);
+    float letters = text::width(fineBold, "X") + text::width(fineBold, "Y") + text::width(fineBold, "Z");
+    number("scale", {start, top, wide, field}, letters, lamp.scale, factor);
 
     float letter = start + inside;
     for (int axis = 0; axis < 3; axis++) {
@@ -225,7 +267,7 @@ void sample::inspector(const Pen& pen, const Box& box, const Box& view, ImTextur
         set(lamp, *change, time);
     }
     Box figures{end - third, top, third, field};
-    if (auto change = number::draw(pen, "lumens", figures, lamp.lumens, lumens)) {
+    if (auto change = number::draw(pen, "lumens", figures, 0, lamp.lumens, lumens)) {
         set(lamp, *change, time);
     }
 
@@ -245,11 +287,11 @@ void sample::inspector(const Pen& pen, const Box& box, const Box& view, ImTextur
     // A plus and the words after it, with the two together in the middle.
     Box button{left, top + step + clear, end - left, field};
     const char* words = "Add component";
-    float before = mark + 6;
-    float first = button.x + (button.w - text::width(body, words) - before) / 2;
+    float plus = mark + 6;
+    float first = button.x + (button.w - text::width(body, words) - plus) / 2;
     pen.fill(button, look::round, pen.look.fill);
     icon::draw(pen, "plus", first, button.y + 7, mark, pen.look.dim);
-    text::draw(pen, body, first + before, button.y + drop, normalLine, pen.look.dim, words);
+    text::draw(pen, body, first + plus, button.y + drop, normalLine, pen.look.dim, words);
 }
 
 } // namespace orrery::ui

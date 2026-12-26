@@ -1,5 +1,5 @@
 // The command box as palette.css and offers.js have it before anything is typed, with some of what
-// it offers.
+// it offers. Its line takes typing and finds nothing yet.
 #include "ui/glass.h"
 #include "ui/icon.h"
 #include "ui/look.h"
@@ -7,10 +7,12 @@
 #include "ui/sample/shapes.h"
 #include "ui/shadow.h"
 #include "ui/text.h"
+#include "ui/typing.h"
 
 #include <algorithm>
 #include <cstddef>
 #include <span>
+#include <string>
 
 namespace orrery::ui {
 
@@ -19,7 +21,7 @@ constexpr float corner = 18;
 constexpr float litCorner = 10;
 
 // The height of the line that's typed in, of a row, and of a line of a row's text.
-constexpr float asked = 56;
+constexpr float head = 56;
 constexpr float row = 40;
 constexpr float line = 18;
 
@@ -28,7 +30,7 @@ constexpr float line = 18;
 constexpr float under = 20;
 constexpr float overFirst = 4;
 constexpr float overNext = 12;
-constexpr float named = 16;
+constexpr float nameTall = 16;
 
 // The space round the list, and at the sides of a row inside it.
 constexpr float inset = 8;
@@ -41,6 +43,12 @@ constexpr float about = 12;
 // An icon's size in a row and in the line that's typed in.
 constexpr float small = 16;
 constexpr float large = 20;
+
+// The height of a line of what's typed, how far in from the box's side it starts, and the space
+// between it and the key at its end.
+constexpr float written = 24;
+constexpr float started = 48;
+constexpr float apart = 12;
 
 // The height of the bar over the room, as the page places the box from the window's top.
 constexpr float bar = 44;
@@ -133,7 +141,35 @@ static void draw(const Pen& pen, const Offer& offer, float left, float top, floa
 }
 
 
-void sample::command(const Pen& pen, const Box& room, float width, float height) {
+// The line that's typed in, across the top of the box as far as this. Gives back its words.
+static std::string ask(const Pen& pen, const Box& box, float end, const std::string& asked) {
+    const Pane& pane = pen.look.pane;
+    constexpr const char* field = "command";
+
+    float start = box.x + started;
+    float wide = end - start;
+    typing::Slot slot{
+        .box = {start, box.y, wide, head},
+        .room = {start, box.y + (head - written) / 2, wide, written},
+        .style = typed,
+        .colour = pane.ink,
+    };
+
+    if (asked.empty()) {
+        text::draw(pen, typed, start, slot.room.y, written, pane.faint, "Run a command");
+    }
+    std::string words = typing::line(pen, field, slot, asked).words;
+
+    // The typing goes on whatever else is pressed, once the press is let go.
+    if (!typing::active(field) && !ImGui::GetIO().MouseDown[ImGuiMouseButton_Left]) {
+        typing::focus(ImGui::GetID(field), true);
+    }
+
+    return words;
+}
+
+
+std::string sample::command(const Pen& pen, const Box& room, float width, float height, const std::string& asked) {
     const Pane& pane = pen.look.pane;
     auto nothing = [](float, const auto&) {};
 
@@ -144,36 +180,39 @@ void sample::command(const Pen& pen, const Box& room, float width, float height)
 
     wide = std::min(wide, room.w - 2 * margin);
     float left = std::min((width - wide) / 2 + 4, room.right() - margin - wide);
-    float tall = asked + 2 * inset + list(most, nothing, nothing);
+    float tall = head + 2 * inset + list(most, nothing, nothing);
     Box box{std::max(left, room.x + margin), top, wide, tall};
 
     pen.fill({0, 0, width, height}, 0, pane.dimming);
     shadow::draw(pen, box, corner, pane.shadow);
     glass::draw(pen, box, corner, pane.glass);
 
-    float typing = box.y + (asked - large) / 2;
-    icon::draw(pen, "magnifying-glass", box.x + 18, typing, large, pane.dim);
-    text::draw(pen, typed, box.x + 48, box.y, asked, pane.faint, "Run a command");
-    key(pen, box.right() - 16, box.y + (asked - line) / 2 - 0.5f, pane.key, pane.dim, "Esc");
-    pen.fill({box.x, box.y + asked, box.w, pen.hair()}, 0, pane.line);
+    float centred = box.y + (head - large) / 2;
+    icon::draw(pen, "magnifying-glass", box.x + 18, centred, large, pane.dim);
+    float end = key(pen, box.right() - 16, box.y + (head - line) / 2 - 0.5f, pane.key, pane.dim, "Esc");
+    std::string words = ask(pen, box, end - apart, asked);
+    pen.fill({box.x, box.y + head, box.w, pen.hair()}, 0, pane.line);
 
     float start = box.x + inset;
-    float end = box.right() - inset;
-    float first = box.y + asked + inset;
+    float right = box.right() - inset;
+    float first = box.y + head + inset;
     bool lit = true;
 
-    auto head = [&](float down, const Group& group) { text::draw(pen, fine, start + side, first + down, named, pane.faint, group.name); };
+    auto named = [&](float down, const Group& group) {
+        text::draw(pen, fine, start + side, first + down, nameTall, pane.faint, group.name);
+    };
     auto offer = [&](float down, const Offer& each) {
         // The first row is the chosen one.
         if (lit) {
-            pen.fill({start, first + down, end - start, row}, litCorner, pane.lit);
+            pen.fill({start, first + down, right - start, row}, litCorner, pane.lit);
             lit = false;
         }
-        draw(pen, each, start, first + down, end);
+        draw(pen, each, start, first + down, right);
     };
-    list(most, head, offer);
+    list(most, named, offer);
 
     shadow::draw(pen, box, corner, pane.rim);
+    return words;
 }
 
 } // namespace orrery::ui

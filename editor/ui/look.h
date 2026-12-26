@@ -73,6 +73,10 @@ struct Look {
     // The raised one of a few choices, and what's switched on or filled in.
     ImU32 thumb, accent;
 
+    // The accent for lines, such as the one round a field that's being typed in, and what lies under
+    // selected letters. The page leaves the second to Chrome, and it's Chrome's colour here.
+    ImU32 accentBright, chosen;
+
     // A pill along the top, which rests on the backdrop itself, and the line round a key's name.
     ImU32 pill, rim;
 
@@ -213,6 +217,9 @@ inline constexpr Shadow knobShadow[] = {
 };
 inline constexpr Shadow switchShadow[] = {{1, 2, 0, paint(0, 0.5f)}};
 
+// Selected letters, in dark and in light.
+inline constexpr ImU32 onChosen = paint(0xffffff);
+
 // How much of the wall shows round the view.
 inline constexpr float thick = 3;
 
@@ -232,6 +239,8 @@ inline constexpr Look dark{
     .ring = paint(0xffffff, 0.14f),
     .thumb = paint(0xffffff, 0.13f),
     .accent = paint(0x2f7ef0),
+    .accentBright = paint(0x6db0ff),
+    .chosen = paint(0x0b3fa9),
     .pill = paint(0xffffff, 0.06f),
     .rim = paint(0xffffff, 0.08f),
     .ink = paint(0xededef),
@@ -276,6 +285,8 @@ inline constexpr Look day{
     .ring = paint(0, 0.16f),
     .thumb = paint(0xffffff),
     .accent = paint(0x1f6fe5),
+    .accentBright = paint(0x0b5cce),
+    .chosen = paint(0x3064ce),
     .pill = paint(0xf6f6f8),
     .rim = paint(0x141428, 0.16f),
     .ink = paint(0x1c1c1f),

@@ -14,6 +14,7 @@ struct Credit {
 
 
 struct Lamp {
+    std::string name = "Lamp";
     std::array<double, 3> position{-0.42, 0.98, 1.22}; // metres
     std::array<double, 3> rotation{};                  // degrees
     double scale = 1;

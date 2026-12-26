@@ -55,8 +55,17 @@ ImU32 mix(ImU32 from, ImU32 to, float part);
 bool press(const Pen& pen, const char* name, const Box& box);
 
 
+// Whether the pointer is over a box that takes typing, where a press is for the line in it and
+// press can't be asked.
+bool pointed(const Pen& pen, const Box& box);
+
+
 // The sunken box behind a value.
 void field(const Pen& pen, const Box& box);
+
+
+// The line round a field that's being typed in.
+void ring(const Pen& pen, const Box& box);
 
 } // namespace control
 

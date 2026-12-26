@@ -11,6 +11,9 @@
 #include "ui/sample/shapes.h"
 #include "ui/shadow.h"
 #include "ui/text.h"
+#include "ui/typing.h"
+
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -78,6 +81,19 @@ Result<Sheet> sheet::open(Drawing& drawing) {
 }
 
 
+// Opens the command box, or shuts it and gives the caret back to what was being typed in.
+static void ask(Sheet& sheet, bool open) {
+    if (open) {
+        typing::leave();
+        sheet.asked.clear();
+    } else {
+        typing::back();
+    }
+
+    sheet.asking = open;
+}
+
+
 // What this is, what there is to try now, and what Space does.
 static void top(const Pen& pen, float y, float width, const Sheet& sheet) {
     std::string name = "Sample.";
@@ -128,22 +144,27 @@ static void scrollbar(const Pen& pen, float width, float height, float scroll, f
 std::optional<double> sheet::draw(const Pen& pen, float width, float height, Sheet& sheet) {
     const ImGuiIO& io = ImGui::GetIO();
     motion::begin(io.DeltaTime, !sheet.chosen.value_or(sheet.animated));
+    typing::pace(sheet.blink);
 
     // Moved ahead of the key, or the first frame would count the time it stood still.
     if (sheet.moving) {
         sheet.along += std::min(double(io.DeltaTime), longest);
     }
-    if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
+    bool writing = sheet.asking || typing::busy();
+    if (ImGui::IsKeyPressed(ImGuiKey_Space, false) && !writing) {
         sheet.moving = !sheet.moving;
     }
 
-    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
-        sheet.asking = false;
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && sheet.asking) {
+        ask(sheet, false);
+        // Held a moment too long it would repeat, and the line that gets the caret back would take
+        // that for an Esc of its own and drop what was typed.
+        ImGui::SetKeyOwner(ImGuiKey_Escape, ImGui::GetID("command box"), ImGuiInputFlags_LockUntilRelease);
     }
     // Not in the middle of a drag, which would be cut off with its control still under the pointer.
     bool dragging = io.MouseDown[ImGuiMouseButton_Left];
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_K) && !dragging) {
-        sheet.asking = !sheet.asking;
+        ask(sheet, !sheet.asking);
     }
 
     auto places = sample::arrange(width, height);
@@ -165,8 +186,8 @@ std::optional<double> sheet::draw(const Pen& pen, float width, float height, She
         sample::icons(pen, places.icons, places.room);
     };
 
-    // At a window's foot there's only a gap for the light under the room. In a window that scrolls the
-    // backdrop goes on, and so does the light, but not over the column on the left.
+    // At a window's foot there's only a gap for the light under the room. In a window that scrolls
+    // the backdrop goes on, and so does the light, but not over the column on the left.
     bool scrolls = furthest > 0;
     float foot = places.room.bottom();
     Box gap{0, foot, places.room.right() + look::gap, look::gap};
@@ -193,11 +214,18 @@ std::optional<double> sheet::draw(const Pen& pen, float width, float height, She
     scrollbar(pen, width, height, sheet.scroll, places.height);
     // Last, as it dims all of the others.
     if (sheet.asking) {
-        sample::command(pen, room, width, height);
+        sheet.asked = sample::command(pen, room, width, height, sheet.asked);
+    }
+
+    // Tab can put the caret in a line that's scrolled out of sight.
+    if (auto field = typing::arrived(); field && !sheet.asking) {
+        float under = field->bottom() / pen.scale + look::gap - height;
+        float over = field->y / pen.scale - look::gap;
+        sheet.scroll = std::clamp(sheet.scroll + std::max(under, 0.0f) + std::min(over, 0.0f), 0.0f, furthest);
     }
 
     bool moves = sheet.moving || motion::moving();
-    return moves ? std::optional(0.0) : std::nullopt;
+    return moves ? std::optional(0.0) : typing::rest();
 }
 
 } // namespace orrery::ui

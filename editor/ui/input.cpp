@@ -173,8 +173,14 @@ void input::hear(const Input& input) {
 
 window::Pointer input::pointer() {
     // Nothing asks for any other shape yet.
-    bool across = ImGui::GetMouseCursor() == ImGuiMouseCursor_ResizeEW;
-    return across ? window::Pointer::across : window::Pointer::arrow;
+    switch (ImGui::GetMouseCursor()) {
+    case ImGuiMouseCursor_ResizeEW:
+        return window::Pointer::across;
+    case ImGuiMouseCursor_TextInput:
+        return window::Pointer::text;
+    default:
+        return window::Pointer::arrow;
+    }
 }
 
 

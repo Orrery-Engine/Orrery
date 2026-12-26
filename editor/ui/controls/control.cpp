@@ -2,6 +2,9 @@
 #include "ui/controls/control.h"
 
 #include "ui/look.h"
+#include "ui/shadow.h"
+
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <cmath>
@@ -10,6 +13,11 @@ namespace orrery::ui {
 
 // Two decimals, which is what a drag lands on.
 constexpr double hundredths = 100;
+
+// How thick the line round a field is, and how far inside the field it starts, in the page's
+// pixels.
+constexpr float outline = 2;
+constexpr float within = 1;
 
 
 double Measure::inside(double number) const {
@@ -62,6 +70,23 @@ bool control::press(const Pen& pen, const char* name, const Box& box) {
 }
 
 
+bool control::pointed(const Pen& pen, const Box& box) {
+    // Dear ImGui's own list of what it has been told is switched off, which it only tells of an
+    // item.
+    bool off = (ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled) != 0;
+
+    return !off && ImGui::IsMouseHoveringRect(pen.low(box), pen.high(box));
+}
+
+
 void control::field(const Pen& pen, const Box& box) { pen.fill(box, look::round, pen.look.fill); }
+
+
+void control::ring(const Pen& pen, const Box& box) {
+    // CSS's outline, which starts inside the field and has its corners follow.
+    const Shadow line[] = {{0, 0, outline, pen.look.accentBright}};
+
+    shadow::draw(pen, box.inset(within), look::round - within, line);
+}
 
 } // namespace orrery::ui

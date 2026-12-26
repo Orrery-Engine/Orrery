@@ -16,6 +16,7 @@
 #include "ui/script.h"
 #include "ui/sheet.h"
 #include "ui/text.h"
+#include "ui/typing.h"
 #include "window/window.h"
 
 #include <cstdio>
@@ -43,6 +44,10 @@ constexpr double asleep = 3600;
 
 // The time that a script's changes are put down to, or its pictures would differ each time.
 constexpr const char* scriptTime = "14:33:00";
+
+// Seconds that a script's caret is lit and then dark, which is what Windows starts out with, near
+// enough. A person can change theirs, and the pictures would differ.
+constexpr double scriptBlink = 0.5;
 
 // A shot's size, and a window's that fits a laptop's screen with its title bar and the taskbar.
 constexpr Size pictured{1920, 1080};
@@ -114,12 +119,24 @@ static Json told(const ui::sample::Lamp& lamp) {
     return Json::Map{
         {"kind", lamp.kind},
         {"lumens", lamp.lumens},
+        {"name", lamp.name},
         {"position", Json::List(lamp.position.begin(), lamp.position.end())},
         {"rotation", Json::List(lamp.rotation.begin(), lamp.rotation.end())},
         {"scale", lamp.scale},
         {"shadows", lamp.shadows},
         {"steps", lamp.steps},
     };
+}
+
+
+// What --state says of the line that's being typed in, which is nothing when there's none. The
+// selection runs from where it was begun to the caret, counted in letters.
+static Json told(const std::optional<ui::typing::Place>& place) {
+    if (!place) {
+        return nullptr;
+    }
+
+    return Json::Map{{"field", place->name}, {"from", place->from}, {"text", place->words}, {"to", place->to}};
 }
 
 
@@ -154,6 +171,7 @@ struct Sheet {
         // A script plays the same on every machine, whatever Windows says there.
         sample.animated = typed.movement.value_or(typed.headless() || platform::animated());
         sample.time = typed.headless() ? scriptTime : hour();
+        sample.blink = typed.headless() ? scriptBlink : platform::blink();
 
         double start = platform::now();
         ui::Pen pen{&drawing.begin(width, height, seconds), scale, look};
@@ -429,7 +447,8 @@ static int run(const Typed& typed, std::span<const ui::script::Step> script) {
     if (typed.state) {
         bool moving = sheet.next == 0;
         Json lamp = told(sheet.sample.lamp);
-        Json panel = Json::Map{{"inputs", sheet.heard}, {"lamp", lamp}, {"moving", moving}};
+        Json typing = told(ui::typing::place());
+        Json panel = Json::Map{{"inputs", sheet.heard}, {"lamp", lamp}, {"moving", moving}, {"typing", typing}};
         Json state = Json::Map{{"panels", Json::Map{{"sheet", panel}}}};
         std::printf("%s", write(state).c_str());
     }

@@ -127,6 +127,50 @@ float text::width(Style style, const std::string& words) {
 }
 
 
+float text::until(Style style, const std::string& words, int byte) {
+    float sum = 0;
+    const char* next = words.c_str();
+    const char* end = next + byte;
+
+    for (float advance : advances(style, words)) {
+        if (next >= end) {
+            break;
+        }
+
+        unsigned letter = 0;
+        next += ImTextCharFromUtf8(&letter, next, nullptr);
+        sum += advance;
+    }
+
+    return sum / scale;
+}
+
+
+int text::at(Style style, const std::string& words, float x) {
+    float left = 0;
+    const char* next = words.c_str();
+
+    for (float advance : advances(style, words)) {
+        if (x * scale < left + advance / 2) {
+            break;
+        }
+
+        unsigned letter = 0;
+        next += ImTextCharFromUtf8(&letter, next, nullptr);
+        left += advance;
+    }
+
+    return int(next - words.c_str());
+}
+
+
+float text::tall(Style style) {
+    auto height = directwrite::height(*faces[style]);
+
+    return (height.up + height.down) / scale;
+}
+
+
 // Which step of brightness a colour is weighed as.
 static int step(ImU32 colour) {
     auto part = ImGui::ColorConvertU32ToFloat4(colour);

@@ -1,4 +1,4 @@
-// A number in a field, changed by dragging across it.
+// A number in a field, changed by dragging across it or by typing over it.
 #pragma once
 
 #include "ui/controls/control.h"
@@ -17,8 +17,15 @@ double dragged(double from, float across, const Measure& measure);
 std::string written(double value);
 
 
-// Draws the field with its number against the right side, and gives back what a drag did to it this
-// frame, if it did anything. The left side is for whoever asked to write in.
-std::optional<Change> draw(const Pen& pen, const char* name, const Box& box, double value, const Measure& measure);
+// The number that somebody typed, or none when the text isn't one. The whole of it has to be a
+// number, with or without its mark or its unit, so 1,5 and 12abc are none.
+std::optional<double> read(std::string words, const Measure& measure);
+
+
+// Draws the field with its number against the right side, and gives back what a person did to it
+// this frame, if they did anything. A drag keeps to the range. A typed number comes as it was
+// typed, for the panel to refuse or hold. This much of the left side is for whoever asked to write
+// in.
+std::optional<Change> draw(const Pen& pen, const char* name, const Box& box, float taken, double value, const Measure& measure);
 
 } // namespace orrery::ui::number

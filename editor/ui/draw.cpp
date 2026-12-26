@@ -5,6 +5,7 @@
 #include "render/direct3d.h"
 #include "render/shader.h"
 #include "ui/card.h"
+#include "ui/queue.h"
 
 #include <nvrhi/nvrhi.h>
 
@@ -204,7 +205,7 @@ ImDrawList& Drawing::begin(int width, int height, double seconds) {
     ImGuiIO& io = ImGui::GetIO();
     io.DisplaySize = {float(width), float(height)};
     io.DeltaTime = std::max(float(seconds), shortest);
-    ImGui::NewFrame();
+    queue::begin();
 
     // One window of Dear ImGui's over the whole of ours, showing nothing of its own.
     ImGui::SetNextWindowPos({0, 0});
