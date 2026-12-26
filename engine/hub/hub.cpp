@@ -56,6 +56,25 @@ static const std::map<std::string, Own, std::less<>> own = {
       "or theirs, and object.get gives what's there now.",
       {},
       false}},
+    {"presence.join",
+     {"Gives the name an editor is to go by, and its slot. An editor calls this once when it opens and uses that name from then "
+      "on. It has to tell a camera at least every 3 seconds from the join, or the name can be given to somebody else.",
+      {},
+      false}},
+    {"presence.list",
+     {"Lists where the makers are, by name, with each one's slot and age in seconds, and its scene, camera, selection, trail and "
+      "saying when there's something in them. It isn't a way to learn what changed. changes is.",
+      {},
+      false}},
+    {"presence.say",
+     {"Says what you're doing, for the others to read beside your marker.", {{"text", "120 characters at most. Empty clears it."}}, false}},
+    {"presence.tell",
+     {"Says where you are, and gives where the other makers are, as presence.list does. It says all of it afresh, so what you "
+      "leave out is empty from then on.",
+      {{"scene", "Optional. A scene's ID or name."},
+       {"camera", "Optional. A map of centre (three numbers), distance, turn, tilt and angle."},
+       {"selection", "Optional. A list of object IDs, 256 at most."}},
+      false}},
     {"redo",
      {"Puts back what your last undo took away. A change that an edit made outside the hub stands in the way of is skipped, and "
       "skipped says so.",
@@ -200,8 +219,12 @@ Result<Json> Hub::run(const Command& command) {
             const size_t used = sentSize(result.value()) + envelopeRoom;
             room = std::max(rideRoom, textLimit - std::min(used, textLimit));
         }
-        auto waiting = notices.take(command.maker, room);
-        if (command.method == "notices" || !waiting.empty()) result.value()["notices"] = std::move(waiting);
+        // Notices wait through presence.join too, as the one asking may be a second editor still going
+        // by another maker's name.
+        if (command.method != "presence.join") {
+            auto waiting = notices.take(command.maker, room);
+            if (command.method == "notices" || !waiting.empty()) result.value()["notices"] = std::move(waiting);
+        }
     }
     return result;
 }
@@ -219,6 +242,7 @@ Result<Json> Hub::answer(const Command& command, std::unique_lock<std::mutex>& l
     if (command.method == "scene.list") return listScenes();
     if (command.method == "scene.read") return readScene(command, lock);
     if (command.method == "status") return status();
+    if (command.method.starts_with("presence.")) return present(command);
     if (command.method == "undo" || command.method == "redo") return revert(command);
     return object(command);
 }
@@ -285,6 +309,9 @@ Result<Json> Hub::object(const Command& command) {
         if (!read.ok()) return read.error();
         // object.get shows the whole object. The other reads show too little of one to count.
         if (sent.method == "object.get") notices.saw(sent.maker, target.value(), latest);
+        // A read moves a trail, and spec rule 8 has a read change no state. Presence is no part of that state: it takes no
+        // seq, is written to no file, and isn't in changes or in a scene's hash.
+        if (pointed) presence.touched(sent.maker, scene, target.value(), platform::now());
         return std::move(read.value().result);
     }
 
@@ -293,6 +320,9 @@ Result<Json> Hub::object(const Command& command) {
     if (!done.ok()) return done.error();
     stacks.did(sent.maker, std::move(done.value().reverse));
     tell(scene, lost, sent.maker);
+    // The parent an object.create names goes first, so that the new object is the newest in the trail.
+    if (pointed) presence.touched(sent.maker, scene, target.value(), platform::now());
+    if (creating) presence.touched(sent.maker, scene, Id::parse(sent.params["id"].asText()).value(), platform::now());
 
     Json result = std::move(done.value().result);
     result["seq"] = latest;
@@ -381,11 +411,17 @@ Result<Json> Hub::revert(const Command& command) {
         return Json(Json::Map{{"seq", latest}, {"skipped", sentence}});
     }
 
+    // Read before the entry leaves its stack. The first command that reverses it names the object it was about. touched doesn't
+    // say which that is, as a delete lists what went by ID.
+    const Id in = entry->scene;
+    const Id changed = Id::parse(entry->commands.front().params["id"].asText()).value();
+
     // A refusal from here leaves the entry where it is, to be tried again.
-    auto done = commit(entry->scene, entry->commands, {});
+    auto done = commit(in, entry->commands, {});
     if (!done.ok()) return done.error();
     notices.restore(entry->held, latest);
     stacks.moved(command.maker, redo, std::move(done.value().reverse));
+    presence.touched(command.maker, in, changed, platform::now());
     return Json(Json::Map{{"seq", latest}});
 }
 
@@ -741,6 +777,88 @@ Result<Json> Hub::status() const {
                           {"makers", Json::List(names.begin(), names.end())},
                           {"problems", listed(faults)},
                           {"memory", platform::memory()}});
+}
+
+// The four presence methods. What a result shows is as of now.
+Result<Json> Hub::present(const Command& command) {
+    const Json& params = command.params;
+    const double now = platform::now();
+
+    if (command.method == "presence.join") {
+        const auto name = presence.join(command.maker, now);
+        const auto sightings = presence.list(now);
+        const auto joined = std::ranges::find(sightings, name, &Sighting::maker);
+
+        return Json(Json::Map{{"maker", name}, {"slot", joined->slot}});
+    }
+
+    if (command.method == "presence.say") {
+        auto text = readSaying(params["text"]);
+        if (!text.ok()) {
+            return text.error();
+        }
+
+        presence.say(command.maker, std::move(text.value()), now);
+        return Json(Json::Map());
+    }
+
+    const bool telling = command.method == "presence.tell";
+
+    if (telling) {
+        auto placed = place(command, now);
+        if (!placed.ok()) {
+            return placed.error();
+        }
+    }
+
+    auto sightings = presence.list(now);
+
+    // Only the worlds know what has been deleted, before a selection was told or since.
+    for (auto& sighting : sightings) {
+        std::erase_if(sighting.selection, [&](Id object) { return !holding(object); });
+    }
+
+    if (telling) {
+        std::erase_if(sightings, [&](const Sighting& each) { return each.maker == command.maker; });
+    }
+
+    return Json(Json::Map{{"makers", listed(sightings)}});
+}
+
+// Keeps where an editor says it is. All of it is read before any is kept, so that a refused tell
+// changes nothing.
+Result<Ok> Hub::place(const Command& command, double now) {
+    const Json& params = command.params;
+    Id scene;
+    Json camera;
+    std::vector<Id> selection;
+
+    if (params.has("scene")) {
+        auto wanted = named(params["scene"]);
+        if (!wanted.ok()) {
+            return wanted.error();
+        }
+        scene = wanted.value();
+    }
+
+    if (params.has("camera")) {
+        auto read = readCamera(params["camera"]);
+        if (!read.ok()) {
+            return read.error();
+        }
+        camera = std::move(read.value());
+    }
+
+    if (params.has("selection")) {
+        auto read = readSelection(params["selection"]);
+        if (!read.ok()) {
+            return read.error();
+        }
+        selection = std::move(read.value());
+    }
+
+    presence.tell(command.maker, scene, std::move(camera), std::move(selection), now);
+    return Ok{};
 }
 
 // What was applied after since, as far as one answer holds. The maker is marked as having seen that
