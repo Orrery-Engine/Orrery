@@ -95,10 +95,10 @@ struct Taken {
     std::optional<orrery::Error> lost;
 };
 
-// Takes until there are this many changes or the link is lost, and gives up after ten seconds.
-Taken gather(Link& link, size_t wanted = SIZE_MAX) {
+// Takes until there are this many changes or the link is lost, and gives up after this many seconds.
+Taken gather(Link& link, size_t wanted = SIZE_MAX, double patience = 10) {
     Taken taken;
-    const auto deadline = orrery::platform::now() + 10;
+    const auto deadline = orrery::platform::now() + patience;
     while (taken.changes.size() < wanted && orrery::platform::now() < deadline) {
         auto got = link.take();
         if (!got.ok()) {
@@ -344,7 +344,8 @@ TEST_CASE_FIXTURE(Followable, "a link from 0 hears every change once when one an
     for (int each = 0; each < 5; each++) send("remy", "object.set", setting(lamp, "name", name));
 
     Link link(port, token, 0, "remy.run");
-    auto taken = gather(link, 5);
+    // The 10 MiB takes several seconds on a busy machine.
+    auto taken = gather(link, 5, 60);
     send("remy", "object.set", setting(lamp, "name", "\"Lantern\""));
     for (auto& change : gather(link, 1).changes) taken.changes.push_back(std::move(change));
 
