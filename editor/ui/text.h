@@ -27,6 +27,23 @@ Result<Ok> load(float scale, int heavy);
 float width(Style style, const std::string& words);
 
 
+// How far from the first letter the one that starts at this byte is.
+float until(Style style, const std::string& words, int byte);
+
+
+// The place between two letters that's nearest to this far from the first one, as a byte.
+int at(Style style, const std::string& words, float x);
+
+
+// The words, or as many of their letters as go in this much room with three dots after them. It's
+// the dots alone when there's room for nothing else.
+std::string fit(Style style, const std::string& words, float room);
+
+
+// From the top of the tallest letter to the foot of the lowest, which is how tall a caret is.
+float tall(Style style);
+
+
 // Draws words from x, in a line of this height whose top is at y, all in the page's pixels.
 void draw(const Pen& pen, Style style, float x, float y, float line, ImU32 colour, const std::string& words);
 

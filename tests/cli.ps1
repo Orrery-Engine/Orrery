@@ -374,7 +374,8 @@ try {
     $null = Confirm-Error (Invoke-Orrery $scratch @('status', '--maker', 'remy')) 'notFound' 'project.json'
 
     $check = '6, what needs a running hub says so'
-    foreach ($each in @('undo'), @('redo'), @('notices'), @('changes', 'since=0')) {
+    foreach ($each in @('undo'), @('redo'), @('notices'), @('changes', 'since=0'), @('presence.join'), @('presence.tell'),
+        @('presence.say', 'text=hello'), @('presence.list')) {
         $failure = Confirm-Error (Invoke-Orrery $workspace $each 'remy') 'busy' 'hub'
         Confirm-That ($failure.detail -ceq 'needs a running hub') "$($each[0]) said: $($failure.detail)"
     }
