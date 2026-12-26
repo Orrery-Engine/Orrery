@@ -542,7 +542,8 @@ TEST_CASE_FIXTURE(Room, "a hub.json left by a dead hub doesn't stop orrery captu
     // Held on to, so that Windows gives its ID to nobody else meanwhile.
     auto gone = orrery::platform::Program::start("C:/Windows/System32/where.exe", {});
     REQUIRE(gone.ok());
-    REQUIRE(gone.value().wait(10));
+    // On a loaded laptop it has taken over ten seconds to end.
+    REQUIRE(gone.value().wait(60));
     files::create_directories(folder / ".orrery");
     REQUIRE(orrery::Address{gone.value().pid(), 1, token}.write(folder).ok());
 
