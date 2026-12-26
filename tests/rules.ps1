@@ -586,18 +586,21 @@ try {
         Confirm-Unseen "everything $file names can change the build" $file (Get-Content "$root/$file" -Raw) ''
     }
 
-    # A build finds what libraries.yml saved only when the machine, the paths and the key are the same in both.
+    # A build finds what libraries.yml saved only when the machine, the compiler's step, the paths and
+    # the key are the same in both.
     $caches = foreach ($file in 'ci-build.yml', 'libraries.yml') {
         $text = (Get-Content "$PSScriptRoot/../.github/workflows/$file" -Raw) -replace "`r"
         $machine = [regex]::Match($text, 'runs-on: .+').Value
-        $cache = [regex]::Match($text, '(?s)\n +path: \|\n.+?\n +key: [^\n]+').Value
-        "$machine$cache"
+        $compiler = [regex]::Match($text, '(?s) +- id: compiler\n.+?\n\n').Value
+        $cache = [regex]::Match($text, '\n +path: [^\n]+\n +key: [^\n]+').Value
+        "$machine`n$compiler$cache"
     }
-    $same = $caches[0] -ceq $caches[1] -and $caches[0] -match 'runs-on: .+\n +path: (?s:.+)key: deps-'
+    $same = $caches[0] -ceq $caches[1] -and
+        $caches[0] -match '(?s)runs-on: .+- id: compiler.+path: build/shared\n +key: deps-'
     Confirm-That $same 'libraries.yml saves the cache that ci-build.yml looks for' $caches
 
-    # The cache's key is made from cmake/deps.cmake alone. A library declared anywhere else could
-    # change its pin and leave the key as it was, and every run would then fetch it without a word.
+    # The cache's key and the compiled folder's name read cmake/deps.cmake for the pins. A library
+    # declared anywhere else could change its pin and leave both as they were.
     $declaring = @($written | Where-Object {
         (Get-Content "$root/$_" -Raw) -replace '(?m)#.*$' -match 'FetchContent_Declare'
     })

@@ -30,9 +30,9 @@ When that full run doesn't pass, `main.yml` opens an issue called "main is red",
 
 ## What's kept between runs
 
-Only the libraries' sources are kept. Everything is compiled from nothing on every run, because a kept build folder could pass on old code.
+Only the outside libraries are kept, as sources and compiled. Our own code is compiled from nothing on every run, because a kept build of it could pass on old code. The compiled libraries sit in a folder named after everything that goes into them, so a change to any of it compiles them again.
 
-A pull request can read what it saved itself and what `main` saved. `libraries.yml` does the saving on `main`, when a merge changes a CMake file. A pull request that changes one itself fetches everything once and then finds its own. GitHub drops a cache nobody has read for seven days, and the oldest ones once they pass 10 GB together. If builds start fetching again with no CMake file changed, run the latest `libraries` run again by hand.
+A pull request can read what it saved itself and what `main` saved. `libraries.yml` does the saving on `main`, when a merge changes one of the files the cache's key is made from. A pull request that changes one itself fetches and compiles everything once and then finds its own. GitHub drops a cache nobody has read for seven days, and the oldest ones once they pass 10 GB together. If builds start fetching or compiling libraries with none of those files changed, run the latest `libraries` run again by hand.
 
 ## Adding a suite
 
