@@ -13,7 +13,7 @@ $versions = @($env:VCToolsVersion, $env:WindowsSDKVersion, $cmake)
 
 # A missing one would leave a key that stays the same when that version changes.
 if (@($versions | Where-Object { $_ }).Count -ne $versions.Count) {
-    throw "The developer shell didn't give all of the compiler, SDK and CMake versions: $($versions -join ' | ')"
+    throw "The developer shell didn't give the compiler's, SDK's and CMake's versions: $versions"
 }
 
 # A cache key can't hold a comma, and the SDK's version ends in a backslash.
