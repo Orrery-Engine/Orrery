@@ -95,6 +95,8 @@ Report as soon as you've read the change, the job's own tests pass on the laptop
 
 Your report goes in the file the chief engineer named, written as `how-we-write` describes: whether the job is done, what you saw when you ran it, what you sent back and why, and what you decided to leave.
 
+A job of a stage also leaves two plain sentences for the director, in a small file of its own under `docs/roadmap`, in that stage's folder, named by the job's number and a few words. The studio's app shows them on its roadmap. Say what somebody can now do, with no file name or function name, as in "The hub knows where each maker is working and tells the others." The file goes in the job's own pull request, and the chief engineer reads it at the merge.
+
 The report also tells the chief engineer where to look in the code. Name each choice somebody might question, each risk you can see and each fault you sent back, with the file and line where it is. Those are the places the chief engineer opens, and one you leave out goes in unread.
 
 Then send the chief engineer a short message, as `team-messages` shows: whether it's done, anything that needs a decision now, and a link to the report. The commits, the test counts and the notes for later jobs stay in the report.
