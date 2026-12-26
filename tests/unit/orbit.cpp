@@ -12,8 +12,8 @@ using namespace orrery::editor;
 
 namespace {
 
-// Every view here is 60 degrees and 600 pixels high. A metre square to it at a depth of d metres is
-// then 300 / (d * tan 30) pixels.
+// A view here is 600 pixels high, and 60 degrees unless a test says otherwise. A metre square to it
+// at a depth of d metres is then 300 / (d * tan 30) pixels.
 constexpr double angle = 60;
 constexpr double height = 600;
 const double tan30 = std::tan(std::numbers::pi / 6);
@@ -48,8 +48,8 @@ void check(const Orbit& found, const Orbit& wanted) {
 
 
 // Where the point shows from this orbit, in pixels right and up from the middle.
-Pixel seen(const Orbit& orbit, Vec3 point) {
-    auto found = pixel(view(orbit, angle), height, point);
+Pixel seen(const Orbit& orbit, Vec3 point, double degrees = angle) {
+    auto found = pixel(view(orbit, degrees), height, point);
     REQUIRE(found);
 
     return *found;
@@ -103,7 +103,7 @@ TEST_CASE("one drag across and down takes the camera left and up") {
 
 TEST_CASE("a pan right and down moves the centre to the camera's left and up") {
     // A pixel at 5 m is 5 * tan 30 / 300 m. 60 of them are tan 30, and 30 are half that.
-    Orbit after = slid(level(), 60, 30, height);
+    Orbit after = slid(level(), 60, 30, height, angle);
 
     check(after.centre, {-tan30, tan30 / 2, 0});
     check(view(after, angle).position, {-tan30, tan30 / 2, 5});
@@ -112,7 +112,7 @@ TEST_CASE("a pan right and down moves the centre to the camera's left and up") {
     Orbit side = level();
     side.turn = 90;
 
-    check(slid(side, 60, 0, height).centre, {0, 0, tan30});
+    check(slid(side, 60, 0, height, angle).centre, {0, 0, tan30});
 }
 
 
@@ -125,14 +125,28 @@ TEST_CASE("a pan keeps a point at the centre's depth under the pointer") {
     Pixel before = seen(orbit, point);
 
     // 37 px right and 21 px up, where a pixel counts up.
-    Pixel after = seen(slid(orbit, 37, -21, height), point);
+    Pixel after = seen(slid(orbit, 37, -21, height, angle), point);
 
     check(after.x, before.x + 37);
     check(after.y, before.y + 21);
 }
 
 
-TEST_CASE("a pan in a view with no height goes nowhere") { check(slid(Orbit{}, 60, 30, 0), Orbit{}); }
+TEST_CASE("a pan in a narrower view keeps the point under the pointer too") {
+    Orbit orbit{{1, 2, 3}, 7, 33, -41};
+
+    Quat facing = view(orbit, 35).rotation;
+    Vec3 point = orbit.centre + rotate(facing, {0.7, -0.3, 0});
+    Pixel before = seen(orbit, point, 35);
+
+    Pixel after = seen(slid(orbit, 37, -21, height, 35), point, 35);
+
+    check(after.x, before.x + 37);
+    check(after.y, before.y + 21);
+}
+
+
+TEST_CASE("a pan in a view with no height goes nowhere") { check(slid(Orbit{}, 60, 30, 0, angle), Orbit{}); }
 
 
 TEST_CASE("ten notches in leave about a third of the distance") {

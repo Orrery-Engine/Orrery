@@ -33,13 +33,11 @@ void check(Vec3 found, Vec3 wanted) {
 }
 
 
-// A person, as presence lists one whose editor has told its camera.
-Sighting person(double distance, double tilt) {
-    Json camera = Json::Map{
+// The camera a person's editor tells.
+Json person(double distance, double tilt) {
+    return Json::Map{
         {"centre", Json::List{1, 2, 3}}, {"distance", distance}, {"turn", 30}, {"tilt", tilt}, {"angle", 90},
     };
-
-    return {.maker = "otis", .camera = camera};
 }
 
 } // namespace
@@ -72,10 +70,7 @@ TEST_CASE("a person's camera is held to the limits of the wheel and the drag") {
 
 
 TEST_CASE("a person's own orbit wins over the object they last touched") {
-    Sighting maker = person(4, -45);
-    maker.trail = {Id{1}};
-
-    auto found = followed(maker, mine, lamp, angle);
+    auto found = followed(person(4, -45), mine, lamp, angle);
     REQUIRE(found);
 
     check(found->centre, {1, 2, 3});
@@ -84,9 +79,8 @@ TEST_CASE("a person's own orbit wins over the object they last touched") {
 
 
 TEST_CASE("following an agent frames the object it last touched") {
-    Sighting agent{.maker = "wren"};
-
-    auto found = followed(agent, mine, lamp, angle);
+    // An agent has no view, so its camera is null.
+    auto found = followed(Json{}, mine, lamp, angle);
     REQUIRE(found);
 
     // The lamp's longest side is 1.6 m, so 0.8 / (0.6 * tan 30) = 2.309401076758503.
@@ -103,6 +97,4 @@ TEST_CASE("following an agent frames the object it last touched") {
 }
 
 
-TEST_CASE("following an agent that has touched nothing gives nowhere to go") {
-    CHECK(!followed(Sighting{.maker = "wren"}, mine, std::nullopt, angle));
-}
+TEST_CASE("following an agent that has touched nothing gives nowhere to go") { CHECK(!followed(Json{}, mine, std::nullopt, angle)); }

@@ -24,10 +24,10 @@ View view(const Orbit& orbit, double angle);
 // the hand, so a drag right takes the camera left and a drag down lifts it.
 Orbit turned(Orbit orbit, double x, double y);
 
-// The orbit after a pan of x pixels right and y pixels down, in a view height pixels high. A point
-// as deep as the centre stays under the pointer. This holds only at a View's starting angle, 60
-// degrees, as there's no angle to pass in. A height of 0 or less changes nothing.
-Orbit slid(Orbit orbit, double x, double y, double height);
+// The orbit after a pan of x pixels right and y pixels down, in a view height pixels high with this
+// angle, in degrees. A point as deep as the centre stays under the pointer. A height of 0 or less
+// changes nothing.
+Orbit slid(Orbit orbit, double x, double y, double height, double angle);
 
 // The orbit after this many notches of the wheel. Positive notches go in.
 Orbit pushed(Orbit orbit, double notches);

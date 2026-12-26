@@ -27,10 +27,6 @@ constexpr double settle = 0.3;
 // How many times nearer than the centre the view still sees, and how many times farther.
 constexpr double depthSpan = 10;
 
-// The angle a pan is worked out at, in degrees, until slid is given the view's own.
-constexpr double panAngle = View{}.angle;
-
-
 // The camera's rotation at this orbit.
 static Quat facing(const Orbit& orbit) { return rotation({orbit.tilt, orbit.turn, 0}); }
 
@@ -60,14 +56,14 @@ Orbit turned(Orbit orbit, double x, double y) {
 
 
 // The orbit after a pan.
-Orbit slid(Orbit orbit, double x, double y, double height) {
+Orbit slid(Orbit orbit, double x, double y, double height, double angle) {
     // A minimised window has no height to divide by.
     if (!(height > 0)) {
         return orbit;
     }
 
     // What one pixel covers at the centre's depth.
-    double metres = 2 * orbit.distance * std::tan(panAngle * radiansPerDegree / 2) / height;
+    double metres = 2 * orbit.distance * std::tan(angle * radiansPerDegree / 2) / height;
 
     // The centre goes against the pointer, and y counts down where the camera's own up counts up.
     Vec3 across{-x * metres, y * metres, 0};

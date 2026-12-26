@@ -4,11 +4,10 @@
 namespace orrery::editor {
 
 // Where a view following this maker heads for.
-std::optional<Orbit> followed(const Sighting& maker, const Orbit& mine, const std::optional<Box>& newest, double angle) {
-    if (!maker.camera.isNull()) {
+std::optional<Orbit> followed(const Json& camera, const Orbit& mine, const std::optional<Box>& newest, double angle) {
+    if (!camera.isNull()) {
         // The hub has checked that these are numbers and nothing about their size, and their own
         // angle has nowhere to go in an orbit.
-        const Json& camera = maker.camera;
         const Json& centre = camera["centre"];
 
         Orbit theirs{

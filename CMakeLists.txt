@@ -144,7 +144,7 @@ add_dependencies(render shaderFiles)
 # session.h by its name. It links no renderer, as nothing in it draws.
 addLibrary(editor ${CMAKE_SOURCE_DIR} ui)
 target_include_directories(editor PRIVATE editor)
-target_link_libraries(editor PUBLIC core describe world asset hub)
+target_link_libraries(editor PUBLIC core describe world asset)
 
 # What the editor draws with. The last three are Windows' own: dwrite for the letters, d2d1 for the
 # icons, and shlwapi to hand it an icon that's in memory.
