@@ -29,6 +29,8 @@ The director was shown one picture each of four real apps on 26 December and ask
 
 The same day they were shown four more, and asked to name the closest one if they'd open none of them. They said "The whether in some way", meaning Weather. Read that as a lean towards one app and not as a yes to it. They said nothing about the other three.
 
+Later that day they were asked what they like about Weather. The choices were its look (the deep colour, the light, the see-through panels), its calm (one thing in the middle with lots of room around it, which would mean stripping Home right back) and seeing every place at once down the side. They said "The calm". The chief engineer had recommended the look, so this is their own choice and not agreement with ours.
+
 | Picture | What it shows |
 | --- | --- |
 | `weather.jpg` | Apple's forecast, with one place and its temperature in the middle and a sky behind it that is the weather there |
