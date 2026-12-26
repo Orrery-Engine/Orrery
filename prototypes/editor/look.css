@@ -269,7 +269,7 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
 .z { --axis: var(--axisZ); }
 
 /* A small picture of an object. */
-.portrait { display: grid; flex: none; place-items: center; border-radius: var(--round); background-color: var(--dark); background-image: url(front-room.png); box-shadow: inset 0 0 0 1px var(--ring); }
+.portrait { display: grid; flex: none; place-items: center; border-radius: var(--round); background-color: var(--dark); background-image: url(../../editor/ui/sample/front-room.png); box-shadow: inset 0 0 0 1px var(--ring); }
 .portrait.bare { background: var(--fill); color: var(--dim); }
 /* A light has no shape to show, so it is a pool of what it throws on the floor. */
 .portrait.pool { background-image: radial-gradient(ellipse 62% 44% at 50% 58%, rgb(from color-mix(in srgb, var(--paint), white 60%) r g b / calc(var(--power) * 1.8)), rgb(from var(--paint) r g b / calc(var(--power) * 1.5)) 30%, rgb(from var(--paint) r g b / calc(var(--power) * 0.75)) 56%, rgb(from var(--paint) r g b / calc(var(--power) * 0.18)) 84%, transparent), linear-gradient(transparent, rgb(from var(--paint) r g b / calc(var(--power) * 0.16))); }

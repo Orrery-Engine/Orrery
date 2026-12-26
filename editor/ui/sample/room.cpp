@@ -1,4 +1,5 @@
 // The picture covers the view whatever shape the view is, as viewport.css has it.
+#include "ui/light.h"
 #include "ui/look.h"
 #include "ui/sample/parts.h"
 #include "ui/shadow.h"
@@ -74,6 +75,7 @@ void sample::room(const Pen& pen, const Box& box, ImTextureID picture, double al
     shade(pen, hole, look::wide + thick, pen.look.wall);
 
     pen.list->AddImageRounded(picture, pen.low(box), pen.high(box), from, to, IM_COL32_WHITE, round);
+    light::take(pen, box);
     shadow::draw(pen, box, look::wide, look::viewEdge);
 }
 

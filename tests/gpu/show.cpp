@@ -25,11 +25,9 @@ namespace {
 // Seconds that only a hang would reach. A script compiles its C# before it does anything.
 constexpr double hang = 300;
 
-// A test's window shouldn't take the keyboard from whoever is typing. SDL copies the environment
-// once, so this has to come above every case, as their skip starts SDL before main.
-const int quietly = _putenv_s("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0");
-
-const doctest::skip needsBoth(!gpu() || !Window::possible());
+const doctest::skip needsBoth(!gpu() || !screen());
+const doctest::skip needsWindow(!screen());
+const doctest::skip needsLayer(!gpu() || !screen() || !listening());
 
 
 // What each script starts with, after it's been given $window.
@@ -51,6 +49,10 @@ public struct Point { public int x, y; }
 [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after,
     int x, int y, int width, int height, uint flags);
 [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr window);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+public static extern IntPtr FindWindow(IntPtr kind, string title);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 '@
 $user = [Orrery.User]
 # Or Windows would give this script sizes divided by the screen's scale.
@@ -81,8 +83,30 @@ $whole.Clone($client, $format).Save($file, [Drawing.Imaging.ImageFormat]::Png)
 )~";
 
 
-// Runs a script about a window to its end.
-void run(void* window, const std::string& body) {
+// Says whether the window called $title comes to the front as it opens. It prints 'ready' first, as
+// a script takes a second or more to start and the window shouldn't be up for that.
+const char* const watching = R"~(
+'ready'
+$limit = (Get-Date).AddSeconds(60)
+do {
+    Start-Sleep -Milliseconds 10
+    $window = $user::FindWindow([IntPtr]::Zero, $title)
+} while (-not $user::IsWindowVisible($window) -and (Get-Date) -lt $limit)
+if (-not $user::IsWindowVisible($window)) { 'never seen'; exit }
+# The front can move a moment after the window shows.
+$until = (Get-Date).AddMilliseconds(100)
+do {
+    # Nothing is in front on a locked screen, and that's no fault of the window's.
+    $front = $user::GetForegroundWindow()
+    if ($front -eq $window) { 'in front'; exit }
+    Start-Sleep -Milliseconds 10
+} while ((Get-Date) -lt $until)
+'behind'
+)~";
+
+
+// Starts PowerShell on a script about a window.
+platform::Program script(void* window, const std::string& body) {
     size_t size = 0;
     getenv_s(&size, nullptr, 0, "windir");
     std::string windows(size, '\0');
@@ -92,18 +116,25 @@ void run(void* window, const std::string& body) {
     std::filesystem::path root(windows);
     auto powershell = root / "System32/WindowsPowerShell/v1.0/powershell.exe";
     auto number = std::to_string(reinterpret_cast<std::uintptr_t>(window));
-    std::string script = "$window = " + number + "\n" + prelude + body;
+    std::string whole = "$window = " + number + "\n" + prelude + body;
 
-    auto program = platform::Program::start(powershell, {"-NoProfile", "-Command", script});
+    auto program = platform::Program::start(powershell, {"-NoProfile", "-Command", whole});
     REQUIRE(program.ok());
+    return std::move(program.value());
+}
+
+
+// Runs a script about a window to its end.
+void run(void* window, const std::string& body) {
+    auto program = script(window, body);
 
     std::string printed;
-    while (auto line = program.value().line(hang)) {
+    while (auto line = program.line(hang)) {
         printed += *line + "\n";
     }
 
     INFO(printed);
-    REQUIRE(program.value().wait(hang) == 0);
+    REQUIRE(program.wait(hang) == 0);
 }
 
 
@@ -234,6 +265,23 @@ void shows(Stage& stage, Window& window, Eye& eye, const Picture& picture) {
 }
 
 } // namespace
+
+
+TEST_CASE("a test's window leaves the keyboard with whoever is typing" * needsWindow) {
+    auto title = "Orrery front test " + std::to_string(platform::pid());
+    auto watcher = script(nullptr, "$title = '" + title + "'\n" + watching);
+    REQUIRE(watcher.line(hang) == "ready");
+
+    auto window = Window::open(title, 330, 200);
+    REQUIRE(window.ok());
+    std::string said = watcher.line(hang).value_or("no answer");
+
+    // Closed before anything is checked, in case it has the keyboard.
+    window.value().reset();
+
+    CHECK(said == "behind");
+    CHECK(watcher.wait(hang) == 0);
+}
 
 
 TEST_CASE("a window shows what a capture shows" * needsBoth) {
@@ -443,8 +491,7 @@ TEST_CASE("a loop that stalls makes up one show and no more") {
 }
 
 
-TEST_CASE("twenty windows shown and closed leave no message from the debug layer" *
-          doctest::skip(!gpu() || !Window::possible() || !listening())) {
+TEST_CASE("twenty windows shown and closed leave no message from the debug layer" * needsLayer) {
     Stage stage;
     auto eye = stage.drawn(330, 200);
 

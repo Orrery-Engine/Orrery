@@ -63,7 +63,8 @@ void checkDocument(const Project& project, const Project::Document& document, co
 // Every prefab whose file can be used.
 Prefabs readPrefabs(const Project& project, const Schema& schema, const Migrations& migrations);
 // One scene. An object with any fault but its layout is left out, and so is everything under it. An override that repeats
-// the prefab's value counts as layout.
+// the prefab's value counts as layout. So is being left by a stopped prefab.create, as somebody may
+// have worked on the file since.
 Loaded gather(const Project& project, Id scene, const Schema& schema, const Migrations& migrations);
 // The same with the prefabs already read, for a caller with many scenes.
 Loaded gather(const Project& project, Id scene, const Schema& schema, const Migrations& migrations, const Prefabs& prefabs);

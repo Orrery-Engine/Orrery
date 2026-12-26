@@ -113,6 +113,15 @@ std::optional<card::Layer> card::layer(nvrhi::IDevice& device, int width, int he
 const card::Stage& card::stage() { return *static_cast<const Stage*>(ImGui::GetPlatformIO().Renderer_RenderState); }
 
 
+nvrhi::BindingSetHandle card::reads(nvrhi::IDevice& device, const Made& made, const Layer& layer, nvrhi::ISampler* sampler, size_t bytes) {
+    auto items = nvrhi::BindingSetDesc()
+                     .addItem(nvrhi::BindingSetItem::PushConstants(0, uint32_t(bytes)))
+                     .addItem(nvrhi::BindingSetItem::Texture_SRV(0, layer.texture))
+                     .addItem(nvrhi::BindingSetItem::Sampler(0, sampler));
+    return device.createBindingSet(items, made.layout);
+}
+
+
 nvrhi::Rect card::clip(const ImVec4& box, const Layer& picture) {
     return {
         std::clamp(int(box.x), 0, picture.width),

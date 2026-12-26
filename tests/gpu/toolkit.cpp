@@ -19,6 +19,9 @@ using namespace orrery;
 
 namespace {
 
+const doctest::skip needsLayer(!gpu() || !screen() || !listening());
+
+
 // The sheet at a size in pixels and a scale.
 Picture sheet(const Temporary& folder, const std::string& size, const std::string& scale) {
     auto file = folder.path / (scale + ".png");
@@ -154,9 +157,7 @@ TEST_CASE("a flag the editor doesn't know stops it and is named") {
 
 // Needs a window, which is kept from coming to the front. Without the debug layer it would prove
 // nothing.
-TEST_CASE("the sheet opens and closes with nothing said by the debug layer" *
-          doctest::skip(!gpu() || !window::Window::possible() || !listening())) {
-    _putenv_s("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0");
+TEST_CASE("the sheet opens and closes with nothing said by the debug layer" * needsLayer) {
     auto file = repository() / "build/dev/orrery-editor.exe";
     auto program = platform::Program::start(file, {"--sheet", "--count"});
     REQUIRE(program.ok());
