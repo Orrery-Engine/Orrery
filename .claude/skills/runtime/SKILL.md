@@ -40,3 +40,5 @@ A recording of a linked run plays back only over the files as they stood at its 
 Two test runs on one laptop share its desktop, and only one title bar can be held on it. A hold that started in a second run ended the first one 9 times in 10. A case that holds one calls `turn` first and waits for the others. A folder whose branch is from before 26 December 2026 has no turns, and can still end somebody's hold.
 
 A posted shift isn't a held one. Windows goes on saying the key is up, and SDL believes Windows at the end of each round of messages. `post` in the window tests tells Windows shift is down for as long as it takes.
+
+A file a test has open can be held open by a program the test starts. The new program is handed the test's file handles, and keeps them for as long as it runs. A runner was refused its own swap about one run in fifty over this, and the runner got the blame first. Open a file with `N` in its mode, as in `rbN`, when the test starts programs while it's open.
