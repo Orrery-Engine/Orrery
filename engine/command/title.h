@@ -13,7 +13,7 @@ struct Wording {
     std::string before, name, after;
 };
 
-// Asked of the world as it is before the command goes in, while a deleted object still has its name.
+// Asked of the world before the command goes in, while a deleted object still has its name.
 // Nothing has checked the command yet, so this takes anything and never refuses.
 Wording wording(const Command& command, const World& before);
 std::string title(const Command& command, const World& before); // the parts joined

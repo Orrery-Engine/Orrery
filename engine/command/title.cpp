@@ -86,12 +86,14 @@ Wording wording(const Command& command, const World& before) {
         return {"Add " + params["component"].asText() + " to ", object(before, params["id"]), ""};
     }
     if (method == "object.remove") {
-        return {"Remove " + params["component"].asText() + " from ", object(before, params["id"]), ""};
+        const auto& component = params["component"].asText();
+        return {"Remove " + component + " from ", object(before, params["id"]), ""};
     }
 
     if (method == "prefab.create") {
         // One that appeared on disk was made from no object, and is logged with its own name.
-        const std::string name = params.has("from") ? object(before, params["from"]) : shortened(params["name"].asText());
+        const bool made = params.has("from");
+        auto name = made ? object(before, params["from"]) : shortened(params["name"].asText());
         return {"Make a prefab of ", name, ""};
     }
 
