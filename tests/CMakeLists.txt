@@ -75,7 +75,9 @@ endforeach()
 # draws with takes every processor.
 set_tests_properties(gpu PROPERTIES RUN_SERIAL TRUE)
 # The two longest start first. Left to the end, one of them would run on with nothing beside it.
-set_tests_properties(runnerTests hubTests PROPERTIES COST 1)
+# ctest goes by the seconds each test took last time in the same folder, so this is more than any
+# of them takes.
+set_tests_properties(runnerTests hubTests PROPERTIES COST 1000)
 
 
 # Each test is labelled with every library of ours it can reach, so that ctest -L hub runs what a
