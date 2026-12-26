@@ -69,7 +69,7 @@ Every job still has a head. The step that can be left out is the builder. A chan
 
 So each of us picks the way that fits the job in front of us. A head has three ways to do a job, and `heading-a-department` says how to choose between them and which kinds of job always go to a builder. The chief engineer looks a thing up when it takes a few lookups, and brings in a researcher when it's wide. A question about one department's code still goes to that department's head.
 
-The chief engineer may write a small change to the team's pages or tools themself. The reader goes over it first, and a chief engineer who didn't write it reads it in full and merges it. When there's only one at work, it waits for the director.
+The chief engineer may write a small change to the team's pages or tools themself. The reader goes over it first, and a chief engineer who didn't write it reads it in full. It merges as any other change does. When there's only one chief engineer at work, it waits for the director.
 
 However a job is done, somebody other than its author reads every line before it goes in, and CI passing doesn't count as that read.
 
