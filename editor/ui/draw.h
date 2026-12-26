@@ -34,14 +34,18 @@ struct Pen {
     float scale;
     const Look& look;
 
+    // Whether edges may stand between two pixels, for something that's growing. Held to whole ones
+    // it would shake on its way.
+    bool loose = false;
+
     // The thickness of a one pixel line. A browser rounds a line down to whole pixels of the
     // screen, so it's still one of them at 150%.
     float hair() const;
 
-    // The nearest whole pixel of the screen.
+    // The nearest whole pixel of the screen, or the very place when loose.
     float snap(float at) const;
 
-    // A box's top left and bottom right corners, in whole pixels of the screen.
+    // A box's top left and bottom right corners, in pixels of the screen.
     ImVec2 low(const Box& box) const;
     ImVec2 high(const Box& box) const;
 
