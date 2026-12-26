@@ -23,6 +23,7 @@
 #include <future>
 #include <iterator>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <sstream>
 #include <string>
@@ -651,7 +652,8 @@ TEST_CASE_FIXTURE(Workspace, "a runner linked while eight makers write ends with
     }
 
     Serving serving(*this);
-    std::atomic<int> refused = 0;
+    std::mutex noting;
+    std::vector<orrery::Error> refusals; // the writers', under noting
     bool reached = false;
 
     // A run that ends before the last write says nothing about it, so a longer one is tried. A gap fails at once.
@@ -662,8 +664,10 @@ TEST_CASE_FIXTURE(Workspace, "a runner linked while eight makers write ends with
                 for (int each = 0; each < setsEach; each++) {
                     const auto& object = objects[static_cast<size_t>(each * writers + writer)];
                     const Json params = Json::Map{{"id", object}, {"path", "name"}, {"value", std::to_string(go)}};
-                    if (!serving.hub->run({"object.set", params, "maker" + std::to_string(writer)}).ok()) {
-                        refused++;
+                    const auto done = serving.hub->run({"object.set", params, "maker" + std::to_string(writer)});
+                    if (!done.ok()) {
+                        std::lock_guard lock(noting);
+                        refusals.push_back(done.error());
                     }
                 }
             });
@@ -689,7 +693,10 @@ TEST_CASE_FIXTURE(Workspace, "a runner linked while eight makers write ends with
     }
 
     CHECK(reached);
-    CHECK(refused == 0);
+    // In full, as a save is refused here now and then, and nobody has found out why.
+    for (const auto& refusal : refusals) {
+        FAIL_CHECK("a save was refused: ", refusal.code, ", ", refusal.path, ", ", refusal.detail, " ", refusal.got);
+    }
 }
 
 TEST_CASE_FIXTURE(Workspace, "a frozen runner holds the level as it stood at its seq") {
