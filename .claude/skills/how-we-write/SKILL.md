@@ -71,6 +71,8 @@ The part is one or two words that somebody outside the job would look for, with 
 
 An issue's title, a job's line on its issue and a report's title are written the same way. A commit's subject isn't: it has no part in front, as the next section says.
 
+A pull request's body opens with a small box of four rows: its part, its department, how far it was checked and its size. The checked row is one line saying whether it compiles, its tests pass or it was seen running, and what wasn't run. An issue's body opens with its part, its department and its kind. The pull request template has the box, and somebody who reads only the box has to come away with the truth.
+
 ## Commits, comments and test names
 
 Somebody will read a commit a year from now, trying to find out why a line exists. The subject says what changed, in sentence case and as an instruction, in 72 characters or fewer, with no full stop and no `fix:` in front. "Update world code" tells them a file changed. "Refuse to put an object under its own child" tells them what the code now does. The reason goes in the body.
