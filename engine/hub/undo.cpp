@@ -186,7 +186,12 @@ Result<Id> Undo::allows(const std::string& maker, const Entry& entry, const Worl
             // One that has gone already is left for apply to refuse.
             auto id = Id::parse(command.params["id"].asText()).value();
             if (!world.has(id)) continue;
-            for (auto each : subtree(world, id)) going.emplace(each, id);
+            for (auto each : subtree(world, id)) {
+                // What an earlier command here moves out from under it stays.
+                if (climb(world, moves, each, id).back() == id) {
+                    going.emplace(each, id);
+                }
+            }
         }
     }
 
@@ -236,7 +241,6 @@ Result<Id> Undo::allows(const std::string& maker, const Entry& entry, const Worl
     if (skipping || puts.empty()) {
         return skipping;
     }
-
 
     // The others can still undo back to each moment since, so none of those may close a loop. The
     // newest comes first, whoever made it.

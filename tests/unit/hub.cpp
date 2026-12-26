@@ -2545,6 +2545,32 @@ TEST_CASE_FIXTURE(Desk, "a parent a step's undo only passes through stops nothin
     CHECK(call("otis", "undo").ok());
 }
 
+TEST_CASE_FIXTURE(Desk, "a step that put a lamp in a new box undoes after another maker lit the lamp") {
+    const std::string box = "e_222222222222";
+    open();
+    const auto made = "{\"name\": \"Box\", \"id\": \"" + box + "\", \"scene\": \"Room\"}";
+    REQUIRE(call("remy", "object.create", stepped(made)).ok());
+    REQUIRE(call("remy", "object.set", stepped(moving(lamp, box))).ok());
+    REQUIRE(call("otis", "object.set", lumens(300)).ok());
+
+    // The lamp comes out before the box goes, so nothing of otis's goes with it.
+    REQUIRE(call("remy", "undo").ok());
+
+    CHECK(value(lamp, "light", "lumens") == Json(300.0));
+    CHECK(call("remy", "object.get", idOnly(box)).error().code == "notFound");
+}
+
+TEST_CASE_FIXTURE(Desk, "what another maker put in a step's new box stops its undo") {
+    const std::string box = "e_222222222222";
+    open();
+    const auto made = "{\"name\": \"Box\", \"id\": \"" + box + "\", \"scene\": \"Room\"}";
+    REQUIRE(call("remy", "object.create", stepped(made)).ok());
+    REQUIRE(call("remy", "object.set", stepped(moving(lamp, box))).ok());
+    REQUIRE(call("otis", "object.set", moving(door, box)).ok());
+
+    CHECK(call("remy", "undo").error().code == "conflict");
+}
+
 TEST_CASE_FIXTURE(Desk, "a step that goes on in another scene starts a new entry") {
     open();
     addScene("Yard");
@@ -2675,7 +2701,7 @@ TEST_CASE_FIXTURE(Desk, "a read, an undo and a redo take no step") {
     call("remy", "object.set", lumens(100));
 
     CHECK(call("remy", "object.get", stepped(idOnly(lamp))).error().code == "unknown");
-    CHECK(call("remy", "undo", stepped(R"({"x": 1})")).error().code == "unknown");
+    CHECK(call("remy", "undo", R"({"step": "drag"})").error().code == "unknown");
     CHECK(call("remy", "redo", R"({"step": "drag"})").error().code == "unknown");
 }
 
