@@ -241,8 +241,9 @@ static Result<Typed> split(int argc, char** argv) {
 static Replay fresh(const Typed& typed, const Project& project, Id scene, const Migrations& migrations) {
     const Json settings = project.settings("simulation", migrations);
     const auto seed = typed.seed.value_or(static_cast<uint64_t>(settings["seed"].asInt()));
+    const auto rate = static_cast<int>(settings["tickRate"].asInt());
 
-    return {scene, seed, *typed.ticks, {}, "", ""};
+    return {scene, seed, rate, *typed.ticks, {}, "", ""};
 }
 
 
@@ -302,6 +303,16 @@ static int playBack(const Typed& typed, const Project& project, const Migrations
     if (!game.ok()) return refuse(game.error());
     Game& run = *game.value();
     const auto played = play(run.sim, run.recording);
+
+    // The recording's rate is the one that was run. Somebody who changed the project's is told.
+    const auto rate = project.settings("simulation", migrations)["tickRate"].asInt();
+    const int recorded = run.recording.tickRate;
+    if (rate != recorded) {
+        auto words = std::format("The recording was made at {} ticks a second, so it plays back at {} and not at the project's {}.",
+                                 recorded, recorded, rate);
+        run.problems.push_back({"settings/simulation.json", 0, "mismatch", "tickRate", words});
+    }
+
     // A refused replay prints too, as its problems may be why the level is another one.
     print(run, nullptr);
     if (!played.ok()) return refuse(played.error());
@@ -360,7 +371,7 @@ static int run(const Typed& typed, const Project& project, const Migrations& mig
         }
 
         const Start& from = joined.value().start;
-        auto built = join(project, fresh(typed, project, from.scene, migrations), typed.sample, from, migrations);
+        auto built = join(project, fresh(typed, project, from.scene, migrations), typed.sample, from, joined.value().problems, migrations);
         if (!built.ok()) {
             return refuse(built.error());
         }
@@ -440,7 +451,8 @@ static int run(const Typed& typed, const Project& project, const Migrations& mig
             auto joined = find(typed.workspace, maker, game->recording.scene.text());
             if (joined.ok()) {
                 const Start& from = joined.value().start;
-                auto built = join(project, fresh(typed, project, from.scene, migrations), typed.sample, from, migrations);
+                auto built =
+                    join(project, fresh(typed, project, from.scene, migrations), typed.sample, from, joined.value().problems, migrations);
                 if (!built.ok()) {
                     return refuse(built.error());
                 }

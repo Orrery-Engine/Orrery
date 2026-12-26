@@ -4,11 +4,30 @@
 
 #include "command/command.h"
 #include "core/platform.h"
+#include "link/ask.h"
 
 #include <algorithm>
 #include <utility>
 
 namespace orrery::runner {
+
+// Picks what a hub's status lists for this scene's objects. Gives back those, as the hub worded them.
+static std::vector<Problem> under(const Json& status, Id scene) {
+    // The folder itself is listed when it can't be opened.
+    const auto folder = "scenes/" + scene.text() + "/objects";
+    std::vector<Problem> found;
+
+    for (const auto& each : status["problems"].asList()) {
+        const auto& file = each["file"].asText();
+        if (file == folder || file.starts_with(folder + "/")) {
+            const auto line = static_cast<int>(each["line"].asInt());
+            found.push_back({file, line, each["code"].asText(), each["path"].asText(), each["detail"].asText()});
+        }
+    }
+
+    return found;
+}
+
 
 Result<Joined> find(const std::filesystem::path& workspace, const std::string& maker, const std::string& scene) {
     auto address = Address::read(workspace);
@@ -20,12 +39,20 @@ Result<Joined> find(const std::filesystem::path& workspace, const std::string& m
         return Error{"notFound", "hub", "The hub that was here has stopped. Start one, or leave hub out.", "", ""};
     }
 
+    // Asked before the scene is read. An object mended between the two calls would otherwise be missing from the run with
+    // nothing listed, where this way round the worst is one listed that has since been mended.
+    auto status = ask(address.value().port, address.value().token, {"status", Json::Map(), maker});
+    if (!status.ok()) {
+        return status.error();
+    }
+
     auto read = start(address.value().port, address.value().token, maker, scene);
     if (!read.ok()) {
         return read.error();
     }
 
-    return Joined{address.value(), std::move(read.value())};
+    auto problems = under(status.value(), read.value().scene);
+    return Joined{address.value(), std::move(read.value()), std::move(problems)};
 }
 
 
