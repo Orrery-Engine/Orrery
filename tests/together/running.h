@@ -37,6 +37,7 @@ struct Ran {
     int exit = -1;
     orrery::Json out, err;           // what it printed at the end, null when it printed nothing
     std::vector<orrery::Json> lines; // what it printed on the way, one to a line
+    std::string complaint;           // what it printed to stderr, as it was
 };
 
 
@@ -93,8 +94,8 @@ struct Folder {
         }
 
         std::ifstream in(errors, std::ios::binary);
-        const std::string complaint(std::istreambuf_iterator<char>(in), {});
-        if (auto err = orrery::parse(complaint); err.ok()) {
+        ran.complaint.assign(std::istreambuf_iterator<char>(in), {});
+        if (auto err = orrery::parse(ran.complaint); err.ok()) {
             ran.err = err.value();
         }
         return ran;

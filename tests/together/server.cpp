@@ -9,6 +9,7 @@
 #include <doctest/doctest.h>
 #include <httplib.h>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <future>
@@ -475,6 +476,77 @@ TEST_CASE_FIXTURE(Served, "eight makers writing at once leave the files matching
             CHECK(answer.error().path != "hub");
         }
     CHECK(hub->seq() == applied);
+    CHECK(reloaded() == hub->hash(scene));
+}
+
+TEST_CASE_FIXTURE(Served, "two editors joining at once under one name get two names") {
+    serve();
+
+    // A join holds a name for cameraLife, so two that a busy machine kept further apart may rightly
+    // share one. Such a round says nothing, and the next goes by another name.
+    bool judged = false;
+    for (int round = 0; round < 20 && !judged; round++) {
+        const std::string wanted = "alex" + std::string(round, 'x');
+        auto join = [this, wanted] { return send(wanted, "presence.join").value()["maker"].asText(); };
+
+        const double began = orrery::platform::now();
+        auto first = std::async(std::launch::async, join);
+        auto second = std::async(std::launch::async, join);
+        std::vector<std::string> names{first.get(), second.get()};
+        judged = orrery::platform::now() - began < orrery::cameraLife;
+
+        if (judged) {
+            std::ranges::sort(names);
+            CHECK(names == std::vector<std::string>{wanted, wanted + " 2"});
+        }
+    }
+    CHECK(judged);
+}
+
+TEST_CASE_FIXTURE(Served, "eight makers telling at once all show in each other's list") {
+    serve();
+
+    // Each tells its own number as where it looks, so that a crossed answer would show.
+    auto tell = [this](int maker) {
+        const std::string camera =
+            "{\"centre\": [" + std::to_string(maker) + ", 0, 0], \"distance\": 5, \"turn\": 0, \"tilt\": 30, \"angle\": 60}";
+        return send("maker " + std::to_string(maker), "presence.tell", "{\"camera\": " + camera + "}");
+    };
+
+    std::vector<std::future<int>> makers;
+    for (int maker = 0; maker < 8; maker++) {
+        makers.push_back(std::async(std::launch::async, [tell, maker] {
+            int answered = 0;
+            for (int round = 0; round < 50; round++) {
+                answered += tell(maker).ok();
+            }
+            return answered;
+        }));
+    }
+
+    // Somebody writes to the scene the whole time.
+    for (int round = 0; round < 50; round++) {
+        CHECK(send("remy", "object.set", setting(lamp, "light.lumens", std::to_string(100 + round))).ok());
+    }
+    for (auto& maker : makers) {
+        CHECK(maker.get() == 50);
+    }
+
+    for (int maker = 0; maker < 8; maker++) {
+        const auto others = tell(maker).value()["makers"];
+        CHECK_FALSE(others.has("maker " + std::to_string(maker)));
+        for (int other = 0; other < 8; other++) {
+            if (other == maker) {
+                continue;
+            }
+            const auto& seen = others["maker " + std::to_string(other)];
+            REQUIRE(seen.isMap());
+            // A camera goes quiet after three seconds, which a busy machine can take.
+            if (seen.has("camera")) {
+                CHECK(seen["camera"]["centre"][0] == Json(other));
+            }
+        }
+    }
     CHECK(reloaded() == hub->hash(scene));
 }
 
