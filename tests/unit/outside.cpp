@@ -113,6 +113,29 @@ TEST_CASE_FIXTURE(Edited, "a file edited by hand shows in the hub as a change fr
     CHECK(replayed() == hub->hash(scene));
 }
 
+TEST_CASE_FIXTURE(Edited, "an edit made to a file has a title") {
+    open();
+    edit(file(lamp), [](Json& held) { held["name"] = "Torch"; });
+    take({file(lamp)});
+    pulled();
+    take({sceneFile(Id::parse("s_222222222222").value())});
+
+    const auto changes = log();
+    REQUIRE(changes.size() == 2);
+    CHECK(changes[0]["title"] == Json("Rename Lamp"));
+    CHECK(changes[1]["title"] == Json("Create scene Yard"));
+}
+
+TEST_CASE_FIXTURE(Edited, "a prefab that appeared on disk has a title with its name") {
+    open();
+    spill(prefabFile(), cratePrefab());
+    take({prefabFile()});
+
+    const auto changes = log();
+    REQUIRE(changes.size() == 1);
+    CHECK(changes[0]["title"] == Json("Make a prefab of Crate"));
+}
+
 TEST_CASE_FIXTURE(Edited, "the hub's own writes don't come back as changes from outside") {
     open();
     call("remy", "object.set", setting(lamp, "light.lumens", "450"));
@@ -1441,4 +1464,39 @@ TEST_CASE_FIXTURE(Edited, "a model's small file that's mended by hand comes off 
     spill(small, "{ not json");
     take({small});
     CHECK(listed() == std::vector<std::string>{spelled(small)});
+}
+
+TEST_CASE_FIXTURE(Edited, "a skipped change ends the drag under it") {
+    open();
+    auto stepped = [&](const std::string& step, const std::string& params) {
+        REQUIRE(call("remy", "object.set", "{\"step\": \"" + step + "\", " + params.substr(1)).ok());
+    };
+    stepped("drag", setting(door, "name", "\"Gate\""));
+    stepped("other", setting(lamp, "light.lumens", "100"));
+    edit(file(lamp), [](Json& held) { held["light"]["lumens"] = 300.0; });
+    take({file(lamp)});
+    CHECK(call("remy", "undo").value().has("skipped"));
+
+    stepped("drag", setting(door, "name", "\"Hatch\""));
+    REQUIRE(call("remy", "undo").ok());
+
+    CHECK(got(door)["name"] == Json("Gate"));
+}
+
+TEST_CASE_FIXTURE(Edited, "a step an edit from outside lands in the middle of starts a new entry") {
+    open();
+    auto drag = [&](int lumens) {
+        const auto set = setting(lamp, "light.lumens", std::to_string(lumens));
+        REQUIRE(call("remy", "object.set", "{\"step\": \"drag\", " + set.substr(1)).ok());
+    };
+    drag(100);
+    edit(file(lamp), [](Json& held) { held["light"]["lumens"] = 300.0; });
+    take({file(lamp)});
+    drag(500);
+
+    REQUIRE(call("remy", "undo").ok());
+    CHECK(value(lamp, "light", "lumens") == Json(300.0));
+
+    CHECK(call("remy", "undo").value().has("skipped"));
+    CHECK(value(lamp, "light", "lumens") == Json(300.0));
 }

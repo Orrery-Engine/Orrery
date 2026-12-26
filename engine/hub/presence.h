@@ -36,7 +36,8 @@ struct Sighting {
 // in seconds on any clock that only goes forward.
 class Presence {
 public:
-    // Gives the name an editor is to go by, which is held from now. Its place starts empty.
+    // Gives the name an editor is to go by, which is held from now. Its place starts empty. A name
+    // an agent is working under isn't given, as the two would undo each other's work.
     std::string join(const std::string& maker, double now);
     // Everything an editor says of itself. What's empty here is empty from now on.
     void tell(const std::string& maker, Id scene, Json camera, std::vector<Id> selection, double now);

@@ -1,5 +1,7 @@
 #include "hub/hub.h"
 
+#include "command/title.h"
+
 #include "core/hash.h"
 #include "core/platform.h"
 #include "project/files.h"
@@ -28,6 +30,10 @@ constexpr size_t envelopeRoom = 1024;
 // In bytes, the least any answer has for its notices.
 constexpr size_t rideRoom = replyRoom - envelopeRoom;
 
+// In characters. The longest name a command can give its step.
+constexpr size_t stepLimit = 64;
+static const std::string stepNote = "Optional. Text of 64 characters at most. Commands in a row under the same one undo as one.";
+
 // A method the hub adds to the ones in Commands.
 struct Own {
     const char* note;
@@ -39,6 +45,8 @@ static const std::map<std::string, Own, std::less<>> own = {
     {"changes",
      {"Lists what has been applied after since. When that's more than an answer holds, the list stops early, more is true and seq "
       "is that of the last one listed, so ask again from there. One change too big to give at all is refused as stale. "
+      "Each has title, a few words for what was done, such as Delete Lamp, with the name the object had then. A name over 40 "
+      "characters is cut there and ends with three dots. "
       "Each has at, in seconds since 1970 UTC. One that took another maker's value "
       "has replaced, a list with a map for each value: by (that maker), object, path and value. seq counts from 0 again when "
       "the hub is restarted, so pass back the hub that came with it, and a seq from a stopped hub is refused as stale. A client "
@@ -49,6 +57,11 @@ static const std::map<std::string, Own, std::less<>> own = {
        {"hub", "The hub given in the same answer as since. orrery needs it when since is above 0. Optional otherwise."},
        {"wait", "Optional. Milliseconds to wait for a change, 30000 at most."}},
       false}},
+    {"history",
+     {"Gives the titles of your next undo and redo, as undo and redo, each empty when there's none. It doesn't say whether "
+      "either would be refused.",
+      {},
+      false}},
     {"notices",
      {"Gives your notices. Each is a value of yours that another maker replaced or deleted before seeing it. theirs is what's "
       "there now. When nothing is, because the object or component went, gone is true and there's no theirs. The oldest come "
@@ -58,7 +71,8 @@ static const std::map<std::string, Own, std::less<>> own = {
       false}},
     {"presence.join",
      {"Gives the name an editor is to go by, and its slot. An editor calls this once when it opens and uses that name from then "
-      "on. It has to tell a camera at least every 3 seconds from the join, or the name can be given to somebody else.",
+      "on. It has to tell a camera at least every 3 seconds from the join, or the name can be given to somebody else. A maker "
+      "with no camera, such as an agent, keeps its name from editors for 30 seconds after it was last heard from.",
       {},
       false}},
     {"presence.list",
@@ -80,7 +94,8 @@ static const std::map<std::string, Own, std::less<>> own = {
       "skipped says so.",
       {},
       true}},
-    {"scene.create", {"Makes a scene.", {{"name", "Text."}}, true}},
+    {"scene.create",
+     {"Makes a scene.", {{"name", "Text."}, {"step", "Optional. It does nothing here, as a new scene can't be undone."}}, true}},
     {"scene.list", {"Lists the scenes, each with its ID, name and number of objects.", {}, false}},
     {"scene.read",
      {"Gives a scene whole, with its hash, the seq that's true at and the hub's name. Follow changes from that seq, passing both "
@@ -124,6 +139,29 @@ static std::optional<Json> held(const World& world, Id object, const std::string
 static Error invalid(std::string path, std::string want) {
     return {"invalid", std::move(path), "A param is missing or isn't what goes there.", std::move(want), ""};
 }
+
+// The step a command says it belongs to, empty when it names none.
+static Result<std::string> stepped(const Json& params) {
+    if (!params.has("step")) {
+        return std::string();
+    }
+    if (!params["step"].isText()) {
+        return Error{"mismatch", "step", "That isn't the kind of value that goes here.", "text", ""};
+    }
+
+    // Every byte of UTF-8 starts a character, apart from those that begin with the bits 10.
+    const auto& text = params["step"].asText();
+    const auto starts = [](char byte) { return (byte & 0xC0) != 0x80; };
+    const auto length = static_cast<size_t>(std::ranges::count_if(text, starts));
+
+    if (length > stepLimit) {
+        return Error{"range", "step", "That's too long for a step's name. Say it shorter.",
+                     "at most " + std::to_string(stepLimit) + " characters", std::to_string(length)};
+    }
+
+    return text;
+}
+
 
 // Whether there's something on disk there, or the disk couldn't say.
 static bool occupied(const disk::path& file) {
@@ -195,6 +233,10 @@ Result<Json> Hub::describe(const Commands& commands, const Json& params) {
     // object() takes scene off these two before apply sees it.
     if (name == "object.create") found["scene"] = "A scene's ID or name. Needed when there's no parent.";
     if (name == "object.list") found["scene"] = "Optional. A scene's ID or name, to list only that scene.";
+    // And step off any that writes.
+    if (commands.writes(name)) {
+        found["step"] = stepNote;
+    }
     return found;
 }
 
@@ -236,6 +278,7 @@ Result<Json> Hub::answer(const Command& command, std::unique_lock<std::mutex>& l
                 return Error{"unknown", name, "The method has no param by that name. Take it out or check the spelling.", "", ""};
 
     if (command.method == "changes") return changes(command, lock);
+    if (command.method == "history") return history(command.maker);
     // run puts the list on, as it does on any result.
     if (command.method == "notices") return Json(Json::Map());
     if (command.method == "scene.create") return createScene(command);
@@ -273,6 +316,17 @@ Result<Json> Hub::object(const Command& command) {
     const bool extracting = command.method == "prefab.create";
     const Json& params = command.params;
     Command sent = command;
+
+    // step is the hub's own. It comes off before apply, the log or anybody else sees the command.
+    std::string step;
+    if (commands.writes(sent.method) && params.has("step")) {
+        auto given = stepped(params);
+        if (!given.ok()) {
+            return given.error();
+        }
+        step = std::move(given.value());
+        sent.params.erase("step");
+    }
 
     // The object a command names decides its scene.
     const std::string key = creating ? "parent" : listing ? "under" : extracting ? "from" : "id";
@@ -316,9 +370,16 @@ Result<Json> Hub::object(const Command& command) {
     }
 
     auto lost = losses(*scenes.at(scene).world, sent);
+    // Asked before the command goes in, as it's the world as the entry was left that counts.
+    const bool joining = stacks.joins(sent.maker, step, scene, *scenes.at(scene).world);
     auto done = commit(scene, {sent}, replaced(lost));
     if (!done.ok()) return done.error();
-    stacks.did(sent.maker, std::move(done.value().reverse));
+    done.value().reverse.step = std::move(step);
+    if (joining) {
+        stacks.join(sent.maker, std::move(done.value().reverse));
+    } else {
+        stacks.did(sent.maker, std::move(done.value().reverse));
+    }
     tell(scene, lost, sent.maker);
     // The parent an object.create names goes first, so that the new object is the newest in the trail.
     if (pointed) presence.touched(sent.maker, scene, target.value(), platform::now());
@@ -411,15 +472,20 @@ Result<Json> Hub::revert(const Command& command) {
         return Json(Json::Map{{"seq", latest}, {"skipped", sentence}});
     }
 
-    // Read before the entry leaves its stack. The first command that reverses it names the object it was about. touched doesn't
-    // say which that is, as a delete lists what went by ID.
+    // Both are read before the entry leaves its stack. The first command that reverses it names the
+    // object it was about. touched doesn't say which that is, as a delete lists what went by ID.
     const Id in = entry->scene;
     const Id changed = Id::parse(entry->commands.front().params["id"].asText()).value();
+    const Wording called = entry->wording;
+    const std::set<Id> about = entry->about;
 
     // A refusal from here leaves the entry where it is, to be tried again.
     auto done = commit(in, entry->commands, {});
     if (!done.ok()) return done.error();
     notices.restore(entry->held, latest);
+    // What went in has a title of its own, such as Create Lamp, and the stack keeps the one the maker knows.
+    done.value().reverse.wording = called;
+    done.value().reverse.about = about;
     stacks.moved(command.maker, redo, std::move(done.value().reverse));
     presence.touched(command.maker, in, changed, platform::now());
     return Json(Json::Map{{"seq", latest}});
@@ -428,6 +494,7 @@ Result<Json> Hub::revert(const Command& command) {
 Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted, const Json& took) {
     World& world = *scenes.at(scene).world;
     std::vector<Applied> done;
+    std::vector<Wording> wordings; // one for each, as each is named from the world before it
     auto back = [&] { unapply(world, done); };
 
     // IDs whose files an earlier command of this list will remove. Their files are still there, as none is touched until
@@ -457,6 +524,9 @@ Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted,
             if (id.ok() && occupied(project.root() / Project::prefabFile(id.value())))
                 return refuse("id", id.value(), "A file already has that ID, or the disk couldn't say. Leave id out to get a new one.");
         }
+
+        // Asked before it goes in, while what it deletes or renames still has its name.
+        wordings.push_back(wording(command, world));
 
         auto step = commands.apply(world, command, ids);
         if (!step.ok()) {
@@ -574,8 +644,13 @@ Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted,
         reverse.commands.insert(reverse.commands.end(), step->inverse.begin(), step->inverse.end());
     for (const auto& step : done) reverse.touched.insert(reverse.touched.end(), step.touched.begin(), step.touched.end());
     reverse.held = notices.holders(reverse.touched);
+    reverse.wording = wordings.front();
+    for (const auto& command : wanted) {
+        const char* key = command.method == "prefab.create" ? "from" : "id";
+        reverse.about.insert(Id::parse(command.params[key].asText()).value());
+    }
 
-    for (size_t each = 0; each < wanted.size(); each++) record(scene, wanted[each], done[each], took);
+    for (size_t each = 0; each < wanted.size(); each++) record(scene, wanted[each], done[each], took, title(wordings[each], 1));
     reverse.seq = latest;
     return made;
 }
@@ -613,8 +688,8 @@ void Hub::unapply(World& world, const std::vector<Applied>& done) {
         for (const auto& inverse : step->inverse) commands.apply(world, inverse, ids).value();
 }
 
-void Hub::record(Id scene, const Command& command, const Applied& applied, const Json& took) {
-    append(command, scene, took);
+void Hub::record(Id scene, const Command& command, const Applied& applied, const Json& took, const std::string& called) {
+    append(command, scene, took, called);
     notices.wrote(applied.touched, command.maker, latest);
     for (auto object : applied.erased) notices.forget(object);
     for (auto object : applied.unfiled) notices.forget(object);
@@ -663,10 +738,10 @@ std::string Hub::place(Id scene, Id object) const {
     return platform::spell(project.file(scene, object).lexically_relative(project.root()).generic_wstring());
 }
 
-void Hub::append(const Command& command, Id scene, const Json& took) {
+void Hub::append(const Command& command, Id scene, const Json& took, const std::string& called) {
     const auto since1970 = std::chrono::system_clock::now().time_since_epoch();
     const double at = std::chrono::duration<double>(since1970).count();
-    log.push_back(std::make_shared<const Change>(Change{++latest, command.maker, command.method, command.params, scene, at, took}));
+    log.push_back(std::make_shared<const Change>(Change{++latest, command.maker, command.method, called, command.params, scene, at, took}));
     if (log.size() > logLimit) log.pop_front();
     arrived.notify_all();
 }
@@ -674,12 +749,17 @@ void Hub::append(const Command& command, Id scene, const Json& took) {
 Result<Json> Hub::createScene(const Command& command) {
     if (!command.params["name"].isText()) return invalid("name", "text");
     const auto& name = command.params["name"].asText();
+    // Checked as any writing command's is, though nothing can join a scene's making.
+    if (auto step = stepped(command.params); !step.ok()) {
+        return step.error();
+    }
     auto id = project.addScene(name, migrations);
     if (!id.ok()) return id.error();
 
     scenes.emplace(id.value(), Opened{name, std::make_unique<World>(schema)});
     folders.push_back(id.value());
-    append({command.method, Json::Map{{"id", id.value().text()}, {"name", name}}, command.maker}, id.value(), {});
+    const Command made{command.method, Json::Map{{"id", id.value().text()}, {"name", name}}, command.maker};
+    append(made, id.value(), {}, title(made, nowhere));
     return Json(Json::Map{{"id", id.value().text()}, {"seq", latest}});
 }
 
@@ -689,6 +769,17 @@ Result<Json> Hub::listScenes() const {
         listed.push_back(Json::Map{{"id", id.text()}, {"name", scene.name}, {"objects", scene.world->count()}});
     return Json(Json::Map{{"scenes", std::move(listed)}});
 }
+
+// The titles of what a maker would undo and redo next, each empty when there's none.
+Result<Json> Hub::history(const std::string& maker) const {
+    const auto* undo = stacks.next(maker, false);
+    const auto* redo = stacks.next(maker, true);
+
+    auto called = [](const Undo::Entry* entry) { return entry ? title(entry->wording, entry->about.size()) : std::string(); };
+
+    return Json(Json::Map{{"undo", called(undo)}, {"redo", called(redo)}});
+}
+
 
 // The answer to scene.read, or its refusal, laid out from a copy of the scene. It needs no lock. The
 // copy and whatever is built on the way are freed before the caller has to take one.
@@ -920,7 +1011,7 @@ Result<Json> Hub::changes(const Command& command, std::unique_lock<std::mutex>& 
 
     for (const auto& change : found) {
         const Json scene = change->scene ? Json(change->scene.text()) : Json();
-        Json entry = Json::Map{{"seq", change->seq},       {"maker", change->maker}, {"method", change->method},
+        Json entry = Json::Map{{"seq", change->seq},       {"maker", change->maker}, {"method", change->method}, {"title", change->title},
                                {"params", change->params}, {"scene", scene},         {"at", change->at}};
         if (!change->replaced.isNull()) {
             entry["replaced"] = change->replaced;

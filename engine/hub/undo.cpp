@@ -26,6 +26,18 @@ static Id under(const Command& command) {
     return parent.isNull() ? Id{} : Id::parse(parent.asText()).value();
 }
 
+// The object a command makes, deletes or moves, which changes what's above it, or empty.
+static Id shifts(const Command& command) {
+    const Json& params = command.params;
+    const bool moving = command.method == "object.set" && params["path"].asText() == "parent";
+    if (command.method != "object.create" && command.method != "object.delete" && !moving) {
+        return {};
+    }
+
+    return Id::parse(params["id"].asText()).value();
+}
+
+
 // The way up from an object: itself and each one above it, ending with child if that's on the way.
 // moves has the command that put an object where it was, when that isn't where the world has it.
 static std::vector<Id> climb(const World& world, const std::map<Id, const Command*>& moves, Id from, Id child) {
@@ -65,6 +77,71 @@ void Undo::did(const std::string& maker, Entry entry) {
     mine.redo.clear();
 }
 
+bool Undo::joins(const std::string& maker, const std::string& step, Id scene, const World& world) const {
+    const Entry* newest = next(maker, false);
+    if (step.empty() || !newest || newest->step != step || newest->scene != scene) {
+        return false;
+    }
+
+    // Joining takes the entry past what others have written since it was last added to, and an undo
+    // only looks at what came after. So it has to be one that could still be undone now.
+    const auto allowed = allows(maker, *newest, world);
+    return allowed.ok() && !allowed.value();
+}
+
+
+// Whether what an entry already runs leaves a value as this command would have, so that it needn't
+// be kept.
+static bool covered(const std::vector<Command>& kept, const Command& command) {
+    if (command.method != "object.set") {
+        return false;
+    }
+
+    auto same = [&](const Command& each) {
+        return each.method == "object.set" && each.params["id"] == command.params["id"] && each.params["path"] == command.params["path"];
+    };
+
+    // Objects move in the order the commands run, and another order can close a loop. So a parent is
+    // only left out when the older one is the very next to run.
+    if (command.params["path"].asText() == "parent") {
+        return !kept.empty() && same(kept.front());
+    }
+
+    return std::ranges::any_of(kept, same);
+}
+
+
+void Undo::join(const std::string& maker, Entry made) {
+    // Nothing to redo can be left, as an undo clears the step that joining asks for.
+    Entry& entry = stacks[maker].undo.back();
+
+    auto written = [&](Id object, const std::string& path) {
+        return std::ranges::any_of(entry.touched, [&](const Touch& touch) { return touch.object == object && touch.path == path; });
+    };
+
+    // A value the entry had written already goes back to whoever had it before the step. The new
+    // ones go in front, so that where two paths overlap the older is given back last.
+    std::erase_if(made.held, [&](const Held& held) { return written(held.object, held.path); });
+    entry.held.insert(entry.held.begin(), made.held.begin(), made.held.end());
+
+    for (const auto& touch : made.touched) {
+        if (!written(touch.object, touch.path)) {
+            entry.touched.push_back(touch);
+        }
+    }
+
+    // They run ahead of what's there. Taken last first, they keep their own order.
+    for (auto command = made.commands.rbegin(); command != made.commands.rend(); ++command) {
+        if (!covered(entry.commands, *command)) {
+            entry.commands.insert(entry.commands.begin(), std::move(*command));
+        }
+    }
+
+    entry.about.insert(made.about.begin(), made.about.end());
+    entry.seq = made.seq;
+}
+
+
 const Undo::Entry* Undo::next(const std::string& maker, bool redo) const {
     auto found = stacks.find(maker);
     if (found == stacks.end()) return nullptr;
@@ -82,23 +159,39 @@ Result<Id> Undo::allows(const std::string& maker, const Entry& entry, const Worl
         std::vector<Id> way;
     };
     std::vector<Put> puts;
+    // The command that last put each object where it is, as far as the reversal has got.
+    std::map<Id, const Command*> moves;
     for (const auto& command : entry.commands) {
+        const Id shifted = shifts(command);
+        // Only where an object ends up matters to the others' later undos.
+        std::erase_if(puts, [&](const Put& put) { return put.child == shifted; });
+
+        // Climbed as things stand when this command's turn comes, as apply would refuse a loop then
+        // even if a later command opened it again.
         if (auto parent = under(command)) {
-            const auto child = Id::parse(command.params["id"].asText()).value();
-            parents.emplace(parent, child);
-            auto way = climb(world, {}, parent, child);
-            if (way.back() == child) {
+            parents.emplace(parent, shifted);
+            auto way = climb(world, moves, parent, shifted);
+            if (way.back() == shifted) {
                 for (auto each : way) {
-                    links.emplace(each, child);
+                    links.emplace(each, shifted);
                 }
             }
-            puts.push_back({child, std::move(way)});
+            puts.push_back({shifted, std::move(way)});
         }
+        if (shifted) {
+            moves[shifted] = &command;
+        }
+
         if (command.method == "object.delete") {
             // One that has gone already is left for apply to refuse.
             auto id = Id::parse(command.params["id"].asText()).value();
             if (!world.has(id)) continue;
-            for (auto each : subtree(world, id)) going.emplace(each, id);
+            for (auto each : subtree(world, id)) {
+                // What an earlier command here moves out from under it stays.
+                if (climb(world, moves, each, id).back() == id) {
+                    going.emplace(each, id);
+                }
+            }
         }
     }
 
@@ -153,34 +246,30 @@ Result<Id> Undo::allows(const std::string& maker, const Entry& entry, const Worl
     // newest comes first, whoever made it.
     std::ranges::sort(since, std::greater<>{}, [](const auto& each) { return each.first->seq; });
 
-    // The command that put each object where it was at that moment. A long session has thousands,
-    // and reading the parent out of every one would take most of the time here.
-    std::map<Id, const Command*> moves;
+    // moves goes on to hold the command that put each object where it was at that moment. A long
+    // session has thousands, and reading the parent out of every one would take most of the time here.
     for (const auto& [later, name] : since) {
-        std::vector<Id> moved;
+        // One command at a time, as their undo runs them, and a state between two can be the one
+        // that loops.
         for (const auto& command : later->commands) {
-            const Json& params = command.params;
             // A delete counts, as an object that's gone is under nothing.
-            if (command.method == "object.create" || command.method == "object.delete" ||
-                (command.method == "object.set" && params["path"].asText() == "parent")) {
-                const auto id = Id::parse(params["id"].asText()).value();
-                moves[id] = &command;
-                moved.push_back(id);
-            }
-        }
-
-        for (auto& [child, way] : puts) {
-            // Only a move of something on the way up changes it. Climbing again for every other
-            // move would hold the lock for tens of ms after a few thousand of them.
-            auto on = [&](Id each) { return std::ranges::find(way, each) != way.end(); };
-            auto link = std::ranges::find_if(moved, on);
-            if (link == moved.end()) {
+            const Id id = shifts(command);
+            if (!id) {
                 continue;
             }
+            moves[id] = &command;
 
-            way = climb(world, moves, way.front(), child);
-            if (way.back() == child) {
-                return conflict(*name, *link, "parent", "can still undo a move that this would turn into a loop.");
+            for (auto& [child, way] : puts) {
+                // Only a move of something on the way up changes it. Climbing again for every other
+                // move would hold the lock for tens of ms after a few thousand of them.
+                if (std::ranges::find(way, id) == way.end()) {
+                    continue;
+                }
+
+                way = climb(world, moves, way.front(), child);
+                if (way.back() == child) {
+                    return conflict(*name, id, "parent", "can still undo a move that this would turn into a loop.");
+                }
             }
         }
     }
@@ -203,6 +292,11 @@ void Undo::skip(const std::string& maker, bool redo) {
         return;
     }
 
+    // A drag that has been undone is over, and nothing joins what was under it.
+    if (!from.empty()) {
+        from.back().step.clear();
+    }
+
     // Nothing will run them, and allows would read them as parents that somebody's undo still needs.
     entry.commands.clear();
 
@@ -217,6 +311,11 @@ void Undo::moved(const std::string& maker, bool redo, Entry made) {
     auto& mine = stacks[maker];
     (redo ? mine.redo : mine.undo).pop_back();
     (redo ? mine.undo : mine.redo).push_back(std::move(made));
+
+    // A drag that has been undone is over, and nothing joins what was under it.
+    if (!mine.undo.empty()) {
+        mine.undo.back().step.clear();
+    }
 }
 
 } // namespace orrery
