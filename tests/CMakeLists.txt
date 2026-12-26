@@ -9,8 +9,7 @@ set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "/Od /DNDEBUG")
 # Beside orrery-run and the shader DLLs, where the scripts and dev.ps1 look for them.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 
-# doctest's main, compiled once for every program but gpuTests. They all reuse its precompiled
-# header too.
+# The one main, compiled once for every program. They all reuse its precompiled header too.
 add_library(testMain OBJECT unit/main.cpp)
 target_link_libraries(testMain PUBLIC doctest::doctest)
 target_precompile_headers(testMain PRIVATE pch.h)
@@ -52,7 +51,7 @@ file(GLOB_RECURSE gpuFiles CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/gpu/*.c
 add_executable(gpuTests ${gpuFiles})
 # render keeps NVRHI to itself, and these read the headers it uses inside. meshes.cpp sends
 # commands, and toolkit.cpp reads scripts with ui.
-target_link_libraries(gpuTests PRIVATE render command ui nvrhi doctest::doctest)
+target_link_libraries(gpuTests PRIVATE testMain render command ui nvrhi)
 target_precompile_headers(gpuTests REUSE_FROM testMain)
 # toolkit.cpp starts it.
 add_dependencies(gpuTests orrery-editor)
