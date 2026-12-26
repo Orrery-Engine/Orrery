@@ -67,6 +67,9 @@ struct Left {
 
 static Left left;
 
+// Whether that line is still owed its caret, as a button is down.
+static bool returning = false;
+
 // Whether a control has said, since the frame began, that a button is down on it which may put the
 // caret in a line.
 static bool expected = false;
@@ -124,11 +127,28 @@ void typing::leave() {
 }
 
 
-void typing::back() {
-    ImGui::ClearActiveID();
+// Puts things back as they were before the popup.
+static void restore() {
+    returning = false;
     ImGui::GetCurrentContext()->NavId = left.place;
     if (left.id) {
-        focus(left.id);
+        typing::focus(left.id);
+    }
+}
+
+
+void typing::back() {
+    ImGui::ClearActiveID();
+    // The popup's own line may have asked for the caret earlier in this frame.
+    ImGui::GetCurrentContext()->NavNextActivateId = 0;
+
+    // Dear ImGui takes the caret out of any line when a button that went down beside every control
+    // comes up, so a popup that's shut by a press waits for that. The keys wait along with it.
+    returning = ImGui::GetIO().MouseDown[ImGuiMouseButton_Left];
+    if (returning) {
+        expect();
+    } else {
+        restore();
     }
 }
 
@@ -188,6 +208,12 @@ void typing::begin() {
     expected = false;
     held = held && ImGui::GetIO().MouseDown[ImGuiMouseButton_Left];
     next.reset();
+
+    if (returning && ImGui::GetIO().MouseDown[ImGuiMouseButton_Left]) {
+        expect();
+    } else if (returning) {
+        restore();
+    }
 
     // Whatever took the caret out, the line starts afresh if it gets it back.
     if (!busy()) {

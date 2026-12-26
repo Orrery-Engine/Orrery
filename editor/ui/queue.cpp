@@ -102,8 +102,9 @@ static int answered(const ImVector<ImGuiInputEvent>& events) {
         }
 
         // What comes after a press may have to wait for its release, which is only known once the
-        // control under it has had a frame.
-        if (press) {
+        // control under it has had a frame. And a release can open a popup, whose line gets the
+        // caret in a later frame than this one.
+        if (event.Type == ImGuiInputEventType_MouseButton) {
             return index + 1;
         }
     }
@@ -144,9 +145,10 @@ void queue::begin() {
     }
     events.resize(ready);
 
-    // Whether the line or the control that was used last is still being drawn.
+    // Whether the line or the control that was used last is still being drawn. Before anything has
+    // been used Dear ImGui names the first there is, and Tab would skip it.
     ImGuiContext& imgui = *ImGui::GetCurrentContext();
-    bool kept = imgui.NavIdIsAlive;
+    bool kept = imgui.NavIdIsAlive && imgui.LastActiveId != 0;
 
     typing::begin();
     ImGui::NewFrame();

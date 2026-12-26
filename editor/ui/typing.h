@@ -63,8 +63,8 @@ void focus(ImGuiID id, bool keep = false);
 
 
 // Takes the caret out of the line that has it, for a popup. What was typed isn't finished: the line
-// goes on showing it, and back puts the caret in again with the same letters selected. With no such
-// line, back has Tab go on from where it was.
+// goes on showing it, and back puts the caret in again with the same letters selected, once no
+// button is down. With no such line, back has Tab go on from where it was.
 void leave();
 void back();
 
