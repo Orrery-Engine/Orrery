@@ -2121,3 +2121,174 @@ TEST_CASE_FIXTURE(Desk, "a hub gives one name, and it reads as text on a command
     CHECK_FALSE(orrery::parse(name).ok());
     CHECK_FALSE(Id::parse(name).ok());
 }
+
+namespace {
+
+// What presence.list says of one maker, and null when it isn't listed.
+Json whereabouts(Desk& desk, const std::string& maker) { return desk.call("kit", "presence.list").value()["makers"][maker]; }
+
+const std::string view = R"({"centre": [1, 2, 3], "distance": 5, "turn": 0, "tilt": 30, "angle": 60})";
+
+} // namespace
+
+TEST_CASE_FIXTURE(Desk, "telling where you are takes no seq and writes no file") {
+    open();
+    REQUIRE(call("remy", "object.set", setting(lamp, "light.lumens", "450")).ok());
+    const auto seq = hub->seq();
+    const auto folderBefore = snapshot(folder);
+    const auto changes = call("kit", "changes", R"({"since": 0})").value()["changes"];
+    const auto hash = hub->hash(scene);
+
+    CHECK(call("alex", "presence.join").ok());
+    CHECK(call("alex", "presence.tell", "{\"scene\": \"Room\", \"camera\": " + view + "}").ok());
+    CHECK(call("alex", "presence.say", R"({"text": "looking round"})").ok());
+    CHECK(call("alex", "presence.list").ok());
+    CHECK(call("alex", "object.get", idOnly(door)).ok());
+
+    CHECK(hub->seq() == seq);
+    CHECK(snapshot(folder) == folderBefore);
+    CHECK(call("kit", "changes", R"({"since": 0})").value()["changes"] == changes);
+    CHECK(hub->hash(scene) == hash);
+}
+
+TEST_CASE_FIXTURE(Desk, "an agent sits at what it last read or changed") {
+    open();
+    REQUIRE(call("otis", "object.get", idOnly(lamp)).ok());
+    REQUIRE(call("otis", "object.set", setting(door, "name", "\"Gate\"")).ok());
+
+    const auto otis = whereabouts(*this, "otis");
+    CHECK(otis["trail"] == Json(Json::List{door, lamp}));
+    CHECK(otis["scene"] == Json(scene.text()));
+    CHECK_FALSE(otis.has("camera"));
+
+    // The new object is the newest, ahead of the parent it was put under.
+    const auto made = call("otis", "object.create", "{\"name\": \"Box\", \"parent\": \"" + room + "\"}");
+    const auto box = made.value()["id"];
+    CHECK(whereabouts(*this, "otis")["trail"] == Json(Json::List{box, room, door, lamp}));
+    REQUIRE(call("otis", "object.list", "{\"under\": \"" + door + "\"}").ok());
+    CHECK(whereabouts(*this, "otis")["trail"] == Json(Json::List{door, box, room, lamp}));
+}
+
+TEST_CASE_FIXTURE(Desk, "a refused command moves nobody's trail") {
+    open();
+    REQUIRE(call("otis", "object.get", idOnly(lamp)).ok());
+
+    CHECK_FALSE(call("otis", "object.set", setting(door, "light.lumens", "-1")).ok());
+    CHECK_FALSE(call("otis", "object.create", "{\"parent\": \"" + door + "\"}").ok());
+    CHECK_FALSE(call("remy", "object.set", setting(door, "name", "7")).ok());
+
+    CHECK(whereabouts(*this, "otis")["trail"] == Json(Json::List{lamp}));
+    CHECK(whereabouts(*this, "remy").isNull());
+}
+
+TEST_CASE_FIXTURE(Desk, "somebody who only follows changes isn't listed") {
+    open();
+    REQUIRE(call("remy", "scene.list").ok());
+    REQUIRE(call("remy", "scene.read", R"({"scene": "Room"})").ok());
+    REQUIRE(call("remy", "status").ok());
+    REQUIRE(call("remy", "changes", R"({"since": 0})").ok());
+    REQUIRE(call("remy", "notices").ok());
+    REQUIRE(call("remy", "object.list").ok());
+
+    CHECK(call("kit", "presence.list").value()["makers"] == Json(Json::Map{}));
+}
+
+TEST_CASE_FIXTURE(Desk, "an undo or a redo puts its maker at the object it changed") {
+    open();
+    REQUIRE(call("otis", "object.delete", idOnly(room)).ok());
+    REQUIRE(call("otis", "undo").ok());
+    // The room's children came back too, and the room is what the command was about.
+    CHECK(whereabouts(*this, "otis")["trail"] == Json(Json::List{room}));
+
+    REQUIRE(call("otis", "object.set", setting(lamp, "name", "\"Torch\"")).ok());
+    REQUIRE(call("otis", "object.get", idOnly(door)).ok());
+    REQUIRE(call("otis", "undo").ok());
+    CHECK(whereabouts(*this, "otis")["trail"] == Json(Json::List{lamp, door, room}));
+
+    REQUIRE(call("otis", "object.get", idOnly(door)).ok());
+    REQUIRE(call("otis", "redo").ok());
+    CHECK(whereabouts(*this, "otis")["trail"] == Json(Json::List{lamp, door, room}));
+}
+
+TEST_CASE_FIXTURE(Desk, "a join under a name that's taken leaves that maker's notices") {
+    open();
+    REQUIRE(call("alex", "object.set", setting(lamp, "light.lumens", "450")).ok());
+    REQUIRE(call("remy", "object.delete", idOnly(lamp)).ok());
+
+    // No save comes between the two joins, as a slow one could outlast the hold on the name.
+    REQUIRE(call("alex", "presence.join").value()["maker"] == Json("alex"));
+    const auto second = call("alex", "presence.join").value();
+    CHECK(second["maker"] == Json("alex 2"));
+    CHECK(second["slot"] == Json(2));
+    CHECK_FALSE(second.has("notices"));
+
+    CHECK(call("alex", "presence.tell").value()["notices"].asList().size() == 1);
+}
+
+TEST_CASE_FIXTURE(Desk, "a selection naming a deleted object is kept without it") {
+    open();
+    const std::string selection = "{\"selection\": [\"" + door + "\", \"" + lamp + "\"]}";
+    REQUIRE(call("remy", "object.delete", idOnly(door)).ok());
+    REQUIRE(call("alex", "presence.tell", selection).ok());
+    CHECK(whereabouts(*this, "alex")["selection"] == Json(Json::List{lamp}));
+
+    REQUIRE(call("remy", "object.delete", idOnly(lamp)).ok());
+    CHECK_FALSE(whereabouts(*this, "alex").has("selection"));
+}
+
+TEST_CASE_FIXTURE(Desk, "a saying over 120 characters is refused") {
+    open();
+    REQUIRE(call("otis", "presence.say", R"({"text": "moving the lamps"})").ok());
+
+    const auto refused = call("otis", "presence.say", "{\"text\": \"" + std::string(121, 'a') + "\"}");
+    REQUIRE_FALSE(refused.ok());
+    CHECK(refused.error().code == "range");
+    CHECK(refused.error().path == "text");
+    CHECK(whereabouts(*this, "otis")["saying"] == Json("moving the lamps"));
+
+    REQUIRE(call("otis", "presence.say", R"({"text": ""})").ok());
+    CHECK_FALSE(whereabouts(*this, "otis").has("saying"));
+}
+
+TEST_CASE_FIXTURE(Desk, "a camera with a part missing is refused") {
+    open();
+    for (const char* camera : {R"({"centre": [1, 2, 3], "distance": 5, "turn": 0, "tilt": 30})",
+                               R"({"centre": [1, 2], "distance": 5, "turn": 0, "tilt": 30, "angle": 60})",
+                               R"({"centre": [1, 2, 3], "distance": "5", "turn": 0, "tilt": 30, "angle": 60})",
+                               R"({"centre": [1, 2, 3], "distance": 5, "turn": 0, "tilt": 30, "angle": 60, "roll": 0})"}) {
+        CAPTURE(camera);
+        const auto refused = call("alex", "presence.tell", std::string("{\"camera\": ") + camera + "}");
+        REQUIRE_FALSE(refused.ok());
+        CHECK(refused.error().code == "mismatch");
+        CHECK(refused.error().path == "camera");
+    }
+    CHECK(whereabouts(*this, "alex").isNull());
+}
+
+TEST_CASE_FIXTURE(Desk, "a tell that's refused leaves the last one standing") {
+    open();
+    const std::string selection = "\"selection\": [\"" + lamp + "\"]";
+    REQUIRE(call("alex", "presence.tell", "{\"scene\": \"Room\", \"camera\": " + view + ", " + selection + "}").ok());
+
+    CHECK(call("alex", "presence.tell", R"({"scene": "Yard"})").error().code == "notFound");
+    CHECK(call("alex", "presence.tell", R"({"selection": ["door"]})").error().code == "invalid");
+
+    const auto alex = whereabouts(*this, "alex");
+    CHECK(alex["scene"] == Json(scene.text()));
+    CHECK(alex["camera"] == orrery::parse(view).value());
+    CHECK(alex["selection"] == Json(Json::List{lamp}));
+}
+
+TEST_CASE_FIXTURE(Desk, "a tell gives everybody but the asker, and leaves nothing of the last one") {
+    open();
+    REQUIRE(call("otis", "presence.say", R"({"text": "moving the lamps"})").ok());
+    REQUIRE(call("alex", "presence.tell", "{\"scene\": \"Room\", \"camera\": " + view + "}").ok());
+
+    const auto others = call("alex", "presence.tell").value()["makers"];
+    CHECK(others.asMap().size() == 1);
+    CHECK(others["otis"]["saying"] == Json("moving the lamps"));
+
+    const auto alex = whereabouts(*this, "alex");
+    CHECK_FALSE(alex.has("scene"));
+    CHECK_FALSE(alex.has("camera"));
+}
