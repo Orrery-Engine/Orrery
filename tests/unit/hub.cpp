@@ -2215,14 +2215,86 @@ TEST_CASE_FIXTURE(Desk, "a join under a name that's taken leaves that maker's no
     REQUIRE(call("alex", "object.set", setting(lamp, "light.lumens", "450")).ok());
     REQUIRE(call("remy", "object.delete", idOnly(lamp)).ok());
 
-    // No save comes between the two joins, as a slow one could outlast the hold on the name.
-    REQUIRE(call("alex", "presence.join").value()["maker"] == Json("alex"));
+    // alex has just written and has no camera, so the name is an agent's and the editor gets another.
     const auto second = call("alex", "presence.join").value();
     CHECK(second["maker"] == Json("alex 2"));
     CHECK(second["slot"] == Json(2));
     CHECK_FALSE(second.has("notices"));
 
     CHECK(call("alex", "presence.tell").value()["notices"].asList().size() == 1);
+}
+
+namespace {
+
+// The titles of every change, in the order they went in.
+std::vector<std::string> titles(Desk& desk) {
+    std::vector<std::string> found;
+    for (const auto& change : logged(desk)) {
+        found.push_back(change["title"].asText());
+    }
+
+    return found;
+}
+
+// What history says is next for a maker: the undo's title, then the redo's.
+std::vector<std::string> next(Desk& desk, const std::string& maker) {
+    const auto history = desk.call(maker, "history").value();
+    return {history["undo"].asText(), history["redo"].asText()};
+}
+
+} // namespace
+
+TEST_CASE_FIXTURE(Desk, "every change has its title, a delete's with the name the object had") {
+    open();
+    call("remy", "object.set", setting(lamp, "name", "\"Torch\""));
+    call("remy", "object.delete", idOnly(lamp));
+    call("remy", "undo");
+    call("remy", "undo");
+    addScene("Yard");
+
+    CHECK(titles(*this) == std::vector<std::string>{"Rename Lamp", "Delete Torch", "Create Torch", "Rename Torch", "Create scene Yard"});
+}
+
+TEST_CASE_FIXTURE(Desk, "commands that go in as one are each named from the world before them") {
+    const std::string box = "e_222222222222";
+    const auto inner = crate(box);
+    REQUIRE(call("remy", "object.set", setting(inner, "light.lumens", "300")).ok());
+    REQUIRE(call("remy", "object.delete", idOnly(box)).ok());
+    REQUIRE(call("remy", "undo").ok());
+
+    // The last is a set on the lid, which is there only once the create before it has gone in.
+    const auto all = titles(*this);
+    CHECK(std::vector<std::string>(all.end() - 2, all.end()) == std::vector<std::string>{"Create Crate", "Set Lid light.lumens"});
+    CHECK(next(*this, "remy")[1] == "Delete Crate");
+}
+
+TEST_CASE_FIXTURE(Desk, "history is empty text for a maker who has done nothing") {
+    open();
+    call("remy", "object.set", setting(lamp, "name", "\"Torch\""));
+
+    const auto history = call("otis", "history").value();
+    CHECK(history == Json(Json::Map{{"undo", ""}, {"redo", ""}}));
+}
+
+TEST_CASE_FIXTURE(Desk, "an undone delete's redo keeps its name") {
+    open();
+    call("remy", "object.delete", idOnly(lamp));
+    CHECK(next(*this, "remy") == std::vector<std::string>{"Delete Lamp", ""});
+
+    call("remy", "undo");
+    CHECK(next(*this, "remy") == std::vector<std::string>{"", "Delete Lamp"});
+
+    call("remy", "redo");
+    CHECK(next(*this, "remy") == std::vector<std::string>{"Delete Lamp", ""});
+}
+
+TEST_CASE_FIXTURE(Desk, "two makers' histories are each their own") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    call("otis", "object.set", setting(door, "parent", "null"));
+
+    CHECK(next(*this, "remy") == std::vector<std::string>{"Set Lamp light.lumens", ""});
+    CHECK(next(*this, "otis") == std::vector<std::string>{"Move Door to the top", ""});
 }
 
 TEST_CASE_FIXTURE(Desk, "a selection naming a deleted object is kept without it") {
@@ -2291,4 +2363,471 @@ TEST_CASE_FIXTURE(Desk, "a tell gives everybody but the asker, and leaves nothin
     const auto alex = whereabouts(*this, "alex");
     CHECK_FALSE(alex.has("scene"));
     CHECK_FALSE(alex.has("camera"));
+}
+
+namespace {
+
+// The params with a step named in them.
+std::string stepped(const std::string& params, const std::string& step = "drag") {
+    return "{\"step\": \"" + step + "\", " + params.substr(1);
+}
+
+std::string lumens(int value) { return setting(lamp, "light.lumens", std::to_string(value)); }
+
+} // namespace
+
+TEST_CASE_FIXTURE(Desk, "three hundred sets under one step undo as one") {
+    open();
+    REQUIRE(call("remy", "object.set", setting(door, "name", "\"Gate\"")).ok());
+    for (int each = 1; each <= 300; each++) {
+        REQUIRE(call("remy", "object.set", stepped(lumens(each))).ok());
+    }
+
+    REQUIRE(call("remy", "undo").ok());
+
+    CHECK(hub->seq() == 302);                        // one command took the whole drag back
+    CHECK(value(lamp, "light", "lumens") == Json()); // left out at its default, 800
+    CHECK(next(*this, "remy")[0] == "Rename Door");
+}
+
+TEST_CASE_FIXTURE(Desk, "redo after undoing a step puts the last value back") {
+    open();
+    call("remy", "object.set", stepped(lumens(100)));
+    call("remy", "object.set", stepped(lumens(200)));
+    REQUIRE(call("remy", "undo").ok());
+    CHECK(value(lamp, "light", "lumens") == Json()); // left out at its default, 800
+
+    REQUIRE(call("remy", "redo").ok());
+
+    CHECK(value(lamp, "light", "lumens") == Json(200.0));
+}
+
+TEST_CASE_FIXTURE(Desk, "a command with no step between two with the same step starts a new entry") {
+    open();
+    call("remy", "object.set", stepped(lumens(100)));
+    call("remy", "object.set", setting(door, "name", "\"Gate\""));
+    call("remy", "object.set", stepped(lumens(200)));
+
+    REQUIRE(call("remy", "undo").ok());
+
+    CHECK(value(lamp, "light", "lumens") == Json(100.0));
+    CHECK(next(*this, "remy")[0] == "Rename Door");
+}
+
+TEST_CASE_FIXTURE(Desk, "another maker's write after a drag makes its undo a conflict") {
+    open();
+    call("remy", "object.set", stepped(lumens(100)));
+    call("remy", "object.set", stepped(lumens(200)));
+    call("otis", "object.set", lumens(300));
+
+    CHECK(call("remy", "undo").error().code == "conflict");
+    CHECK(value(lamp, "light", "lumens") == Json(300.0));
+}
+
+TEST_CASE_FIXTURE(Desk, "a drag that goes on over another maker's write leaves their value") {
+    open();
+    call("remy", "object.set", stepped(lumens(100)));
+    call("otis", "object.set", lumens(200));
+    call("remy", "object.set", stepped(lumens(300)));
+
+    REQUIRE(call("remy", "undo").ok());
+    CHECK(value(lamp, "light", "lumens") == Json(200.0));
+
+    CHECK(call("remy", "undo").error().code == "conflict");
+    CHECK(value(lamp, "light", "lumens") == Json(200.0));
+}
+
+TEST_CASE_FIXTURE(Desk, "two makers using the same step text keep their own entries") {
+    open();
+    call("remy", "object.set", stepped(lumens(100)));
+    call("otis", "object.set", stepped(setting(door, "name", "\"Gate\"")));
+    call("remy", "object.set", stepped(lumens(200)));
+
+    REQUIRE(call("remy", "undo").ok());
+    CHECK(value(lamp, "light", "lumens") == Json()); // left out at its default, 800
+    CHECK(next(*this, "remy")[0] == "");
+    CHECK(next(*this, "otis")[0] == "Rename Door");
+}
+
+TEST_CASE_FIXTURE(Desk, "undoing a step gives back who had written each value before it") {
+    open();
+    call("wren", "object.set", lumens(100));
+    call("remy", "object.set", stepped(lumens(200)));
+    call("remy", "object.set", stepped(lumens(300)));
+    call("wren", "notices"); // about the drag
+    REQUIRE(call("remy", "undo").ok());
+
+    call("otis", "object.set", lumens(400));
+
+    const auto told = call("wren", "notices").value()["notices"];
+    REQUIRE(told.asList().size() == 1);
+    CHECK(told[0]["yours"] == Json(100.0));
+    CHECK(told[0]["by"] == Json("otis"));
+}
+
+TEST_CASE_FIXTURE(Desk, "a step that takes a component off and on gives its values back to their writer") {
+    open();
+    const auto light = "{\"id\": \"" + lamp + "\", \"component\": \"light\"}";
+    call("wren", "object.set", lumens(100));
+    REQUIRE(call("remy", "object.remove", stepped(light)).ok());
+    REQUIRE(call("remy", "object.add", stepped(light)).ok());
+    REQUIRE(call("remy", "object.set", stepped(lumens(200))).ok());
+    call("wren", "notices"); // about the drag
+    REQUIRE(call("remy", "undo").ok());
+
+    call("otis", "object.set", lumens(400));
+
+    const auto told = call("wren", "notices").value()["notices"];
+    REQUIRE(told.asList().size() == 1);
+    CHECK(told[0]["yours"] == Json(100.0));
+}
+
+TEST_CASE_FIXTURE(Desk, "a step that moves things out of each other's way undoes to where it began") {
+    open();
+    REQUIRE(call("kit", "object.set", moving(door)).ok());
+    REQUIRE(call("kit", "object.set", moving(lamp, door)).ok());
+    const auto before = hub->hash(scene);
+
+    REQUIRE(call("remy", "object.set", stepped(moving(door, room))).ok());
+    REQUIRE(call("remy", "object.set", stepped(moving(lamp))).ok());
+    REQUIRE(call("remy", "object.set", stepped(moving(door, lamp))).ok());
+
+    const auto undone = call("remy", "undo");
+    CAPTURE(undone.ok() ? std::string() : undone.error().code);
+    REQUIRE(undone.ok());
+    CHECK(hub->hash(scene) == before);
+}
+
+TEST_CASE_FIXTURE(Desk, "a step's undo that would close a loop halfway is a conflict") {
+    const std::string box = "e_222222222222";
+    open();
+    REQUIRE(call("kit", "object.set", moving(door)).ok());
+    REQUIRE(call("kit", "object.create", "{\"name\": \"Box\", \"id\": \"" + box + "\", \"scene\": \"Room\"}").ok());
+
+    REQUIRE(call("remy", "object.set", stepped(moving(door, box))).ok());
+    REQUIRE(call("remy", "object.set", stepped(moving(lamp))).ok());
+
+    // With the lamp back under the room and the door still under the box, these two close a loop.
+    REQUIRE(call("otis", "object.set", moving(room, door)).ok());
+    REQUIRE(call("otis", "object.set", moving(box, lamp)).ok());
+
+    CHECK(call("remy", "undo").error().code == "conflict");
+}
+
+TEST_CASE_FIXTURE(Desk, "a step's undo that would loop through its own earlier move is a conflict") {
+    const std::string box = "e_222222222222";
+    open();
+    REQUIRE(call("kit", "object.create", "{\"name\": \"Box\", \"id\": \"" + box + "\", \"scene\": \"Room\"}").ok());
+    REQUIRE(call("kit", "object.set", moving(door, box)).ok());
+
+    REQUIRE(call("remy", "object.set", stepped(moving(lamp))).ok());
+    REQUIRE(call("remy", "object.set", stepped(moving(door))).ok());
+    REQUIRE(call("otis", "object.set", moving(box, lamp)).ok());
+    REQUIRE(call("otis", "object.set", moving(room, door)).ok());
+
+    // The door goes back under the box first, and only then does the lamp's way up loop.
+    CHECK(call("remy", "undo").error().code == "conflict");
+}
+
+TEST_CASE_FIXTURE(Desk, "a parent a step's undo only passes through stops nothing") {
+    const std::string box = "e_222222222222";
+    open();
+    REQUIRE(call("kit", "object.create", "{\"name\": \"Box\", \"id\": \"" + box + "\", \"scene\": \"Room\"}").ok());
+    REQUIRE(call("remy", "object.set", stepped(moving(lamp, box))).ok());
+    REQUIRE(call("remy", "object.set", stepped(setting(door, "name", "\"Gate\""))).ok());
+    REQUIRE(call("remy", "object.set", stepped(moving(lamp))).ok());
+
+    // Otis's undo puts the box under the lamp, where the lamp is only under the box partway.
+    REQUIRE(call("otis", "object.set", moving(box, lamp)).ok());
+    REQUIRE(call("otis", "object.set", moving(box)).ok());
+
+    CHECK(call("remy", "undo").ok());
+    CHECK(call("otis", "undo").ok());
+}
+
+TEST_CASE_FIXTURE(Desk, "a step that put a lamp in a new box undoes after another maker lit the lamp") {
+    const std::string box = "e_222222222222";
+    open();
+    const auto made = "{\"name\": \"Box\", \"id\": \"" + box + "\", \"scene\": \"Room\"}";
+    REQUIRE(call("remy", "object.create", stepped(made)).ok());
+    REQUIRE(call("remy", "object.set", stepped(moving(lamp, box))).ok());
+    REQUIRE(call("otis", "object.set", lumens(300)).ok());
+
+    // The lamp comes out before the box goes, so nothing of otis's goes with it.
+    REQUIRE(call("remy", "undo").ok());
+
+    CHECK(value(lamp, "light", "lumens") == Json(300.0));
+    CHECK(call("remy", "object.get", idOnly(box)).error().code == "notFound");
+}
+
+TEST_CASE_FIXTURE(Desk, "what another maker put in a step's new box stops its undo") {
+    const std::string box = "e_222222222222";
+    open();
+    const auto made = "{\"name\": \"Box\", \"id\": \"" + box + "\", \"scene\": \"Room\"}";
+    REQUIRE(call("remy", "object.create", stepped(made)).ok());
+    REQUIRE(call("remy", "object.set", stepped(moving(lamp, box))).ok());
+    REQUIRE(call("otis", "object.set", moving(door, box)).ok());
+
+    CHECK(call("remy", "undo").error().code == "conflict");
+}
+
+TEST_CASE_FIXTURE(Desk, "a step that goes on in another scene starts a new entry") {
+    open();
+    addScene("Yard");
+    call("remy", "object.set", stepped(lumens(100)));
+    REQUIRE(call("remy", "object.create", stepped(R"({"name": "Post", "scene": "Yard"})")).ok());
+
+    REQUIRE(call("remy", "undo").ok());
+
+    CHECK(value(lamp, "light", "lumens") == Json(100.0));
+    CHECK(next(*this, "remy")[0] == "Set Lamp light.lumens");
+}
+
+TEST_CASE_FIXTURE(Desk, "an undo that would loop another's undo halfway is a conflict") {
+    const std::string box = "e_222222222222";
+    open();
+    REQUIRE(call("kit", "object.create", "{\"name\": \"Box\", \"id\": \"" + box + "\", \"scene\": \"Room\"}").ok());
+    REQUIRE(call("kit", "object.set", moving(lamp, door)).ok());
+    REQUIRE(call("kit", "object.set", moving(door, box)).ok());
+    REQUIRE(call("kit", "object.set", moving(room, lamp)).ok());
+
+    REQUIRE(call("remy", "object.set", stepped(moving(door))).ok());
+    REQUIRE(call("remy", "object.set", stepped(moving(room))).ok());
+    REQUIRE(call("otis", "object.set", stepped(moving(box, room))).ok());
+    REQUIRE(call("otis", "object.set", stepped(moving(lamp))).ok());
+
+    // Otis's undo puts the lamp back before the box comes out from under the room.
+    CHECK(call("remy", "undo").error().code == "conflict");
+    CHECK(call("otis", "undo").ok());
+}
+
+TEST_CASE_FIXTURE(Desk, "an undo partway through a drag ends the entry under it too") {
+    open();
+    call("remy", "object.set", stepped(lumens(100)));
+    call("remy", "object.set", stepped(setting(door, "name", "\"Gate\""), "other"));
+    REQUIRE(call("remy", "undo").ok());
+
+    call("remy", "object.set", stepped(lumens(200)));
+    REQUIRE(call("remy", "undo").ok());
+
+    CHECK(value(lamp, "light", "lumens") == Json(100.0));
+}
+
+TEST_CASE_FIXTURE(Desk, "what a redo puts back belongs to no step") {
+    open();
+    call("remy", "object.set", stepped(lumens(100)));
+    REQUIRE(call("remy", "undo").ok());
+    REQUIRE(call("remy", "redo").ok());
+
+    call("remy", "object.set", stepped(lumens(200)));
+    REQUIRE(call("remy", "undo").ok());
+
+    CHECK(value(lamp, "light", "lumens") == Json(100.0));
+}
+
+TEST_CASE_FIXTURE(Desk, "a step that moves three objects is called by their count") {
+    open();
+    for (const auto& object : {lamp, door, room, lamp}) {
+        REQUIRE(call("remy", "object.set", stepped(setting(object, "transform.position", "[1, 2, 3]"))).ok());
+    }
+    CHECK(next(*this, "remy")[0] == "Move 3 objects");
+
+    REQUIRE(call("remy", "undo").ok());
+    CHECK(next(*this, "remy")[1] == "Move 3 objects");
+
+    REQUIRE(call("remy", "redo").ok());
+    CHECK(next(*this, "remy")[0] == "Move 3 objects");
+}
+
+TEST_CASE_FIXTURE(Desk, "a step that deletes one object counts none of those under it") {
+    open();
+    REQUIRE(call("remy", "object.delete", stepped(idOnly(room))).ok());
+
+    CHECK(next(*this, "remy")[0] == "Delete Room");
+}
+
+TEST_CASE_FIXTURE(Desk, "a step isn't in the log") {
+    open();
+    call("remy", "object.set", stepped(lumens(100)));
+
+    CHECK(logged(*this)[0]["params"] == orrery::parse(lumens(100)).value());
+}
+
+TEST_CASE_FIXTURE(Desk, "a step over 64 characters is refused") {
+    open();
+    const auto before = hub->hash(scene);
+
+    const auto refused = call("remy", "object.set", stepped(lumens(100), std::string(65, 'a')));
+    REQUIRE_FALSE(refused.ok());
+    CHECK(refused.error().code == "range");
+    CHECK(refused.error().path == "step");
+    CHECK(call("remy", "scene.create", stepped(R"({"name": "Yard"})", std::string(65, 'a'))).error().code == "range");
+    CHECK(hub->hash(scene) == before);
+    CHECK(hub->seq() == 0);
+
+    // Three bytes each, and it's characters that are counted.
+    std::string lamps;
+    for (int each = 0; each < 64; each++) {
+        lamps += "\xE7\x81\xAF";
+    }
+    CHECK(call("remy", "object.set", stepped(lumens(100), lamps)).ok());
+}
+
+TEST_CASE_FIXTURE(Desk, "a step that isn't text is refused") {
+    open();
+    for (const char* step : {"7", "null", "[\"drag\"]"}) {
+        CAPTURE(step);
+        auto params = "{\"step\": " + std::string(step) + ", " + lumens(100).substr(1);
+        const auto refused = call("remy", "object.set", params);
+        REQUIRE_FALSE(refused.ok());
+        CHECK(refused.error().code == "mismatch");
+        CHECK(refused.error().path == "step");
+    }
+    CHECK(hub->seq() == 0);
+}
+
+TEST_CASE_FIXTURE(Desk, "an empty step is the same as none") {
+    open();
+    call("remy", "object.set", stepped(lumens(100), ""));
+    call("remy", "object.set", stepped(lumens(200), ""));
+
+    REQUIRE(call("remy", "undo").ok());
+
+    CHECK(value(lamp, "light", "lumens") == Json(100.0));
+}
+
+TEST_CASE_FIXTURE(Desk, "a read, an undo and a redo take no step") {
+    open();
+    call("remy", "object.set", lumens(100));
+
+    CHECK(call("remy", "object.get", stepped(idOnly(lamp))).error().code == "unknown");
+    CHECK(call("remy", "undo", R"({"step": "drag"})").error().code == "unknown");
+    CHECK(call("remy", "redo", R"({"step": "drag"})").error().code == "unknown");
+}
+
+TEST_CASE_FIXTURE(Described, "describe lists step for each method that writes") {
+    for (const char* method :
+         {"object.create", "object.delete", "object.set", "object.add", "object.remove", "prefab.create", "scene.create"}) {
+        CAPTURE(method);
+        CHECK(describe("{\"method\": \"" + std::string(method) + "\"}").value()["step"].isText());
+    }
+    for (const char* method : {"object.get", "object.list", "undo", "redo"}) {
+        CAPTURE(method);
+        CHECK_FALSE(describe("{\"method\": \"" + std::string(method) + "\"}").value().has("step"));
+    }
+}
+
+namespace {
+
+// Commands in each history, and makers taking them.
+constexpr int historyLength = 40;
+constexpr int historyMakers = 3;
+// How many the suite runs. It takes a second or two.
+constexpr int histories = 15;
+
+} // namespace
+
+TEST_CASE_FIXTURE(Desk, "steps among several makers' work all undo back to where they began") {
+    open();
+    REQUIRE(call("kit", "object.add", "{\"id\": \"" + door + "\", \"component\": \"light\"}").ok());
+    const std::vector<std::string> pool = {room, door, lamp, "e_222222222222", "e_333333333333"};
+
+    for (int seed = 0; seed < histories; seed++) {
+        open(); // no stacks from the history before
+        const auto before = hub->hash(scene);
+        std::mt19937 random(seed);
+        std::string told; // the history, to read when it fails
+        std::string maker = "maker0", step = "a";
+
+        auto run = [&](const std::string& method, const std::string& params) {
+            auto done = call(maker, method, params);
+            told += "\n" + maker + " " + method + " " + params + (done.ok() ? "" : " -> " + done.error().code);
+            return done;
+        };
+        auto from = [&] { return pool[random() % pool.size()]; };
+
+        for (int turn = 0; turn < historyLength; turn++) {
+            // Mostly the same maker under the same step as before, as a drag is a run of them.
+            if (random() % 2) {
+                maker = "maker" + std::to_string(random() % historyMakers);
+            }
+            if (random() % 4 == 0) {
+                const char* const steps[] = {"a", "b", ""};
+                step = steps[random() % 3];
+            }
+
+            const auto id = from();
+            const auto light = "{\"id\": \"" + id + "\", \"component\": \"light\"}";
+            std::string method, params;
+            switch (random() % 12) {
+            case 0:
+            case 1:
+                method = "object.set";
+                params = setting(id, "light.lumens", std::to_string(random() % 1000));
+                break;
+            case 2:
+                method = "object.set";
+                params = setting(id, "name", "\"Thing " + std::to_string(random() % 10) + "\"");
+                break;
+            case 3:
+            case 4:
+            case 5:
+                method = "object.set";
+                params = moving(id, random() % 3 ? from() : "");
+                break;
+            case 6:
+                method = "object.create";
+                params = "{\"name\": \"Box\", \"id\": \"" + id + "\", \"parent\": \"" + from() + "\"}";
+                break;
+            case 7:
+                method = "object.delete";
+                params = idOnly(id);
+                break;
+            case 8:
+                method = random() % 2 ? "object.add" : "object.remove";
+                params = light;
+                break;
+            default:
+                method = random() % 3 ? "undo" : "redo";
+                break;
+            }
+
+            if (params.empty()) {
+                const auto done = run(method, "{}");
+                if (!done.ok()) {
+                    CAPTURE(seed);
+                    CAPTURE(told);
+                    REQUIRE((done.error().code == "conflict" || done.error().code == "notFound"));
+                }
+            } else {
+                run(method, step.empty() ? params : stepped(params, step));
+            }
+        }
+
+        for (bool undid = true; undid;) {
+            undid = false;
+            for (int each = 0; each < historyMakers; each++) {
+                maker = "maker" + std::to_string(each);
+                const auto done = run("undo", "{}");
+                if (!done.ok()) {
+                    CAPTURE(seed);
+                    CAPTURE(told);
+                    REQUIRE((done.error().code == "conflict" || done.error().code == "notFound"));
+                }
+                undid = done.ok() || undid;
+            }
+        }
+
+        CAPTURE(seed);
+        for (int each = 0; each < historyMakers; each++) {
+            maker = "maker" + std::to_string(each);
+            const auto left = run("undo", "{}");
+            CAPTURE(told);
+            REQUIRE_FALSE(left.ok());
+            REQUIRE(left.error().detail == "There's nothing to undo.");
+        }
+        CAPTURE(told);
+        REQUIRE(hub->hash(scene) == before);
+        REQUIRE(reloaded(scene) == before);
+    }
 }

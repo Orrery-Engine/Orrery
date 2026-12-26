@@ -118,10 +118,31 @@ TEST_CASE("an editor that opens under a name just let go keeps only its slot") {
 
 TEST_CASE("saying or selecting something doesn't hold a name") {
     Presence presence;
-    presence.tell("alex", {}, {}, {}, 0.0);
-    presence.say("alex", "looking round", 0.0);
+    presence.tell("alex", {}, camera(), {}, 0.0);
+    presence.tell("alex", {}, {}, {}, 2.0);
+    presence.say("alex", "looking round", 2.5);
 
-    CHECK(presence.join("alex", 1.0) == "alex");
+    // Only the camera held it, and that was four seconds ago.
+    CHECK(presence.join("alex", 4.0) == "alex");
+}
+
+TEST_CASE("an editor opened under a working agent's name gets the next one") {
+    Presence presence;
+    presence.say("otis", "moving the lamps", 0.0);
+
+    CHECK(presence.join("otis", 1.0) == "otis 2");
+    CHECK(presence.join("otis", 30.0) == "otis 2");
+    CHECK(presence.join("otis", 30.1) == "otis");
+
+    // Heard from within three seconds of its last camera, so it was an editor and has closed.
+    presence.tell("remy", {}, camera(), {}, 0.0);
+    presence.say("remy", "closing", 1.0);
+    CHECK(presence.join("remy", 4.5) == "remy");
+
+    // Still heard from long after its camera went, so somebody else is working under it.
+    presence.tell("kit", {}, camera(), {}, 0.0);
+    presence.say("kit", "still here", 4.0);
+    CHECK(presence.join("kit", 5.0) == "kit 2");
 }
 
 TEST_CASE("a trail holds eight objects once each, newest first") {

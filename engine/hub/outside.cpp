@@ -1,6 +1,8 @@
 // How the hub brings its world into line with files that changed outside it.
 #include "hub/hub.h"
 
+#include "command/title.h"
+
 #include "core/hash.h"
 #include "core/jobs.h"
 #include "core/platform.h"
@@ -274,7 +276,8 @@ void Hub::reviewPrefab(const disk::path& path) {
                 prefabs.emplace(id.value(), std::move(read.value()));
 
                 // A stopgap until changed prefabs bring a command, so don't copy it: changes go through Commands::apply.
-                append({"prefab.create", std::move(params), outsideMaker}, {}, {});
+                const Command made{"prefab.create", std::move(params), outsideMaker};
+                append(made, {}, {}, title(made, nowhere));
             }
     } else {
         // Laid out by us, so that a change of layout and the hub's own write are no change.
@@ -302,7 +305,8 @@ void Hub::review(const Project::Document& document) {
             }
             scenes.emplace(scene.id, Opened{scene.name, std::make_unique<World>(schema)});
             folders.push_back(scene.id);
-            append({"scene.create", Json::Map{{"id", scene.id.text()}, {"name", scene.name}}, outsideMaker}, scene.id, {});
+            const Command made{"scene.create", Json::Map{{"id", scene.id.text()}, {"name", scene.name}}, outsideMaker};
+            append(made, scene.id, {}, title(made, nowhere));
         }
     }
 
@@ -452,9 +456,10 @@ Result<Ok> Hub::adopt(Id scene, const std::vector<Command>& wanted, std::set<dis
 
     for (const auto& command : wanted) {
         const auto lost = losses(world, command);
+        const auto called = title(command, world);
         const auto done = apply(world, {command}).value();
         const Applied& applied = done.front();
-        record(scene, command, applied, replaced(lost));
+        record(scene, command, applied, replaced(lost), called);
         // No commands to run, as outside never undoes. What it touched is how another maker's undo finds it in the way.
         stacks.did(command.maker, {scene, latest, {}, applied.touched, {}});
         tell(scene, lost, command.maker);

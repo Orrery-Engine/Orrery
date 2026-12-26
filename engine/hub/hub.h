@@ -53,7 +53,7 @@ private:
     // A command as it was applied. Never altered once logged, so that changes can lay it out without the lock.
     struct Change {
         uint64_t seq;
-        std::string maker, method;
+        std::string maker, method, title;
         Json params;
         Id scene;
         double at;     // seconds since 1970, UTC
@@ -91,6 +91,7 @@ private:
     Result<Json> listAll(const Command& command);
     Result<Json> createScene(const Command& command);
     Result<Json> listScenes() const;
+    Result<Json> history(const std::string& maker) const;
     // Lets go of the lock while it lays the answer out, and gives it back held.
     Result<Json> readScene(const Command& command, std::unique_lock<std::mutex>& lock);
     Result<Json> status() const;
@@ -100,8 +101,8 @@ private:
     Result<Json> changes(const Command& command, std::unique_lock<std::mutex>& lock);
     Result<Committed> commit(Id scene, const std::vector<Command>& wanted, const Json& took);
     void unapply(World& world, const std::vector<Applied>& done); // takes back what went into the world, last first
-    // Takes the next seq. took is what replaced made of the command's losses.
-    void record(Id scene, const Command& command, const Applied& applied, const Json& took);
+    // Takes the next seq. took is what replaced made of the command's losses, and called is its title.
+    void record(Id scene, const Command& command, const Applied& applied, const Json& took, const std::string& called);
     Result<Ok> unchanged(Id scene, Id object); // busy when the object's file isn't what the world agrees with
     Result<Ok> store(Id scene, Id object);
     // What an object.set, object.remove or object.delete would take from other makers. Ask before commit, which changes both
@@ -110,7 +111,7 @@ private:
     void tell(Id scene, const std::vector<Loss>& lost, const std::string& by); // once the command has been committed
     // A command's losses as changes gives them.
     static Json replaced(const std::vector<Loss>& lost);
-    void append(const Command& command, Id scene, const Json& took);
+    void append(const Command& command, Id scene, const Json& took, const std::string& called);
     Result<Id> named(const Json& scene) const;
     Id holding(Id object) const; // the scene whose world has it, or empty
     // Whether a file has the ID, or a world other than that of the scene besides.
