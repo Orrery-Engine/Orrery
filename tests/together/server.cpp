@@ -481,13 +481,26 @@ TEST_CASE_FIXTURE(Served, "eight makers writing at once leave the files matching
 
 TEST_CASE_FIXTURE(Served, "two editors joining at once under one name get two names") {
     serve();
-    auto join = [this] { return send("alex", "presence.join").value()["maker"].asText(); };
-    auto first = std::async(std::launch::async, join);
-    auto second = std::async(std::launch::async, join);
 
-    std::vector<std::string> names{first.get(), second.get()};
-    std::ranges::sort(names);
-    CHECK(names == std::vector<std::string>{"alex", "alex 2"});
+    // A join holds a name for cameraLife, so two that a busy machine kept further apart may rightly
+    // share one. Such a round says nothing, and the next goes by another name.
+    bool judged = false;
+    for (int round = 0; round < 20 && !judged; round++) {
+        const std::string wanted = "alex" + std::string(round, 'x');
+        auto join = [this, wanted] { return send(wanted, "presence.join").value()["maker"].asText(); };
+
+        const double began = orrery::platform::now();
+        auto first = std::async(std::launch::async, join);
+        auto second = std::async(std::launch::async, join);
+        std::vector<std::string> names{first.get(), second.get()};
+        judged = orrery::platform::now() - began < orrery::cameraLife;
+
+        if (judged) {
+            std::ranges::sort(names);
+            CHECK(names == std::vector<std::string>{wanted, wanted + " 2"});
+        }
+    }
+    CHECK(judged);
 }
 
 TEST_CASE_FIXTURE(Served, "eight makers telling at once all show in each other's list") {
@@ -535,4 +548,34 @@ TEST_CASE_FIXTURE(Served, "eight makers telling at once all show in each other's
         }
     }
     CHECK(reloaded() == hub->hash(scene));
+}
+
+TEST_CASE_FIXTURE(Served, "a long list and its notices come over ask in answers that can all be read") {
+    serve();
+    REQUIRE(send("ada", "object.set", setting(lamp, "light.lumens", "450")).ok());
+    REQUIRE(send("bob", "object.set", setting(lamp, "light.lumens", "300")).ok());
+    // Three names of 3 MiB, where an answer holds two.
+    for (char letter : {'a', 'b', 'c'}) {
+        const std::string name = "\"" + std::string(orrery::textLimit * 3 / 8, letter) + "\"";
+        REQUIRE(send("bob", "object.set", setting(door, "name", name)).ok());
+    }
+
+    Json since = 0;
+    std::vector<int64_t> seqs;
+    size_t told = 0;
+    bool more = true;
+    while (more) {
+        auto answer = orrery::ask(port, token, {"changes", Json::Map{{"since", since}}, "ada"});
+        REQUIRE(answer.ok());
+        REQUIRE_FALSE(answer.value()["changes"].asList().empty());
+        for (const auto& change : answer.value()["changes"].asList()) {
+            seqs.push_back(change["seq"].asInt());
+        }
+        told += answer.value()["notices"].asList().size();
+        since = answer.value()["seq"];
+        more = answer.value().has("more");
+    }
+
+    CHECK(seqs == std::vector<int64_t>{1, 2, 3, 4, 5});
+    CHECK(told == 1);
 }

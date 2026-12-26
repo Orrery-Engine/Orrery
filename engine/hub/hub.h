@@ -85,7 +85,7 @@ private:
     Hub(Project project, const Schema& schema, const Migrations& migrations);
 
     // All of these are called with the lock held.
-    Result<Json> answer(const Command& command, std::unique_lock<std::mutex>& lock, std::vector<std::shared_ptr<const Change>>& found);
+    Result<Json> answer(const Command& command, std::unique_lock<std::mutex>& lock);
     Result<Json> object(const Command& command);
     Result<Json> revert(const Command& command); // undo and redo
     Result<Json> listAll(const Command& command);
@@ -94,9 +94,10 @@ private:
     // Lets go of the lock while it lays the answer out, and gives it back held.
     Result<Json> readScene(const Command& command, std::unique_lock<std::mutex>& lock);
     Result<Json> status() const;
-    Result<Json> present(const Command& command); // the four presence methods
-    // Lets go of the lock while it waits, and leaves what it found in found, to be laid out without it.
-    Result<Json> changes(const Json& params, std::unique_lock<std::mutex>& lock, std::vector<std::shared_ptr<const Change>>& found);
+    Result<Json> present(const Command& command);         // the four presence methods
+    Result<Ok> place(const Command& command, double now); // keeps what presence.tell says, or none of it
+    // Lets go of the lock while it waits and while it lays the list out, and gives it back held.
+    Result<Json> changes(const Command& command, std::unique_lock<std::mutex>& lock);
     Result<Committed> commit(Id scene, const std::vector<Command>& wanted, const Json& took);
     void unapply(World& world, const std::vector<Applied>& done); // takes back what went into the world, last first
     // Takes the next seq. took is what replaced made of the command's losses.
