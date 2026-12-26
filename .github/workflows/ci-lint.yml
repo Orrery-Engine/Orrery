@@ -9,7 +9,7 @@ permissions:
 
 jobs:
     lint:
-        runs-on: ubuntu-24.04
+        runs-on: blacksmith-2vcpu-ubuntu-2404
         timeout-minutes: 15
         steps:
             # Super-Linter compares commits to find the changed files, and a shallow clone doesn't have them.

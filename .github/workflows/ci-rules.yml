@@ -13,7 +13,7 @@ permissions:
 jobs:
     # Each check runs whatever the one before it found, so that one run shows everything that's wrong.
     rules:
-        runs-on: ubuntu-24.04
+        runs-on: blacksmith-2vcpu-ubuntu-2404
         timeout-minutes: 5
         permissions:
             contents: read

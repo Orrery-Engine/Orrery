@@ -17,7 +17,7 @@ permissions:
 jobs:
     build:
         # Named by version, so that the compiler changes when somebody changes this line.
-        runs-on: windows-2025-vs2026
+        runs-on: blacksmith-8vcpu-windows-2025
         # Full runs took 19 to 29 minutes on 26 December 2026, and one with nothing wrong was cancelled
         # at 30. This comes back down once the libraries are no longer compiled in every run.
         timeout-minutes: 45

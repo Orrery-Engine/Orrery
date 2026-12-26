@@ -38,7 +38,7 @@ jobs:
         # GitHub counts a skipped check as passed, so a gate that was skipped would let a merge through.
         if: always()
         needs: [rules, lint, build]
-        runs-on: ubuntu-24.04
+        runs-on: blacksmith-2vcpu-ubuntu-2404
         timeout-minutes: 2
         steps:
             - shell: pwsh
