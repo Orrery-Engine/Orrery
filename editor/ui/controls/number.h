@@ -28,10 +28,9 @@ std::optional<double> read(std::string words, const Measure& measure);
 
 
 // Draws the field with its number against the right side, and gives back what a person did to it
-// this frame, if they did anything. A drag keeps to the range, and Esc in the middle of one puts the
-// number back. A typed number comes as it was
-// typed, for the panel to refuse or hold. This much of the left side is for whoever asked to write
-// in.
+// this frame, if they did anything. A drag keeps to the range, and Esc in the middle of one puts
+// the number back. A typed number comes as it was typed, for the panel to refuse or hold. This much
+// of the left side is for whoever asked to write in.
 std::optional<Change> draw(const Pen& pen, const char* name, const Box& box, float taken, double value, const Measure& measure);
 
 } // namespace orrery::ui::number

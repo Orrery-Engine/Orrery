@@ -10,7 +10,7 @@ namespace orrery::ui {
 // The height of the line the words are on, which fits the largest style, and the space from them to
 // each side of the field.
 constexpr float line = 24;
-constexpr float side = 3;
+constexpr float side = 5;
 
 
 std::optional<std::string> words::draw(const Pen& pen, const char* name, const Box& box, Style style, const std::string& value) {

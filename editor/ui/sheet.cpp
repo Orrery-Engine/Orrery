@@ -115,10 +115,11 @@ static void top(const Pen& pen, float y, float width, const Sheet& sheet) {
     float wide = beside + keyed + after + words + beside;
 
     Box box{width - look::gap - wide, y + (bar - pill) / 2, wide, pill};
-    // The words come first, and a narrow window has no room for the pill.
+    // The words come first, and a narrow window has no room for the pill. With the command box open
+    // Space is typed in it, so the pill would be wrong.
     float room = width - look::side - then;
     float left = box.x - look::side - then;
-    bool pilled = text::width(body, some) <= left;
+    bool pilled = !sheet.asking && text::width(body, some) <= left;
     const std::string& works = text::width(body, all) <= (pilled ? left : room) ? all : some;
 
     text::draw(pen, strong, look::side, y, bar, pen.look.ink, name);

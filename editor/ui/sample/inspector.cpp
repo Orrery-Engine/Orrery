@@ -51,10 +51,9 @@ constexpr float roomTall = 900;
 constexpr Box candle{608, 695, 120, 120};
 
 // From the panel's side to the field with the lamp's name, which leaves the word where the page has
-// it. Then the space between that field and the button after it. Its ring stands 8 pixels from the
-// picture and from the button's icon, as the ring goes a pixel past the field and the icon starts
-// two inside its square.
-constexpr float named = 65;
+// it. Then the space between that field and the button after it. Its ring stands 6 pixels from the
+// picture, which leaves the word some room inside it, and 8 from the button's icon.
+constexpr float named = 63;
 constexpr float kept = 7;
 
 // The space between a letter or a dial and the number it's for.
