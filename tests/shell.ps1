@@ -25,7 +25,7 @@ function Confirm-That($passed, $failure) {
 }
 
 
-# Runs shell.ps1 in a process of its own, and gives back the variables it ended with and where cl is.
+# Runs shell.ps1 in a process of its own. Gives back the variables it ended with and where cl is.
 function Get-Start($folder) {
     $said = "$scratch\said.json"
     Remove-Item -LiteralPath $said -ErrorAction SilentlyContinue
@@ -84,11 +84,14 @@ $compiler = (Get-Command cl.exe -ErrorAction SilentlyContinue).Source
 
     $entered = Get-Start $saved
     Confirm-That $entered.compiler 'cl is not found after entering the shell'
-    Confirm-That ((Get-Saved $saved).Count -eq 1) 'entering the shell saved no file, or more than one'
+    $count = (Get-Saved $saved).Count
+    Confirm-That ($count -eq 1) 'entering the shell saved no file, or more than one'
 
-    $text = (Get-Saved $saved | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }) -join ''
+    $text = (Get-Saved $saved | Get-Content -Raw) -join ''
     Confirm-That (-not $text.Contains($secret)) "a secret variable's name is in the saved file"
-    Confirm-That (-not $text.Contains("value$token")) "a secret variable's value is in the saved file"
+    Confirm-That (-not $text.Contains("value$token")) (
+        "a secret variable's value is in the saved file"
+    )
     Confirm-That (-not $text.Contains($private)) "the session's own PATH is in the saved file"
 
     $remembered = Get-Start $saved
@@ -102,8 +105,12 @@ $compiler = (Get-Command cl.exe -ErrorAction SilentlyContinue).Source
     $later = Get-Start $saved
     $entries = $later.variables.Path -split ';'
     Confirm-That $later.compiler 'cl is not found after a remembered shell'
-    Confirm-That ($entries -contains "$scratch\another") "a remembered shell lost the session's PATH"
-    Confirm-That ($entries -notcontains "$scratch\$private") "a remembered shell brought another's PATH"
+    Confirm-That ($entries -contains "$scratch\another") (
+        "a remembered shell lost the session's PATH"
+    )
+    Confirm-That ($entries -notcontains "$scratch\$private") (
+        "a remembered shell brought another's PATH"
+    )
 
     # Marked in the file, so that a start which reads it shows the mark and one that enters doesn't.
     $file = (Get-Saved $saved)[0].FullName
@@ -111,11 +118,15 @@ $compiler = (Get-Command cl.exe -ErrorAction SilentlyContinue).Source
     $marked.variables | Add-Member -NotePropertyName 'ORRERY_REMEMBERED' -NotePropertyValue 'yes'
     $marked | ConvertTo-Json | Set-Content -LiteralPath $file
     $second = Get-Start $saved
-    Confirm-That ($second.variables.ORRERY_REMEMBERED -eq 'yes') 'a second start entered the shell again'
+    Confirm-That ($second.variables.ORRERY_REMEMBERED -eq 'yes') (
+        'a second start entered the shell again'
+    )
 
     $env:VSCMD_ARG_TGT_ARCH = 'x86'
     $again = Get-Start $saved
-    Confirm-That ($again.variables.VSCMD_ARG_TGT_ARCH -eq 'x64') 'an x86 shell is not entered as x64'
+    Confirm-That ($again.variables.VSCMD_ARG_TGT_ARCH -eq 'x64') (
+        'an x86 shell is not entered as x64'
+    )
     Confirm-That (-not $again.variables.ORRERY_REMEMBERED) 'an x86 shell was given a saved one'
     $null = Get-Start "$scratch\from x86"
     Confirm-That (-not (Get-Saved "$scratch\from x86")) 'something was saved from an x86 shell'
