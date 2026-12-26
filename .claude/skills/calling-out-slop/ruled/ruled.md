@@ -27,4 +27,13 @@ The director was shown one picture each of four real apps on 26 December and ask
 | `linear.jpg` | A dark dashboard of tables and bar charts |
 | `things.jpg` | A to-do list with a sidebar |
 
+The same day they were shown four more, and asked to name the closest one if they'd open none of them. They said "The whether in some way", meaning Weather. Read that as a lean towards one app and not as a yes to it. They said nothing about the other three.
+
+| Picture | What it shows |
+| --- | --- |
+| `weather.jpg` | Apple's forecast, with one place and its temperature in the middle and a sky behind it that is the weather there |
+| `logic.jpg` | Apple's music app, with a grid of coloured beats |
+| `raycast.jpg` | A dark list with its details beside it |
+| `home.jpg` | Apple's app for lights and locks, as rows of small tiles over a blurred field |
+
 The chief engineer adds each new ruling the day it's given, with its picture and the director's own words. A yes matters most, since there's only one.
