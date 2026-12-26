@@ -15,6 +15,7 @@ Result<Figures> hubMemory();
 Result<Figures> roundTrip();
 Result<Figures> runnerStart();
 Result<Figures> rebuild();
+Result<Figures> liveEdit();
 
 
 struct Benchmark {
@@ -24,12 +25,14 @@ struct Benchmark {
     Result<Figures> (*measure)();
 };
 
-// The budgets are the design's, spec rule 10.
+// The budgets are the design's, spec rule 10. liveEdit has none, as the design's 100 ms is to a
+// window and this stops at the tick.
 static const Benchmark table[] = {
     {"hubMemory", "MB", {{"memory", 200}}, hubMemory},
     {"roundTrip", "ms", {{"median", 1}, {"p99", 16.6}}, roundTrip},
     {"runnerStart", "ms", {{"median", 300}}, runnerStart},
     {"rebuild", "s", {{"median", 5}}, rebuild},
+    {"liveEdit", "ms", {}, liveEdit},
 };
 
 

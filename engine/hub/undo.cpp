@@ -1,6 +1,7 @@
 #include "hub/undo.h"
 
 #include <algorithm>
+#include <functional>
 
 namespace orrery {
 
@@ -25,23 +26,32 @@ static Id under(const Command& command) {
     return parent.isNull() ? Id{} : Id::parse(parent.asText()).value();
 }
 
-// The objects that would be in a loop if child went under parent: parent and each one above it, as
-// far as child. None when parent isn't child's descendant.
-static std::vector<Id> loop(const World& world, Id parent, Id child) {
-    std::vector<Id> links;
-    Id above = parent;
+// The way up from an object: itself and each one above it, ending with child if that's on the way.
+// moves has the command that put an object where it was, when that isn't where the world has it.
+static std::vector<Id> climb(const World& world, const std::map<Id, const Command*>& moves, Id from, Id child) {
+    std::vector<Id> way;
+    Id above = from;
 
-    // The parent may be gone or not made yet, and world.parent can't be asked about it.
-    while (above && above != child && world.has(above)) {
-        links.push_back(above);
-        above = world.parent(above);
+    // Stepping back can leave two other objects under each other, as an edit from outside has no
+    // commands to step back through, so the climb stops where it has been.
+    while (above && std::ranges::find(way, above) == way.end()) {
+        way.push_back(above);
+        if (above == child) {
+            break;
+        }
+
+        auto moved = moves.find(above);
+        if (moved != moves.end()) {
+            above = under(*moved->second);
+        } else if (world.has(above)) {
+            above = world.parent(above);
+        } else {
+            // It's gone or not made yet, and world.parent can't be asked about it.
+            break;
+        }
     }
 
-    if (above != child) {
-        links.clear();
-    }
-
-    return links;
+    return way;
 }
 
 
@@ -66,13 +76,23 @@ Result<Id> Undo::allows(const std::string& maker, const Entry& entry, const Worl
     // What the entry would put something under, the links of any loop that would close, and what its
     // deletes would take as the world is now, each with the maker's own object it concerns.
     std::map<Id, Id> parents, links, going;
+    // Everything it would put under a parent, each with the way up from that parent.
+    struct Put {
+        Id child;
+        std::vector<Id> way;
+    };
+    std::vector<Put> puts;
     for (const auto& command : entry.commands) {
         if (auto parent = under(command)) {
             const auto child = Id::parse(command.params["id"].asText()).value();
             parents.emplace(parent, child);
-            for (auto each : loop(world, parent, child)) {
-                links.emplace(each, child);
+            auto way = climb(world, {}, parent, child);
+            if (way.back() == child) {
+                for (auto each : way) {
+                    links.emplace(each, child);
+                }
             }
+            puts.push_back({child, std::move(way)});
         }
         if (command.method == "object.delete") {
             // One that has gone already is left for apply to refuse.
@@ -83,6 +103,9 @@ Result<Id> Undo::allows(const std::string& maker, const Entry& entry, const Worl
     }
 
     Id skipping; // the maker's object an edit from outside is in the way of. Another maker's conflict wins over it.
+    // The others' later entries, each with its maker. None are kept for an undo that puts nothing
+    // under a parent.
+    std::vector<std::pair<const Entry*, const std::string*>> since;
     for (const auto& [name, theirs] : stacks) {
         if (name == maker) continue;
         // A stack's seqs only go up, so the later entries are all at the top.
@@ -109,13 +132,60 @@ Result<Id> Undo::allows(const std::string& maker, const Entry& entry, const Worl
                 if (name != outsideMaker) return conflict(name, touch.object, touch.path, what);
                 skipping = own;
             }
+            if (!puts.empty()) {
+                since.emplace_back(&*later, &name);
+            }
+
             // Their own undo would have nowhere to put it back.
+            if (going.empty()) continue;
             for (const auto& command : later->commands)
                 if (auto parent = under(command); going.contains(parent))
                     return conflict(name, parent, "parent", "needs this object as a parent to undo a later change.");
         }
     }
-    return skipping;
+
+    // A skipped undo puts nothing anywhere.
+    if (skipping || puts.empty()) {
+        return skipping;
+    }
+
+    // The others can still undo back to each moment since, so none of those may close a loop. The
+    // newest comes first, whoever made it.
+    std::ranges::sort(since, std::greater<>{}, [](const auto& each) { return each.first->seq; });
+
+    // The command that put each object where it was at that moment. A long session has thousands,
+    // and reading the parent out of every one would take most of the time here.
+    std::map<Id, const Command*> moves;
+    for (const auto& [later, name] : since) {
+        std::vector<Id> moved;
+        for (const auto& command : later->commands) {
+            const Json& params = command.params;
+            // A delete counts, as an object that's gone is under nothing.
+            if (command.method == "object.create" || command.method == "object.delete" ||
+                (command.method == "object.set" && params["path"].asText() == "parent")) {
+                const auto id = Id::parse(params["id"].asText()).value();
+                moves[id] = &command;
+                moved.push_back(id);
+            }
+        }
+
+        for (auto& [child, way] : puts) {
+            // Only a move of something on the way up changes it. Climbing again for every other
+            // move would hold the lock for tens of ms after a few thousand of them.
+            auto on = [&](Id each) { return std::ranges::find(way, each) != way.end(); };
+            auto link = std::ranges::find_if(moved, on);
+            if (link == moved.end()) {
+                continue;
+            }
+
+            way = climb(world, moves, way.front(), child);
+            if (way.back() == child) {
+                return conflict(*name, *link, "parent", "can still undo a move that this would turn into a loop.");
+            }
+        }
+    }
+
+    return Id{};
 }
 
 
