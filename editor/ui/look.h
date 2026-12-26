@@ -217,6 +217,14 @@ inline constexpr Shadow knobShadow[] = {
 };
 inline constexpr Shadow switchShadow[] = {{1, 2, 0, paint(0, 0.5f)}};
 
+// The marker of the colour picker, which is a white line and its shadow, and the line inside the edge
+// of its square. They lie on colours of their own, so they're the same in dark and in light.
+inline constexpr Shadow markerShadow[] = {
+    {0, 0, 2, paint(0xffffff)},
+    {1, 4, 0, paint(0, 0.6f)},
+};
+inline constexpr Shadow shadeEdge[] = {{0, 0, 1, paint(0xffffff, 0.1f), true}};
+
 // Selected letters, in dark and in light.
 inline constexpr ImU32 onChosen = paint(0xffffff);
 
