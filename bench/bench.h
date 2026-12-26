@@ -27,6 +27,16 @@ double percentile(std::vector<double> times, int percent);
 // Whether every figure with a budget is at or under it.
 bool meets(const Figures& measured, const Figures& budgets);
 
+// One capture of a run: when it began and ended, in s on the clock, and the ms to its pixels.
+struct Shot {
+    double from, to, drawn;
+};
+
+// The drawn of each capture after a run's first that was taken wholly while the other run was
+// capturing, which is from the end of its first capture to the end of its last. Takes at least one
+// of the other's.
+std::vector<double> shared(const std::vector<Shot>& own, const std::vector<Shot>& other);
+
 // Runs one benchmark by name, or all of them for an empty name or all, and prints each as it ends.
 // Errors go to refuse. Gives back the exit code.
 int run(std::string_view wanted, int (*refuse)(const Error&));

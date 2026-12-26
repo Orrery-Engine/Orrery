@@ -25,6 +25,21 @@ double percentile(std::vector<double> times, int percent) {
 }
 
 
+// The captures of one run that the other's overlap.
+std::vector<double> shared(const std::vector<Shot>& own, const std::vector<Shot>& other) {
+    std::vector<double> drawn;
+
+    // The first of a run has the card being opened in it, so it's never counted.
+    for (size_t each = 1; each < own.size(); each++) {
+        if (own[each].from >= other.front().to && own[each].to <= other.back().to) {
+            drawn.push_back(own[each].drawn);
+        }
+    }
+
+    return drawn;
+}
+
+
 // Whether it's within budget. A figure with no budget is only reported.
 bool meets(const Figures& measured, const Figures& budgets) {
     for (const auto& [name, budget] : budgets) {
