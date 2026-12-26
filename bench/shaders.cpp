@@ -24,10 +24,10 @@ constexpr double rest = 0.5;
 constexpr double step = 0.025;
 // The ticks the runner is given, ten minutes of them at 60 a second. It's ended long before.
 constexpr int ticks = 36000;
-// In s, how long the runner gets to open its card and draw a first saved shader, and any later one.
+// In s, how long the runner gets to open its card, and to draw each saved shader.
 constexpr double openLimit = 60;
 constexpr double drawLimit = 20;
-// In s, how long it prints nothing before it's taken to have said all it will. That's eight looks.
+// In s, how long it prints nothing before it's taken to have said all it will.
 constexpr double silence = 2;
 
 
@@ -42,39 +42,25 @@ static Result<double> drawn(const std::string& line) {
 }
 
 
-// Saves until the runner draws one, as it says nothing when its card is open, and then waits for it
-// to go quiet.
-static Result<Ok> ready(platform::Program& runner, const disk::path& file, const std::string& source) {
-    const double deadline = platform::now() + openLimit;
-    std::optional<std::string> line;
-
-    for (int each = 0; !line && !runner.wait(0) && platform::now() < deadline; each++) {
-        auto saved = platform::overwrite(file, source, "// ready " + std::to_string(each) + "\n");
-        if (!saved.ok()) {
-            return saved.error();
-        }
-
-        line = runner.line(silence);
+// Waits for the runner to say it can draw a saved shader.
+static Result<Ok> ready(platform::Program& runner) {
+    auto line = runner.line(openLimit);
+    if (!line) {
+        return Error{"busy", "orrery-run", "The runner never said it was ready.", "", ""};
     }
 
-    if (!line) {
-        return Error{"busy", "orrery-run", "The runner drew no saved shader.", "", ""};
+    auto read = parse(*line);
+    if (read.ok() && read.value()["reload"] == Json("ready")) {
+        return Ok{};
     }
 
     // What it says when it can't run takes several lines, and the first alone says too little.
-    auto first = drawn(*line);
-    if (!first.ok()) {
-        Error error = first.error();
-        while (auto more = runner.line(silence)) {
-            error.got += "\n" + *more;
-        }
-        return error;
+    std::string said = *line;
+    while (auto more = runner.line(silence)) {
+        said += "\n" + *more;
     }
 
-    while (runner.line(silence)) {
-    }
-
-    return Ok{};
+    return Error{"invalid", "orrery-run", "The runner couldn't start.", "", said};
 }
 
 
@@ -105,7 +91,7 @@ Result<Figures> shaderReload() {
         return runner.error();
     }
 
-    auto opened = ready(*runner.value(), file, source);
+    auto opened = ready(*runner.value());
     if (!opened.ok()) {
         return opened.error();
     }
