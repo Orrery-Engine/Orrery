@@ -15,6 +15,7 @@ One picture for each design of ours the director has answered, oldest first, wit
 | `late.jpg` | Turned down | "It still needs that woah factors and also don't make it look like AI slop" |
 | `timeline.jpg` | Turned down | "generic ass timeline that you keep going back to for some reason". They said it of the idea, before this version had reached them |
 | `tiles.jpg`, `cube.jpg`, `number.jpg` | Turned down | Three pages of one design, with one answer: "They feel like slop of your design" |
+| `calm.png` | Yes, to build on | "Yes, build on it", when asked whether this is the calm they meant. The yes is for the layout. They'd been told it was plain and that light, depth and a line on how the work is going would be added |
 
 ## Other people's apps
 
