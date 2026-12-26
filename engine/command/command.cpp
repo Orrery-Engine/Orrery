@@ -1,5 +1,6 @@
 #include "command/command.h"
 
+#include "command/move.h"
 #include "project/files.h"
 
 #include <algorithm>
@@ -26,7 +27,7 @@ static Result<Id> identify(const Json& given, const char* name) {
 }
 
 // A param that has to name an object in the world.
-static Result<Id> existing(const World& world, const Json& params, const char* name) {
+Result<Id> existing(const World& world, const Json& params, const char* name) {
     auto id = identify(params[name], name);
     if (!id.ok() || world.has(id.value())) return id;
     return Error{"notFound", name, "No object has that ID. It may have been deleted.", "", id.value().text()};
@@ -180,8 +181,8 @@ static Result<Applied> destroy(World& world, const Json& params, Random&, const 
     return applied;
 }
 
-// A value for object.set's value or expect, as the world would hold it. field is null for name and parent.
-static Result<Json> accept(const Field* field, const std::string& path, const Json& given) {
+// A value for name, parent or a field, as the world would hold it. field is null for name and parent.
+Result<Json> accept(const Field* field, const std::string& path, const Json& given) {
     // The command line can hand over text that is not valid UTF-8, and no file could give it back.
     if (!parse(write(given)).ok()) return invalid(path, "valid UTF-8 text");
     if (field) {
@@ -201,6 +202,32 @@ static Result<Json> accept(const Field* field, const std::string& path, const Js
     return given;
 }
 
+Error unknownPath(const std::string& path) {
+    return {"unknown", path, "There's no component or field by that name. Check the spelling against the schema.", "", ""};
+}
+
+std::optional<Error> refuseInner(const World& world, Id id, const std::string& path) {
+    if (!world.inner(id)) {
+        return {};
+    }
+
+    const auto instance = world.origin(id)->instance.text();
+    return Error{"invalid", path,
+                 "An object in a prefab's instance keeps the prefab's name and parent. Rename or move the instance, " + instance +
+                     ", instead.",
+                 "", instance};
+}
+
+std::optional<Error> refuseParent(const World& world, Id parent) {
+    if (!parent || !world.has(parent) || !world.inner(parent)) {
+        return {};
+    }
+
+    return Error{"invalid", "parent",
+                 "That object is part of a prefab's instance, and only its prefab puts objects under it. Use the instance itself.", "",
+                 parent.text()};
+}
+
 static Result<Applied> set(World& world, const Json& params, Random&, const Migrations&, const Prefabs&) {
     auto id = existing(world, params, "id");
     if (!id.ok()) return id.error();
@@ -218,17 +245,12 @@ static Result<Applied> set(World& world, const Json& params, Random&, const Migr
             member = path.substr(dot + 1);
             if (auto known = world.schema.find(component)) field = known->field(member);
         }
-        if (!field)
-            return Error{"unknown", path, "There's no component or field by that name. Check the spelling against the schema.", "", ""};
+        if (!field) return unknownPath(path);
     }
 
     // Overrides hold only component fields.
-    if (!field && world.inner(id.value())) {
-        const auto instance = world.origin(id.value())->instance.text();
-        return Error{"invalid", path,
-                     "An object in a prefab's instance keeps the prefab's name and parent. Rename or move the instance, " + instance +
-                         ", instead.",
-                     "", instance};
+    if (!field) {
+        if (auto refused = refuseInner(world, id.value(), path)) return *refused;
     }
 
     auto value = accept(field, path, params["value"]);
@@ -261,10 +283,7 @@ static Result<Applied> set(World& world, const Json& params, Random&, const Migr
     } else {
         // Null has no text, and no text parses to the empty ID, which is the top.
         auto parent = value.value().isNull() ? Id{} : Id::parse(value.value().asText()).value();
-        if (parent && world.has(parent) && world.inner(parent))
-            return Error{"invalid", "parent",
-                         "That object is part of a prefab's instance, and only its prefab puts objects under it. Use the instance itself.",
-                         "", parent.text()};
+        if (auto refused = refuseParent(world, parent)) return *refused;
         auto moved = world.reparent(id.value(), parent);
         if (!moved.ok()) return moved.error();
     }
@@ -275,6 +294,43 @@ static Result<Applied> set(World& world, const Json& params, Random&, const Migr
     applied.touched = {{id.value(), path}};
     auto origin = world.origin(id.value());
     applied.saved = {origin ? origin->instance : id.value()}; // an inner object is saved in its instance's file
+    return applied;
+}
+
+// Puts an object under another and keeps it where it stands, or gives it the transform it's told to.
+static Result<Applied> relocate(World& world, const Json& params, Random&, const Migrations&, const Prefabs&) {
+    // Worked out before the object moves, as it's where it stands now that's kept.
+    auto parts = movedParts(world, params);
+    if (!parts.ok()) {
+        return parts.error();
+    }
+
+    const auto id = Id::parse(params["id"].asText()).value();
+    const Id parent = params["parent"].isNull() ? Id{} : Id::parse(params["parent"].asText()).value();
+    const Id above = world.parent(id);
+    const Json was = above ? Json(above.text()) : Json();
+
+    // The last thing that can refuse, so nothing has changed when it does.
+    auto reparented = world.reparent(id, parent);
+    if (!reparented.ok()) {
+        return reparented.error();
+    }
+
+    Applied applied;
+    applied.touched = {{id, "parent"}};
+    Json::Map old;
+
+    for (const auto& [name, value] : parts.value()) {
+        old[name] = world.get(id, "transform", name).value();
+        world.set(id, "transform", name, value).value();
+        applied.touched.push_back({id, "transform." + name});
+    }
+
+    applied.result["transform"] = std::move(parts.value());
+    Json::Map back{{"id", id.text()}, {"parent", was}, {"transform", std::move(old)}};
+    applied.inverse = {{"object.move", std::move(back), ""}};
+    auto origin = world.origin(id);
+    applied.saved = {origin ? origin->instance : id};
     return applied;
 }
 
@@ -459,6 +515,16 @@ static const Method methods[] = {
       {"expect", "Optional. What you think is there now. The set is refused as stale if it's something else."}},
      true,
      set},
+    {"object.move",
+     "Moves an object under another and leaves it standing where it was.",
+     {{"id", "The object's ID."},
+      {"parent", "The ID of the object to put it under, or null for the top."},
+      {"transform",
+       "Optional. A map with any of position, rotation and scale, to take these values instead. What it leaves out stays as it "
+       "is. Without it they're worked out, and a pose can't be kept exactly under a parent that's turned and stretched "
+       "unevenly, as a transform can't hold skew."}},
+     true,
+     relocate},
     {"object.add",
      "Gives an object a component, with its defaults.",
      {{"id", "The object's ID."}, {"component", "The component's name."}},

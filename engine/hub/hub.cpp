@@ -1,5 +1,6 @@
 #include "hub/hub.h"
 
+#include "command/move.h"
 #include "command/title.h"
 
 #include "core/hash.h"
@@ -369,6 +370,14 @@ Result<Json> Hub::object(const Command& command) {
         return std::move(read.value().result);
     }
 
+    // Written in before apply, so that the log holds only what the move changed, and so that losses
+    // knows what's about to go. A refusal is left for apply to word.
+    if (sent.method == "object.move") {
+        if (auto parts = movedParts(*scenes.at(scene).world, sent.params); parts.ok()) {
+            sent.params["transform"] = std::move(parts.value());
+        }
+    }
+
     auto lost = losses(*scenes.at(scene).world, sent);
     // Asked before the command goes in, as it's the world as the entry was left that counts.
     const bool joining = stacks.joins(sent.maker, step, scene, *scenes.at(scene).world);
@@ -395,20 +404,29 @@ Result<Json> Hub::object(const Command& command) {
 
 std::vector<Hub::Loss> Hub::losses(const World& world, const Command& command) const {
     const bool deleting = command.method == "object.delete";
-    std::string path;
-    if (command.method == "object.set")
-        path = command.params["path"].asText();
-    else if (command.method == "object.remove")
-        path = command.params["component"].asText();
-    else if (!deleting)
+    std::vector<std::string> paths; // as Touch names them, and "" for the whole of what a delete takes
+    if (command.method == "object.set") {
+        paths = {command.params["path"].asText()};
+    } else if (command.method == "object.remove") {
+        paths = {command.params["component"].asText()};
+    } else if (command.method == "object.move") {
+        paths = {"parent"};
+        for (const auto& [name, value] : command.params["transform"].asMap()) {
+            paths.push_back("transform." + name);
+        }
+    } else if (deleting) {
+        paths = {""};
+    } else {
         return {};
+    }
 
     const Id target = Id::parse(command.params["id"].asText()).value();
     std::vector<Loss> lost;
     for (auto object : deleting ? subtree(world, target) : std::set<Id>{target})
-        for (auto& loser : notices.losers(object, path, command.maker))
-            if (auto yours = held(world, object, loser.path, migrations))
-                lost.push_back({std::move(loser.maker), object, std::move(loser.path), std::move(*yours)});
+        for (const auto& path : paths)
+            for (auto& loser : notices.losers(object, path, command.maker))
+                if (auto yours = held(world, object, loser.path, migrations))
+                    lost.push_back({std::move(loser.maker), object, std::move(loser.path), std::move(*yours)});
     return lost;
 }
 

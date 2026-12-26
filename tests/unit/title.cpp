@@ -46,6 +46,9 @@ TEST_CASE_FIXTURE(Named, "each kind of command has its title") {
     CHECK(set("parent", nullptr) == "Move Lamp to the top");
     CHECK(set("light.lumens", 450) == "Set Lamp light.lumens");
 
+    CHECK(called("object.move", Json::Map{{"id", lamp.text()}, {"parent", table.text()}}) == "Move Lamp under Table");
+    CHECK(called("object.move", Json::Map{{"id", lamp.text()}, {"parent", nullptr}}) == "Move Lamp to the top");
+
     CHECK(called("object.create", Json::Map{{"name", "Lamp"}}) == "Create Lamp");
     CHECK(called("object.delete", Json::Map{{"id", lamp.text()}}) == "Delete Lamp");
 

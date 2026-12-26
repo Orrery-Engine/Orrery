@@ -105,8 +105,8 @@ private:
     void record(Id scene, const Command& command, const Applied& applied, const Json& took, const std::string& called);
     Result<Ok> unchanged(Id scene, Id object); // busy when the object's file isn't what the world agrees with
     Result<Ok> store(Id scene, Id object);
-    // What an object.set, object.remove or object.delete would take from other makers. Ask before commit, which changes both
-    // the values and the record of who wrote them.
+    // What an object.set, object.move, object.remove or object.delete would take from other makers.
+    // Ask before commit, which changes both the values and the record of who wrote them.
     std::vector<Loss> losses(const World& world, const Command& command) const;
     void tell(Id scene, const std::vector<Loss>& lost, const std::string& by); // once the command has been committed
     // A command's losses as changes gives them.

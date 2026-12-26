@@ -40,6 +40,16 @@ static std::string object(const World& world, const Json& given) {
 }
 
 
+// What it's called to put an object under another, or at the top.
+static Wording moving(const std::string& name, const World& world, const Json& parent) {
+    if (parent.isNull()) {
+        return {"Move ", name, " to the top"};
+    }
+
+    return {"Move ", name, " under " + object(world, parent)};
+}
+
+
 // What an object.set is called, which depends on what it sets.
 static Wording setting(const Json& params, const World& world) {
     const auto& path = params["path"].asText();
@@ -61,11 +71,7 @@ static Wording setting(const Json& params, const World& world) {
         return {"Set ", name, " " + path};
     }
 
-    if (params["value"].isNull()) {
-        return {"Move ", name, " to the top"};
-    }
-
-    return {"Move ", name, " under " + object(world, params["value"])};
+    return moving(name, world, params["value"]);
 }
 
 
@@ -75,6 +81,9 @@ Wording wording(const Command& command, const World& before) {
 
     if (method == "object.set") {
         return setting(params, before);
+    }
+    if (method == "object.move") {
+        return moving(object(before, params["id"]), before, params["parent"]);
     }
     if (method == "object.create") {
         return {"Create ", shortened(params["name"].asText()), ""};

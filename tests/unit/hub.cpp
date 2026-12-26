@@ -32,6 +32,11 @@ std::string moving(const std::string& object, const std::string& parent = "") {
     return setting(object, "parent", parent.empty() ? "null" : "\"" + parent + "\"");
 }
 
+// The params of an object.move, to the top when no parent is given.
+std::string moved(const std::string& object, const std::string& parent = "") {
+    return "{\"id\": \"" + object + "\", \"parent\": " + (parent.empty() ? "null" : "\"" + parent + "\"") + "}";
+}
+
 } // namespace
 
 TEST_CASE_FIXTURE(Desk, "each applied change takes the next number and reaches the disk before the call returns") {
@@ -2717,6 +2722,166 @@ TEST_CASE_FIXTURE(Described, "describe lists step for each method that writes") 
     }
 }
 
+TEST_CASE_FIXTURE(Desk, "moving an object is one change in the log") {
+    open();
+    REQUIRE(call("kit", "object.set", setting(door, "transform.position", "[2, 0, 0]")).ok());
+
+    const auto done = call("remy", "object.move", moved(lamp, door)).value();
+
+    CHECK(done["seq"] == Json(2));
+    CHECK_FALSE(done.has("replaced"));
+    const auto log = call("kit", "changes", R"({"since": 1})").value();
+    REQUIRE(log["changes"].asList().size() == 1);
+    CHECK(log["changes"][0]["method"] == Json("object.move"));
+    CHECK(log["changes"][0]["title"] == Json("Move Lamp under Door"));
+    CHECK(reloaded(scene) == hub->hash(scene));
+}
+
+TEST_CASE_FIXTURE(Desk, "undoing a move puts back the exact transform it had") {
+    open();
+    REQUIRE(call("kit", "object.set", setting(door, "transform.rotation", "[0, 0.6, 0, 0.8]")).ok());
+    REQUIRE(call("kit", "object.set", setting(door, "transform.position", "[0.1, 0.2, 0.3]")).ok());
+    REQUIRE(call("kit", "object.set", setting(lamp, "transform.position", "[0.333333333333, 2, 0]")).ok());
+    REQUIRE(call("kit", "object.set", setting(lamp, "transform.rotation", "[0, -0.6, 0, -0.8]")).ok());
+    const auto before = slurp(file(lamp));
+
+    REQUIRE(call("remy", "object.move", moved(lamp, door)).ok());
+    CHECK(slurp(file(lamp)) != before);
+    REQUIRE(call("remy", "undo").ok());
+
+    CHECK(slurp(file(lamp)) == before);
+}
+
+TEST_CASE_FIXTURE(Desk, "the log holds the transform the hub worked out") {
+    remember();
+    open();
+    REQUIRE(call("kit", "object.set", setting(door, "transform.position", "[2, 0, 0]")).ok());
+    REQUIRE(call("remy", "object.move", moved(lamp, door)).ok());
+
+    // As a runner does, whose systems have moved the door by themselves before the move arrives.
+    orrery::Commands commands(schema, migrations, known);
+    orrery::Random ids(1);
+    const auto log = call("kit", "changes", R"({"since": 0})").value();
+    const auto& changes = log["changes"].asList();
+    REQUIRE(commands.apply(replay, {"object.set", changes[0]["params"], "kit"}, ids).ok());
+    replay.edit<orrery::Transform>(Id::parse(door).value())->position[2] = 9;
+    REQUIRE(commands.apply(replay, {"object.move", changes[1]["params"], "remy"}, ids).ok());
+
+    const auto theirs = replay.get(Id::parse(lamp).value(), "transform", "position").value();
+    CHECK(theirs == value(lamp, "transform", "position"));
+    CHECK(theirs == Json(Json::List{-2.0, 0.0, 0.0}));
+}
+
+TEST_CASE_FIXTURE(Desk, "undoing a move is a conflict once another maker has deleted the old parent") {
+    open();
+    REQUIRE(call("remy", "object.move", moved(lamp, door)).ok());
+    REQUIRE(call("remy", "object.move", moved(lamp)).ok());
+    REQUIRE(call("otis", "object.delete", idOnly(door)).ok());
+
+    CHECK(call("remy", "undo").error().code == "conflict");
+}
+
+TEST_CASE_FIXTURE(Desk, "an undo that would make a loop with somebody else's move is a conflict") {
+    open();
+    REQUIRE(call("kit", "object.move", moved(lamp, door)).ok());
+    REQUIRE(call("remy", "object.move", moved(lamp)).ok());
+    REQUIRE(call("otis", "object.move", moved(door, lamp)).ok());
+
+    CHECK(call("remy", "undo").error().code == "conflict");
+}
+
+TEST_CASE_FIXTURE(Desk, "a step of moves whose undo would loop partway is a conflict") {
+    const std::string box = "e_222222222222";
+    open();
+    REQUIRE(call("kit", "object.create", "{\"name\": \"Box\", \"id\": \"" + box + "\", \"scene\": \"Room\"}").ok());
+    REQUIRE(call("kit", "object.move", moved(door, box)).ok());
+
+    REQUIRE(call("remy", "object.move", stepped(moved(lamp))).ok());
+    REQUIRE(call("remy", "object.move", stepped(moved(door))).ok());
+    REQUIRE(call("otis", "object.move", moved(box, lamp)).ok());
+    REQUIRE(call("otis", "object.move", moved(room, door)).ok());
+
+    // The door goes back under the box first, and only then does the lamp's way up loop.
+    CHECK(call("remy", "undo").error().code == "conflict");
+}
+
+TEST_CASE_FIXTURE(Desk, "a move that replaces Wren's position tells Wren") {
+    open();
+    REQUIRE(call("kit", "object.set", setting(door, "transform.position", "[2, 0, 0]")).ok());
+    REQUIRE(call("wren", "object.set", setting(lamp, "transform.position", "[0, 1, 0]")).ok());
+
+    REQUIRE(call("remy", "object.move", moved(lamp, door)).ok());
+
+    const auto log = call("kit", "changes", R"({"since": 2})").value();
+    const auto& replaced = log["changes"][0]["replaced"].asList();
+    REQUIRE(replaced.size() == 1);
+    CHECK(replaced[0]["by"] == Json("wren"));
+    CHECK(replaced[0]["path"] == Json("transform.position"));
+    const auto told = call("wren", "notices").value()["notices"].asList();
+    REQUIRE(told.size() == 1);
+    CHECK(told[0]["yours"] == Json(Json::List{0.0, 1.0, 0.0}));
+}
+
+TEST_CASE_FIXTURE(Desk, "a move that replaces two makers' values tells them and nobody else") {
+    open();
+    REQUIRE(call("kit", "object.set", setting(door, "transform.position", "[2, 0, 0]")).ok());
+    REQUIRE(call("wren", "object.set", setting(lamp, "transform.position", "[0, 1, 0]")).ok());
+    REQUIRE(call("otis", "object.set", setting(lamp, "transform.scale", "[3, 3, 3]")).ok());
+    REQUIRE(call("kit", "object.set", setting(lamp, "transform.rotation", "[0, 0.6, 0, 0.8]")).ok());
+    REQUIRE(call("kit", "object.set", setting(door, "transform.scale", "[2, 2, 2]")).ok());
+
+    // The door doesn't turn anything, so kit's rotation stays. Wren's position and otis's scale go.
+    REQUIRE(call("remy", "object.move", moved(lamp, door)).ok());
+
+    const auto wren = call("wren", "notices").value()["notices"].asList();
+    REQUIRE(wren.size() == 1);
+    CHECK(wren[0]["path"] == Json("transform.position"));
+    const auto otis = call("otis", "notices").value()["notices"].asList();
+    REQUIRE(otis.size() == 1);
+    CHECK(otis[0]["path"] == Json("transform.scale"));
+    CHECK_FALSE(call("kit", "notices").value().has("replaced"));
+    CHECK(call("kit", "notices").value()["notices"].asList().empty());
+}
+
+TEST_CASE_FIXTURE(Desk, "an undo of a move leaves a rotation somebody else set since") {
+    open();
+    REQUIRE(call("kit", "object.set", setting(door, "transform.position", "[2, 0, 0]")).ok());
+    REQUIRE(call("remy", "object.move", moved(lamp, door)).ok());
+    REQUIRE(call("otis", "object.set", setting(lamp, "transform.rotation", "[0, 0.6, 0, 0.8]")).ok());
+
+    REQUIRE(call("remy", "undo").ok());
+
+    CHECK(value(lamp, "transform", "rotation") == Json(Json::List{0.0, 0.6, 0.0, 0.8}));
+    CHECK(value(lamp, "transform", "position").isNull()); // back at the default, which object.get leaves out
+}
+
+TEST_CASE_FIXTURE(Desk, "a position set, a move and a position set under one step undo to the same bytes") {
+    open();
+    REQUIRE(call("kit", "object.set", setting(door, "transform.position", "[2, 0, 0]")).ok());
+    const auto before = snapshot(folder);
+
+    REQUIRE(call("remy", "object.set", stepped(setting(lamp, "transform.position", "[1, 1, 1]"))).ok());
+    REQUIRE(call("remy", "object.move", stepped(moved(lamp, door))).ok());
+    REQUIRE(call("remy", "object.set", stepped(setting(lamp, "transform.position", "[5, 5, 5]"))).ok());
+    REQUIRE(call("remy", "undo").ok());
+
+    CHECK(snapshot(folder) == before);
+    CHECK(call("remy", "undo").error().code == "notFound");
+}
+
+TEST_CASE_FIXTURE(Desk, "an instance moves, and its undo leaves its file as it was") {
+    const std::string box = "e_222222222222";
+    crate(box);
+    REQUIRE(call("kit", "object.set", setting(door, "transform.position", "[2, 0, 0]")).ok());
+    const auto before = slurp(file(box));
+
+    REQUIRE(call("remy", "object.move", moved(box, door)).ok());
+    CHECK(slurp(file(box)) != before);
+    REQUIRE(call("remy", "undo").ok());
+
+    CHECK(slurp(file(box)) == before);
+}
+
 namespace {
 
 // Commands in each history, and makers taking them.
@@ -2730,6 +2895,11 @@ constexpr int histories = 15;
 TEST_CASE_FIXTURE(Desk, "steps among several makers' work all undo back to where they began") {
     open();
     REQUIRE(call("kit", "object.add", "{\"id\": \"" + door + "\", \"component\": \"light\"}").ok());
+    // Turned and stretched, so that a move under them or of them has a rotation and a scale to work out.
+    REQUIRE(call("kit", "object.set", setting(door, "transform.rotation", "[0, 0.6, 0, 0.8]")).ok());
+    REQUIRE(call("kit", "object.set", setting(door, "transform.position", "[1, 0, 2]")).ok());
+    REQUIRE(call("kit", "object.set", setting(lamp, "transform.rotation", "[0.6, 0, 0, 0.8]")).ok());
+    REQUIRE(call("kit", "object.set", setting(lamp, "transform.scale", "[2, 2, 2]")).ok());
     const std::vector<std::string> pool = {room, door, lamp, "e_222222222222", "e_333333333333"};
 
     for (int seed = 0; seed < histories; seed++) {
@@ -2759,7 +2929,7 @@ TEST_CASE_FIXTURE(Desk, "steps among several makers' work all undo back to where
             const auto id = from();
             const auto light = "{\"id\": \"" + id + "\", \"component\": \"light\"}";
             std::string method, params;
-            switch (random() % 12) {
+            switch (random() % 14) {
             case 0:
             case 1:
                 method = "object.set";
@@ -2786,6 +2956,11 @@ TEST_CASE_FIXTURE(Desk, "steps among several makers' work all undo back to where
             case 8:
                 method = random() % 2 ? "object.add" : "object.remove";
                 params = light;
+                break;
+            case 9:
+            case 10:
+                method = "object.move";
+                params = moved(id, random() % 3 ? from() : "");
                 break;
             default:
                 method = random() % 3 ? "undo" : "redo";

@@ -1,5 +1,6 @@
 #include "command/command.h"
 #include "describe/builtin.h"
+#include "world/pose.h"
 
 #include <doctest/doctest.h>
 
@@ -97,6 +98,19 @@ struct Desk {
         return create("{\"name\": \"Lamp\", \"components\": {\"light\": {}}" + under + "}");
     }
 
+    // An object with a transform, which is JSON text for its fields.
+    Id placed(const std::string& name, const std::string& transform, Id parent = {}) {
+        auto under = parent ? ", \"parent\": " + quoted(parent) : "";
+        return create("{\"name\": \"" + name + "\", \"components\": {\"transform\": " + transform + "}" + under + "}");
+    }
+
+    // The params that move an object under another, or to the top. transform is JSON text, and empty leaves it out.
+    std::string moving(Id id, Id parent, const std::string& transform = "") {
+        auto text = "{\"id\": " + quoted(id) + ", \"parent\": " + (parent ? quoted(parent) : "null");
+        if (!transform.empty()) text += ", \"transform\": " + transform;
+        return text + "}";
+    }
+
     // One of each writing method. Under room go three objects whose IDs sort deepest first, so a delete's inverse has to
     // order them itself, and the deepest has a light away from its defaults.
     std::vector<std::pair<const char*, std::string>> cases(Id room, Id lit) {
@@ -112,6 +126,7 @@ struct Desk {
             {"object.set", params(lit, "name", "\"Lantern\"")},
             {"object.set", params(lit, "parent", quoted(shelf))},
             {"object.set", params(lit, "parent", "null")},
+            {"object.move", moving(lit, shelf)},
             {"object.add", component(lit, "transform")},
             {"object.remove", component(book, "light")},
             {"object.create",
@@ -323,7 +338,7 @@ TEST_CASE_FIXTURE(Desk, "a command without a maker is refused") {
 
 TEST_CASE_FIXTURE(Desk, "describing with no params lists every method and component") {
     auto all = commands.describe(orrery::parse("{}").value());
-    CHECK(all["methods"].asMap().size() == 8);
+    CHECK(all["methods"].asMap().size() == 9);
     CHECK(all["components"].asList().size() == 4);
     CHECK(commands.describe(orrery::parse(R"({"component": "light"})").value()) == orrery::describe(*schema.find("light")));
 }
@@ -598,4 +613,155 @@ TEST_CASE_FIXTURE(Desk, "an asset's ID is refused where a command wants an objec
         CHECK(done.error().path == path);
         CHECK(orrery::hash(world) == before);
     }
+}
+
+namespace {
+
+const char* const turnedUp = "[0, 0.25881904510252074, 0, 0.9659258262890683]";  // 30 degrees about Y
+const char* const tippedOver = "[0.3420201433256687, 0, 0, 0.9396926207859084]"; // 40 degrees about X
+
+void samePose(const orrery::Mat4& before, const orrery::Mat4& after) {
+    for (int cell = 0; cell < 16; cell++) {
+        CAPTURE(cell);
+        CHECK(std::abs(before.cell[cell] - after.cell[cell]) < 1e-9);
+    }
+}
+
+} // namespace
+
+TEST_CASE_FIXTURE(Desk, "an object moved under a turned parent stays where it stood") {
+    auto outer = placed("Outer", std::string("{\"rotation\": ") + tippedOver + ", \"scale\": [2, 2, 2]}");
+    auto table = placed("Table", std::string("{\"position\": [3, 1, -2], \"rotation\": ") + turnedUp + "}", outer);
+    auto id = placed("Lamp", std::string("{\"position\": [1, 2, 3], \"rotation\": ") + tippedOver + "}");
+
+    const auto before = orrery::pose(world, id);
+    auto done = run("object.move", moving(id, table)).value();
+
+    CHECK(world.parent(id) == table);
+    samePose(before, orrery::pose(world, id));
+    CHECK(done.result["transform"].has("position"));
+    CHECK(done.result["transform"].has("rotation"));
+    CHECK(done.result["transform"].has("scale"));
+    CHECK(done.saved == std::vector<Id>{id});
+}
+
+TEST_CASE_FIXTURE(Desk, "an object can't be moved under its own child") {
+    auto top = placed("Table", "{\"position\": [1, 0, 0]}");
+    auto child = placed("Lamp", "{\"position\": [0, 1, 0]}", top);
+    const auto before = orrery::hash(world);
+
+    CHECK(run("object.move", moving(top, child)).error().code == "cycle");
+    CHECK(run("object.move", moving(top, top)).error().code == "cycle");
+    CHECK(orrery::hash(world) == before);
+}
+
+TEST_CASE_FIXTURE(Desk, "an inner object of an instance can't be moved out") {
+    auto made = lantern();
+    const auto before = orrery::hash(world);
+
+    const auto refused = run("object.move", moving(made.bulb, {}));
+
+    REQUIRE_FALSE(refused.ok());
+    CHECK(refused.error().code == "invalid");
+    CHECK(refused.error().detail == run("object.set", params(made.bulb, "parent", "null")).error().detail);
+    CHECK(orrery::hash(world) == before);
+}
+
+TEST_CASE_FIXTURE(Desk, "an object with no transform moves and gains none") {
+    auto table = placed("Table", "{\"position\": [1, 0, 0]}");
+    auto id = lamp();
+
+    auto done = run("object.move", moving(id, table)).value();
+
+    CHECK(world.parent(id) == table);
+    CHECK(world.components(id) == std::vector<std::string>{"light"});
+    CHECK(done.result["transform"] == Json(Json::Map()));
+    REQUIRE(done.touched.size() == 1);
+    CHECK(done.touched.front().path == "parent");
+}
+
+TEST_CASE_FIXTURE(Desk, "a move under an unturned parent leaves the rotation as it was written") {
+    auto table = placed("Table", "{\"position\": [1, 0, 0]}");
+    auto bigger = placed("Bench", "{\"scale\": [2, 2, 2]}");
+
+    // Its signs turned round, then a length of 2, under a parent that moves it or stretches it evenly.
+    for (const char* rotation : {"[0, -0.6, 0, -0.8]", "[0, 1.2, 0, 1.6]"}) {
+        for (Id parent : {table, bigger}) {
+            CAPTURE(rotation);
+            auto id = placed("Lamp", std::string("{\"rotation\": ") + rotation + "}");
+            const auto was = world.get(id, "transform", "rotation").value();
+
+            auto done = run("object.move", moving(id, parent)).value();
+
+            CHECK_FALSE(done.result["transform"].has("rotation"));
+            CHECK(world.get(id, "transform", "rotation").value() == was);
+        }
+    }
+
+    // A mirror that isn't on X, and a scale of 0, would both be written another way by a move that turned nothing.
+    for (const char* transform : {"{\"scale\": [1, 1, -1]}", "{\"rotation\": [0, 0.6, 0, 0.8], \"scale\": [0, 0, 0]}"}) {
+        CAPTURE(transform);
+        auto id = placed("Lamp", transform);
+
+        auto done = run("object.move", moving(id, table)).value();
+
+        CHECK_FALSE(done.result["transform"].has("rotation"));
+        CHECK_FALSE(done.result["transform"].has("scale"));
+        CHECK(done.result["transform"].has("position"));
+    }
+}
+
+TEST_CASE_FIXTURE(Desk, "a given transform writes only the parts that differ") {
+    auto id = placed("Lamp", "{\"position\": [1, 2, 3]}");
+
+    auto done = run("object.move", moving(id, {}, "{\"position\": [1, 2, 3], \"scale\": [2, 2, 2]}")).value();
+
+    CHECK(done.result["transform"] == Json(Json::Map{{"scale", Json::List{2.0, 2.0, 2.0}}}));
+    REQUIRE(done.touched.size() == 2);
+    CHECK(done.touched.back().path == "transform.scale");
+    CHECK(done.inverse.front().params["transform"] == Json(Json::Map{{"scale", Json::List{1.0, 1.0, 1.0}}}));
+}
+
+TEST_CASE_FIXTURE(Desk, "a move refused for its parent or its transform leaves the world as it was") {
+    auto table = placed("Table", "{\"position\": [1, 0, 0]}");
+    auto id = placed("Lamp", "{\"position\": [0, 1, 0]}");
+    auto bare = lamp();
+    auto made = lantern();
+    const Id gone = Id::parse("e_222222222222").value();
+    const auto given = [&](const std::string& transform) { return moving(id, table, transform); };
+    const auto before = orrery::hash(world);
+
+    struct Refusal {
+        std::string text;
+        const char* code;
+        const char* path;
+    };
+    const std::vector<Refusal> refusals{
+        {idOnly(id), "invalid", "parent"},
+        {moving(id, gone), "notFound", "parent"},
+        {moving(id, made.bulb), "invalid", "parent"},
+        {given("[1]"), "mismatch", "transform"},
+        {given("{\"size\": [1, 1, 1]}"), "unknown", "transform.size"},
+        {given("{\"position\": [2, 2, 2], \"scale\": 4}"), "mismatch", "transform.scale"},
+        // As object.set refuses a field of a component the object doesn't have.
+        {moving(bare, table, "{\"position\": [1, 1, 1]}"), "notFound", "transform.position"},
+    };
+
+    for (const auto& [text, code, path] : refusals) {
+        CAPTURE(text);
+        const auto done = run("object.move", text);
+        REQUIRE_FALSE(done.ok());
+        CHECK(done.error().code == code);
+        CHECK(done.error().path == path);
+        CHECK(orrery::hash(world) == before);
+    }
+}
+
+TEST_CASE_FIXTURE(Desk, "a move that would need numbers too big to hold is refused") {
+    auto tiny = placed("Speck", "{\"scale\": [1e-100, 1e-100, 1e-100]}");
+    auto id = placed("Lamp", "{\"position\": [1e250, 0, 0]}");
+    const auto before = orrery::hash(world);
+
+    CHECK(run("object.move", moving(id, tiny)).error().code == "range");
+    CHECK(orrery::hash(world) == before);
 }

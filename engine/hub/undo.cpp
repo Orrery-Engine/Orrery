@@ -21,7 +21,7 @@ std::set<Id> subtree(const World& world, Id top) {
 static Id under(const Command& command) {
     const Json& params = command.params;
     Json parent;
-    if (command.method == "object.create") parent = params["parent"];
+    if (command.method == "object.create" || command.method == "object.move") parent = params["parent"];
     if (command.method == "object.set" && params["path"].asText() == "parent") parent = params["value"];
     return parent.isNull() ? Id{} : Id::parse(parent.asText()).value();
 }
@@ -29,7 +29,7 @@ static Id under(const Command& command) {
 // The object a command makes, deletes or moves, which changes what's above it, or empty.
 static Id shifts(const Command& command) {
     const Json& params = command.params;
-    const bool moving = command.method == "object.set" && params["path"].asText() == "parent";
+    const bool moving = command.method == "object.move" || (command.method == "object.set" && params["path"].asText() == "parent");
     if (command.method != "object.create" && command.method != "object.delete" && !moving) {
         return {};
     }
