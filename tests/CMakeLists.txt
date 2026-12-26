@@ -43,7 +43,7 @@ addTests(hubTests "/(unit/(bench|command|hub|presence|title|workspace|prefab|out
 addTests(runtimeTests "/unit/(sim|window)\\.cpp$" sim window)
 addTests(graphicsTests "/unit/shader\\.cpp$" render)
 # tree.cpp opens projects.
-addTests(editorTests "/unit/(fields|letters|tree|pick|gizmo|drag)\\.cpp$" editor project asset)
+addTests(editorTests "/unit/(fields|letters|tree|pick|gizmo|drag|orbit|follow)\\.cpp$" editor project asset)
 # Foundation's takes every file left, so it comes last. platform.cpp includes httplib.h.
 addTests(foundationTests "." core describe world project asset httplib::httplib)
 # tests/together/runner.cpp and capture.cpp start orrery-run, and capture.cpp starts orrery too.
