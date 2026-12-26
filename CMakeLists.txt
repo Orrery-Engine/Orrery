@@ -169,7 +169,7 @@ target_link_libraries(orrery PRIVATE bench core describe command hub link projec
 target_sources(orrery PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 
 add_executable(orrery-run apps/runner/main.cpp apps/runner/game.cpp apps/runner/follow.cpp
-    apps/runner/capture.cpp)
+    apps/runner/capture.cpp apps/runner/card.cpp apps/runner/reload.cpp)
 target_link_libraries(orrery-run PRIVATE core describe command hub link project sim asset render)
 target_sources(orrery-run PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 

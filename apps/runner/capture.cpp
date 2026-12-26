@@ -5,7 +5,6 @@
 
 #include "core/platform.h"
 #include "describe/builtin.h"
-#include "world/view.h"
 
 #include <chrono>
 #include <cmath>
@@ -19,8 +18,7 @@ namespace orrery::runner {
 constexpr double patience = 1;
 
 
-// What the camera of this name or ID sees, or why there's nothing to look through.
-static Result<View> through(const World& world, const std::string& camera) {
+Result<View> through(const World& world, const std::string& camera) {
     std::vector<Id> found;
     for (Id id : world.holding<Camera>()) {
         if (id.text() == camera) {
@@ -90,26 +88,6 @@ Result<Ok> Captures::check(const World& world) const {
 }
 
 
-// Opens the cache, the models and the card.
-Result<Ok> Captures::open() {
-    auto folder = platform::cache();
-    if (!folder.ok()) {
-        return folder.error();
-    }
-
-    cache.emplace(folder.value());
-    models.emplace(project, migrations, *cache);
-
-    auto opened = render::Renderer::open(*models, *cache);
-    if (!opened.ok()) {
-        return opened.error();
-    }
-
-    renderer = std::move(opened.value());
-    return Ok{};
-}
-
-
 Result<Ok> Captures::take(const World& world, uint64_t tick) {
     if (!shots.ticks.contains(tick)) {
         return Ok{};
@@ -122,27 +100,19 @@ Result<Ok> Captures::take(const World& world, uint64_t tick) {
         return seen.error();
     }
 
-    if (!renderer) {
-        auto opened = open();
+    if (!card.renderer) {
+        auto opened = card.open(project, migrations);
         if (!opened.ok()) {
             return opened.error();
         }
     }
 
-    // Waited for each time, as a linked run can be given a new model on the way. One that won't
-    // import is no reason to stop: it's drawn as a box and listed in faults.
-    for (Id object : world.holding<Mesh>()) {
-        if (const Id model = world.read<Mesh>(object)->model) {
-            models->wait(model);
-        }
-    }
-
-    // The renderer draws what was last refreshed.
-    renderer->refresh(world);
-    auto picture = renderer->capture(seen.value(), shots.width, shots.height);
+    card.refresh(world);
+    auto picture = card.renderer->capture(seen.value(), shots.width, shots.height);
     if (!picture.ok()) {
         return picture.error();
     }
+    const double drawn = (platform::now() - due) * 1000;
 
     auto png = platform::encode(picture.value());
     if (!png.ok()) {
@@ -162,7 +132,7 @@ Result<Ok> Captures::take(const World& world, uint64_t tick) {
     }
 
     const auto ms = std::llround((platform::now() - due) * 1000);
-    taken.push_back({file, tick, ms});
+    taken.push_back({file, tick, drawn, ms});
     return Ok{};
 }
 
@@ -170,13 +140,13 @@ Result<Ok> Captures::take(const World& world, uint64_t tick) {
 void Captures::tell(Json& said) const {
     Json::List captures;
     for (const auto& each : taken) {
-        captures.push_back(Json::Map{{"file", platform::spell(each.file)}, {"tick", each.tick}, {"ms", each.ms}});
+        captures.push_back(Json::Map{{"file", platform::spell(each.file)}, {"tick", each.tick}, {"drawn", each.drawn}, {"ms", each.ms}});
     }
 
     Json::List faults;
-    if (renderer) {
-        said["gpu"] = renderer->gpu().name;
-        for (const auto& fault : renderer->faults()) {
+    if (card.renderer) {
+        said["gpu"] = card.renderer->gpu().name;
+        for (const auto& fault : card.renderer->faults()) {
             faults.push_back(Json::Map{{"code", fault.code}, {"path", fault.path}, {"detail", fault.detail}});
         }
     }

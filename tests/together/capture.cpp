@@ -1,5 +1,5 @@
 // Takes pictures with orrery-run and with orrery capture, as somebody would, on copies of
-// samples/room.
+// samples/room, and saves shaders under a runner that has reload on.
 
 #include "running.h"
 
@@ -32,6 +32,12 @@ const std::string shooting = "scene=Room camera=Camera size=160x90 out=shot.png"
 constexpr int writers = 8;
 // In steps of a colour channel, how far two pictures of one level may be apart on one card.
 constexpr int alike = 2;
+// In s, how long a runner gets to open its card and draw a first saved shader.
+constexpr double openLimit = 60;
+// In s, how long it gets to draw any later one.
+constexpr double drawLimit = 20;
+// In s, how long it prints nothing before it's taken to have said all it will. That's eight looks.
+constexpr double silence = 2;
 
 // The cache every runner here shares, so that each shader is compiled once and no test touches the
 // real one.
@@ -93,6 +99,55 @@ struct Room : Folder {
 };
 
 
+// A room with shaders of its own, so that a test can save over one under a running runner.
+struct Reloading : Room {
+    const std::string surface = slurp(root / "shaders" / "surface.slang");
+
+    Reloading() { files::copy(root / "shaders", folder / "shaders", files::copy_options::recursive); }
+
+    const Named named{folder / "shaders"};
+
+    orrery::platform::Program start(int ticks) const {
+        auto started = orrery::platform::Program::start(root / "build" / "dev" / "orrery-run.exe",
+                                                        {orrery::platform::spell(folder), "scene=Room", "ticks=" + std::to_string(ticks),
+                                                         "pace=real", "reload", "camera=Camera", "size=160x90"});
+        REQUIRE(started.ok());
+        return std::move(started.value());
+    }
+
+    void save(const std::string& text) const { std::ofstream(folder / "shaders" / "surface.slang", std::ios::binary) << text; }
+
+    // The runner says nothing when its renderer is open, so this saves until it draws one, and
+    // then waits for it to go quiet.
+    void ready(orrery::platform::Program& runner) const {
+        const double deadline = orrery::platform::now() + openLimit;
+        std::optional<std::string> line;
+        for (int each = 0; !line && !runner.wait(0) && orrery::platform::now() < deadline; each++) {
+            save(surface + "// ready " + std::to_string(each) + "\n");
+            line = runner.line(silence);
+        }
+        REQUIRE(line);
+        REQUIRE(line->starts_with("{\"reload\": true"));
+        while (runner.line(silence)) {
+        }
+    }
+};
+
+
+// The next line a runner prints, or null when none comes in time.
+Json next(orrery::platform::Program& runner) {
+    const auto line = runner.line(drawLimit);
+    if (!line) {
+        return {};
+    }
+
+    INFO(*line);
+    auto read = orrery::parse(*line);
+    REQUIRE(read.ok());
+    return read.value();
+}
+
+
 int apart(const Picture& one, const Picture& other) {
     auto difference = orrery::differ(one, other);
     REQUIRE(difference.ok());
@@ -120,6 +175,10 @@ TEST_CASE_FIXTURE(Room, "a capture is a PNG of the size asked for" * doctest::sk
     CHECK(ran.out["captures"][0]["file"] == Json(orrery::platform::spell(folder / "shot.png")));
     CHECK(ran.out["captures"][0]["tick"] == Json(3));
     CHECK(ran.out["captures"][0]["ms"].asInt() > 0);
+    // drawn stops before the PNG, and ms is the whole time rounded.
+    const double drawn = ran.out["captures"][0]["drawn"].asNumber();
+    CHECK(drawn > 0);
+    CHECK(drawn <= ran.out["captures"][0]["ms"].asNumber() + 0.5);
 }
 
 TEST_CASE_FIXTURE(Room, "a run with no capture opens no GPU") {
@@ -163,12 +222,18 @@ TEST_CASE_FIXTURE(Room, "a capture that can't be made is refused before a GPU is
     refused(shot + small + "at=-1", "range", "at");
     refused(shot + small + "at=1,,2", "invalid", "at");
     refused(shot + small + "at=1,", "invalid", "at");
+    refused("reload size=160x90", "invalid", "camera");
+    refused("reload camera=Camera", "invalid", "size");
+    refused("reload camera=Camera size=15x90", "range", "size");
+    refused("reload at=1" + small, "invalid", "at");
+    refused(shot + small + "reload", "invalid", "reload");
+    refused("reload camera=Nobody size=160x90", "notFound", "camera");
 
     CHECK_FALSE(files::exists(cache));
 }
 
 TEST_CASE_FIXTURE(Room, "a replay takes no capture") {
-    for (const std::string argument : {"capture=a.png", "camera=Camera", "size=16x16", "at=1"}) {
+    for (const std::string argument : {"capture=a.png", "camera=Camera", "size=16x16", "at=1", "reload"}) {
         auto ran = run("replay=none.replay " + argument);
 
         CHECK(ran.exit == 1);
@@ -591,4 +656,49 @@ TEST_CASE_FIXTURE(Room, "with no GPU orrery capture exits with the runner's code
     CHECK(ran.out.isNull());
     CHECK(ran.err["path"] == Json("gpu"));
     CHECK_FALSE(files::exists(folder / "shot.png"));
+}
+
+TEST_CASE_FIXTURE(Reloading, "a shader saved while a runner has reload on is drawn with no restart" * doctest::skip(!gpu())) {
+    auto runner = start(36000);
+    ready(runner);
+
+    save(surface + "// saved\n");
+    const Json line = next(runner);
+
+    CHECK(line["reload"] == Json(true));
+    CHECK(line["ms"].asNumber() > 0);
+    CHECK_FALSE(runner.line(silence));
+    CHECK_FALSE(runner.wait(0));
+}
+
+TEST_CASE_FIXTURE(Reloading, "a broken shader is named once and the runner keeps ticking" * doctest::skip(!gpu())) {
+    // 40 s of ticks, which outlasts the saves.
+    constexpr int ticks = 2400;
+    auto runner = start(ticks);
+    ready(runner);
+
+    const std::string colour = "float4(push.colour.rgb, 1)";
+    std::string broken = surface;
+    REQUIRE(broken.find(colour) != std::string::npos);
+    broken.replace(broken.find(colour), colour.size(), "missing");
+    save(broken);
+    const Json said = next(runner);
+
+    CHECK(said["reload"] == Json(false));
+    CHECK(said["path"] == Json("surface.slang"));
+    CHECK(said["detail"].asText().starts_with("surface.slang, line "));
+    CHECK_FALSE(runner.line(silence));
+
+    save(surface + "// mended\n");
+    CHECK(next(runner)["reload"] == Json(true));
+
+    std::string document;
+    while (auto line = runner.line(openLimit)) {
+        document += *line + "\n";
+    }
+    CHECK(runner.wait(drawLimit) == 0);
+    INFO(document);
+    auto ended = orrery::parse(document);
+    REQUIRE(ended.ok());
+    CHECK(ended.value()["ticks"] == Json(ticks));
 }
