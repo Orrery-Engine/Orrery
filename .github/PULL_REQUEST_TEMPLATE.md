@@ -3,7 +3,7 @@ A small change can be a few sentences with the headings deleted, as long as the 
 CONTRIBUTING.md has the rest. -->
 
 | | |
-|---|---|
+| --- | --- |
 | **Part** | |
 | **Department** | |
 | **Checked** | |
