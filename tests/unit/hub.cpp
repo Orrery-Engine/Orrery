@@ -1796,21 +1796,55 @@ TEST_CASE_FIXTURE(Desk, "a change too big for any answer is refused as stale and
 
 TEST_CASE_FIXTURE(Desk, "notices past an answer's room come with later answers, oldest first") {
     open();
+    // Each notice holds two of these, and an answer has room for one such notice.
     const std::vector<std::string> objects = {room, door, lamp};
     for (const auto& object : objects) {
-        call("ada", "object.set", setting(object, "name", quoted('a', 20 * 1024)));
+        call("ada", "object.set", setting(object, "name", quoted('a', 5 * mib / 2)));
     }
     for (const auto& object : objects) {
-        call("bob", "object.set", setting(object, "name", quoted('b', 20 * 1024)));
+        REQUIRE(call("bob", "object.set", setting(object, "name", quoted('b', 5 * mib / 2))).ok());
     }
 
     for (const auto& object : objects) {
-        auto told = call("ada", "status").value()["notices"].asList();
-        REQUIRE(told.size() == 1);
-        CHECK(told[0]["object"] == Json(object));
-        CHECK_FALSE(told[0].has("big"));
+        auto answer = call("ada", "status").value();
+        CHECK(sent(answer) <= orrery::textLimit);
+        REQUIRE(answer["notices"].asList().size() == 1);
+        CHECK(answer["notices"][0]["object"] == Json(object));
+        CHECK(answer["notices"][0].has("yours"));
+        CHECK(answer["notices"][0].has("theirs"));
     }
     CHECK_FALSE(call("ada", "status").value().has("notices"));
+}
+
+TEST_CASE_FIXTURE(Desk, "a short answer carries a 100 KB notice whole") {
+    open();
+    call("ada", "object.set", setting(room, "name", quoted('a', 50 * 1024)));
+    call("bob", "object.set", setting(room, "name", quoted('b', 50 * 1024)));
+
+    auto told = call("ada", "status").value()["notices"].asList();
+
+    REQUIRE(told.size() == 1);
+    CHECK(told[0].has("yours"));
+    CHECK(told[0].has("theirs"));
+    CHECK_FALSE(told[0].has("big"));
+}
+
+TEST_CASE_FIXTURE(Desk, "a nearly full list of changes cuts a notice it has no room for") {
+    open();
+    call("ada", "object.set", setting(room, "name", quoted('a', 50 * 1024)));
+    call("bob", "object.set", setting(room, "name", quoted('b', 50 * 1024)));
+    // The first of these all but fills a list, leaving under 100 KB, and the second doesn't fit.
+    REQUIRE(call("bob", "object.set", setting(door, "name", quoted('c', orrery::textLimit - 80 * 1024))).ok());
+    REQUIRE(call("bob", "object.set", setting(door, "name", quoted('d', 50 * 1024))).ok());
+
+    auto answer = changesSince(*this, "ada", 2).value();
+
+    CHECK(answer["more"] == Json(true));
+    CHECK(answer["seq"] == Json(3));
+    CHECK(sent(answer) <= orrery::textLimit);
+    REQUIRE(answer["notices"].asList().size() == 1);
+    CHECK(answer["notices"][0]["big"] == Json(true));
+    CHECK_FALSE(answer["notices"][0].has("yours"));
 }
 
 TEST_CASE_FIXTURE(Desk, "a notice too big for its answer comes without values, ahead of the rest") {

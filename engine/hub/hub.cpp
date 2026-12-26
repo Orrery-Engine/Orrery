@@ -22,11 +22,10 @@ constexpr int64_t waitLimit = 30'000;
 // In bytes, out of textLimit. scene.read and changes leave it for the rest of the JSON-RPC reply and
 // for the notices run puts on it.
 constexpr size_t replyRoom = 64 * 1024;
-// In bytes, for the notices that ride on another answer. The 1 KB kept back is for the reply around
-// them.
-constexpr size_t rideRoom = replyRoom - 1024;
-// In bytes, for the answer to notices, which has nothing else in it.
-constexpr size_t noticeRoom = textLimit - replyRoom;
+// In bytes, kept back from an answer for the reply around it.
+constexpr size_t envelopeRoom = 1024;
+// In bytes, the least any answer has for its notices.
+constexpr size_t rideRoom = replyRoom - envelopeRoom;
 
 // A method the hub adds to the ones in Commands.
 struct Own {
@@ -186,7 +185,13 @@ Result<Json> Hub::run(const Command& command) {
     auto result = answer(command, lock);
     if (result.ok()) {
         // A refusal has nowhere to carry notices, and they wait.
-        auto waiting = notices.take(command.maker, command.method == "notices" ? noticeRoom : rideRoom);
+        // The answer is measured only when the notices might not all go on it, as that takes a while.
+        size_t room = rideRoom;
+        if (!notices.fits(command.maker, rideRoom)) {
+            const size_t used = sentSize(result.value()) + envelopeRoom;
+            room = std::max(rideRoom, textLimit - std::min(used, textLimit));
+        }
+        auto waiting = notices.take(command.maker, room);
         if (command.method == "notices" || !waiting.empty()) result.value()["notices"] = std::move(waiting);
     }
     return result;

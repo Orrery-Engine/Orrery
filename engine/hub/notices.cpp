@@ -130,6 +130,25 @@ void Notices::saw(const std::string& maker, Id object, uint64_t seq) {
 
 void Notices::tell(const std::string& maker, Json notice) { waiting[maker].push_back(std::move(notice)); }
 
+bool Notices::fits(const std::string& maker, size_t room) const {
+    auto found = waiting.find(maker);
+    if (found == waiting.end()) {
+        return true;
+    }
+
+    size_t used = 0;
+
+    // It stops at the first that's over, as somebody long away can have thousands waiting.
+    for (const auto& notice : found->second) {
+        used += sentSize(notice);
+        if (used > room) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 Json::List Notices::take(const std::string& maker, size_t room) {
     auto found = waiting.find(maker);
     if (found == waiting.end()) {

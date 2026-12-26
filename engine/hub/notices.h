@@ -53,6 +53,8 @@ public:
     // One object, as of seq. It never takes back what a later look showed.
     void saw(const std::string& maker, Id object, uint64_t seq);
     void tell(const std::string& maker, Json notice);
+    // Whether all of the maker's waiting notices fit in room bytes.
+    bool fits(const std::string& maker, size_t room) const;
     // The oldest of the maker's waiting notices that fit in room bytes, which are then gone. The rest
     // wait. One too big for the room by itself is given without yours and theirs, and with big.
     Json::List take(const std::string& maker, size_t room);
