@@ -4,6 +4,7 @@
 #include "command/command.h"
 #include "world/world.h"
 
+#include <cstddef>
 #include <string>
 
 namespace orrery {
@@ -17,5 +18,7 @@ struct Wording {
 // Nothing has checked the command yet, so this takes anything and never refuses.
 Wording wording(const Command& command, const World& before);
 std::string title(const Command& command, const World& before); // the parts joined
+// The parts joined, for something done to this many objects. Past one, their count is the name.
+std::string title(const Wording& parts, size_t objects);
 
 } // namespace orrery

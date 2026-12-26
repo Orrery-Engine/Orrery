@@ -94,3 +94,10 @@ TEST_CASE_FIXTURE(Named, "a title for an object that isn't there has its ID") {
     CHECK(called("object.create", nullptr) == "Create ");
     CHECK(set("parent", 7) == "Move Lamp under ");
 }
+
+TEST_CASE("a title for more than one object has their count where the name was") {
+    const orrery::Wording parts{"Move ", "Lamp", " under Table"};
+
+    CHECK(orrery::title(parts, 1) == "Move Lamp under Table");
+    CHECK(orrery::title(parts, 3) == "Move 3 objects under Table");
+}

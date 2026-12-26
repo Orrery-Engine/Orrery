@@ -1,6 +1,7 @@
 #pragma once
 
 #include "command/command.h"
+#include "command/title.h"
 #include "core/error.h"
 #include "core/id.h"
 #include "hub/notices.h"
@@ -30,10 +31,17 @@ public:
         std::vector<Command> commands; // what reverses it, in the order to apply
         std::vector<Touch> touched;    // what it wrote
         std::vector<Held> held;        // who had written that before, to give it back to
-        std::string title;             // of the command that made it, kept through undo and redo
+        Wording wording;               // of the command that made it, kept through undo and redo
+        std::set<Id> about;            // the objects its commands were about, kept the same way
+        std::string step;              // what a command has to name to join it, empty when none can
     };
 
     void did(const std::string& maker, Entry entry); // a new command, which ends what the maker could redo
+    // Whether a command under step may join the maker's newest undo entry. world is scene's, as it is
+    // before the command goes in.
+    bool joins(const std::string& maker, const std::string& step, Id scene, const World& world) const;
+    // As did, for a command that joins: made goes into the maker's newest entry. Ask joins first.
+    void join(const std::string& maker, Entry made);
     // The maker's next undo, or redo, and null when there's none.
     const Entry* next(const std::string& maker, bool redo) const;
     // A conflict if another maker's later work is in the way of reversing entry. When only an edit from outside is in

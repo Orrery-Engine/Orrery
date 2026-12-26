@@ -115,10 +115,13 @@ Wording wording(const Command& command, const World& before) {
 }
 
 
-std::string title(const Command& command, const World& before) {
-    const Wording parts = wording(command, before);
+std::string title(const Command& command, const World& before) { return title(wording(command, before), 1); }
 
-    return parts.before + parts.name + parts.after;
+
+std::string title(const Wording& parts, size_t objects) {
+    const auto name = objects > 1 ? std::to_string(objects) + " objects" : parts.name;
+
+    return parts.before + name + parts.after;
 }
 
 } // namespace orrery
