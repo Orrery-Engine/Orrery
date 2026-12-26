@@ -57,8 +57,10 @@ Result<std::unique_ptr<Game>> load(const Project& project, Replay replay, bool s
 }
 
 
-Result<std::unique_ptr<Game>> join(const Project& project, Replay replay, bool sampled, const Start& from, const Migrations& migrations) {
+Result<std::unique_ptr<Game>> join(const Project& project, Replay replay, bool sampled, const Start& from,
+                                   const std::vector<Problem>& unloaded, const Migrations& migrations) {
     auto game = blank(project, std::move(replay), sampled, migrations);
+    game->problems.insert(game->problems.begin(), unloaded.begin(), unloaded.end());
 
     auto filled = fill(game->world, from.objects, migrations);
     if (!filled.ok()) {

@@ -255,7 +255,7 @@ static int run(const Typed& typed, const Project& project, const Migrations& mig
         }
 
         const Start& from = joined.value().start;
-        auto built = join(project, fresh(typed, project, from.scene, migrations), typed.sample, from, migrations);
+        auto built = join(project, fresh(typed, project, from.scene, migrations), typed.sample, from, joined.value().problems, migrations);
         if (!built.ok()) {
             return refuse(built.error());
         }
@@ -314,7 +314,8 @@ static int run(const Typed& typed, const Project& project, const Migrations& mig
             auto joined = find(typed.workspace, maker, game->recording.scene.text());
             if (joined.ok()) {
                 const Start& from = joined.value().start;
-                auto built = join(project, fresh(typed, project, from.scene, migrations), typed.sample, from, migrations);
+                auto built =
+                    join(project, fresh(typed, project, from.scene, migrations), typed.sample, from, joined.value().problems, migrations);
                 if (!built.ok()) {
                     return refuse(built.error());
                 }

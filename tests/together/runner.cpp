@@ -105,6 +105,19 @@ struct Workspace {
         files::remove_all(folder, ignored);
     }
 
+    // Takes the movers out again, for a test that counts what a hub lists. A hub knows nothing of their components.
+    void still() const {
+        std::vector<files::path> movers;
+        for (const auto& file : files::directory_iterator(folder / "scenes" / scene.text() / "objects")) {
+            if (slurp(file.path()).find("\"velocity\"") != std::string::npos) {
+                movers.push_back(file.path());
+            }
+        }
+        for (const auto& mover : movers) {
+            files::remove(mover);
+        }
+    }
+
     std::string quoted(const std::string& name) const { return "\"" + (folder / name).string() + "\""; }
 
     // Safe to call on a thread of its own, one at a time.
@@ -142,35 +155,62 @@ struct Workspace {
     }
 };
 
-// A real hub over the workspace, inside this process. It knows the builtin components only, as orrery-hub does.
+// A real hub over the workspace, inside this process. It knows the builtin components only, as orrery-hub does. Whoever
+// reads hub.json is passed on to it through a door of the test's own, which sees when the runner has been given the scene.
 struct Serving {
     orrery::Schema schema;
     orrery::Migrations migrations;
     std::unique_ptr<Hub> hub;
     std::unique_ptr<orrery::Server> server;
-    int port = 0;
+    httplib::Server door;
+    int port = door.bind_to_any_port("127.0.0.1");
+    std::atomic<int> reads = 0; // of the scene, by the runner
+    std::thread listener;
 
     explicit Serving(const Workspace& workspace) {
         orrery::builtin(schema);
         hub = std::move(Hub::open(workspace.folder, schema, migrations).value());
         server = std::make_unique<orrery::Server>(*hub, token);
-        port = server->listen().value();
+        const int behind = server->listen().value();
+
+        door.Post("/rpc", [this, behind](const httplib::Request& request, httplib::Response& response) {
+            httplib::Client client("127.0.0.1", behind);
+            client.set_read_timeout(std::chrono::seconds(40));
+            const httplib::Headers headers{{"Authorization", request.get_header_value("Authorization")}};
+            auto answer = client.Post("/rpc", headers, request.body, "application/json");
+            if (!answer) {
+                response.status = httplib::StatusCode::InternalServerError_500;
+                return;
+            }
+
+            response.status = answer->status;
+            response.set_content(answer->body, "application/json");
+
+            const Json asked = orrery::parse(request.body).value();
+            if (asked["method"] == Json("scene.read") && asked["params"]["maker"] == Json("remy.run")) {
+                reads++;
+            }
+        });
+        listener = std::thread([this] { door.listen_after_bind(); });
+        door.wait_until_ready();
         workspace.say(port, token);
     }
-    ~Serving() { server.reset(); }
+    ~Serving() {
+        door.stop();
+        listener.join();
+        server.reset();
+    }
 
     Json send(const std::string& method, const Json& params) const { return orrery::ask(port, token, {method, params, "kit"}).value(); }
 
-    // Waits until the runner has asked this hub for something, and gives up after twenty seconds.
+    // Waits until the runner has been given the scene, and gives up after twenty seconds. That it has asked for something isn't
+    // enough, as it asks for status first, and an edit made then would already be in the scene it reads.
     void await() const {
         const auto deadline = orrery::platform::now() + 20;
-        bool there = false;
-        while (!there && orrery::platform::now() < deadline) {
-            const Json status = send("status", Json::Map());
-            for (const auto& maker : status["makers"].asList()) there = there || maker == Json("remy.run");
+        while (reads == 0 && orrery::platform::now() < deadline) {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
-        REQUIRE(there);
+        REQUIRE(reads > 0);
     }
 
     void rename(const std::string& name) const { send("object.set", Json::Map{{"id", lamp}, {"path", "name"}, {"value", name}}); }
@@ -224,7 +264,8 @@ struct Scripted {
     std::atomic<int> calls = 0;
     std::thread listener;
     std::function<void()> handing = [] {}; // runs just before the changes are handed out, when the runner has loaded
-    bool dies = false;                     // fails every status
+    bool dies = false;                     // fails every status after the first
+    std::atomic<int> looks = 0;            // at status
     bool outgrown = false;                 // refuses every read of the scene after the first, as too big
     std::atomic<int> reads = 0;
     std::atomic<int> ended = 0; // how many calls to changes had come when the run's ticks were over
@@ -260,11 +301,11 @@ struct Scripted {
                 }
                 result["changes"] = call == quietCalls ? changes : call == quietCalls + 1 ? then : Json::List();
             }
-            // A runner asks for status after its last tick. The link goes on calling after that, while the run prints and
-            // writes its recording.
+            // A runner asks for status before it reads the scene, and again after its last tick. The link goes on calling after
+            // that, while the run prints and writes its recording.
             if (asked["method"] == Json("status")) {
                 ended = calls.load();
-                if (dies) {
+                if (dies && looks++ > 0) {
                     response.status = httplib::StatusCode::InternalServerError_500;
                     return;
                 }
@@ -620,6 +661,7 @@ TEST_CASE_FIXTURE(Workspace, "a recording too long to play back is refused and n
 }
 
 TEST_CASE_FIXTURE(Workspace, "a runner whose hub stops keeps ticking and starts again from the next hub's scene") {
+    still();
     auto first = std::make_unique<Serving>(*this);
     auto running = std::async(std::launch::async, [this] { return run("scene=Room ticks=600 hub echo pace=real --maker remy"); });
     first->await();
@@ -684,6 +726,7 @@ TEST_CASE_FIXTURE(Workspace, "a runner whose hub dies just before its last tick 
 }
 
 TEST_CASE_FIXTURE(Workspace, "a runner whose hub never comes back finishes and says so") {
+    still();
     auto serving = std::make_unique<Serving>(*this);
     auto running = std::async(std::launch::async, [this] { return run("scene=Room ticks=600 sample hub pace=real --maker remy"); });
     serving->await();
@@ -804,6 +847,7 @@ TEST_CASE_FIXTURE(Workspace, "a frozen runner holds the level as it stood at its
 }
 
 TEST_CASE_FIXTURE(Workspace, "a linked runner reads no scene files") {
+    still();
     Serving serving(*this);
     spit(folder / "scenes" / scene.text() / "scene.json", "{");
     spit(folder / "scenes" / scene.text() / "objects" / (door + ".json"), "{");
@@ -905,4 +949,58 @@ TEST_CASE_FIXTURE(Workspace, "an edit the run refuses is echoed with the tick of
     const auto replay = orrery::readReplay(slurp(folder / "run.replay")).value();
     REQUIRE(replay.frames.size() == 1);
     CHECK(static_cast<int64_t>(replay.frames.begin()->first) == ran.lines[0]["tick"].asInt() - 1);
+}
+
+
+TEST_CASE_FIXTURE(Workspace, "a linked run names an object the hub couldn't load, as a run from the files does") {
+    // The door's parent, so that the door can't load either and there are two to name.
+    still();
+    spit(folder / "scenes" / scene.text() / "objects" / "e_jjm925ftyp4e.json", "{");
+    Serving serving(*this);
+
+    auto linked = run("scene=Room ticks=2 sample hub --maker remy");
+    auto alone = run("scene=Room ticks=2 sample");
+
+    CHECK(linked.exit == 0);
+    CHECK(alone.exit == 0);
+    REQUIRE(alone.out["problems"].asList().size() >= 2);
+    CHECK(linked.out["problems"] == alone.out["problems"]);
+}
+
+
+TEST_CASE_FIXTURE(Workspace, "a linked run lists no problem from another scene, a prefab or other settings") {
+    still();
+    const auto cellar = folder / "scenes" / "s_000000000001";
+    files::create_directories(cellar / "objects");
+    spit(cellar / "scene.json", "{\n  \"id\": \"s_000000000001\",\n  \"name\": \"Cellar\",\n  \"v\": 1\n}\n");
+    spit(cellar / "objects" / "e_000000000009.json", "{");
+    const auto prefab = folder / orrery::Project::prefabFile(stand);
+    files::create_directories(prefab.parent_path());
+    spit(prefab, "{");
+    spit(folder / "settings" / "input.json", "{");
+    Serving serving(*this);
+    REQUIRE(serving.send("status", Json::Map())["problems"].asList().size() == 3);
+
+    auto ran = run("scene=Room ticks=2 sample hub --maker remy");
+
+    CHECK(ran.exit == 0);
+    CHECK(ran.out["problems"] == Json(Json::List()));
+}
+
+
+TEST_CASE_FIXTURE(Workspace, "a hub that comes back with a broken object has it in the run's problems") {
+    still();
+    auto first = std::make_unique<Serving>(*this);
+    auto running = std::async(std::launch::async, [this] { return run("scene=Room ticks=600 sample hub pace=real --maker remy"); });
+    first->await();
+    first.reset();
+
+    spit(folder / "scenes" / scene.text() / "objects" / (door + ".json"), "{");
+    Serving second(*this);
+    second.await();
+
+    auto ran = running.get();
+    CHECK(ran.exit == 0);
+    REQUIRE(ran.out["problems"].asList().size() == 1);
+    CHECK(ran.out["problems"][0]["file"] == Json("scenes/" + scene.text() + "/objects/" + door + ".json"));
 }
