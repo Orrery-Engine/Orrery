@@ -12,7 +12,7 @@ So the brief has changed. Make one design, and finish it.
 
 One web page that opens straight from disk, `prototypes/editor/index.html`, with no build step and nothing fetched from the network when it's viewed. It shows the whole editor frame as it might be on a 1920 by 1080 screen and scales down to fit a smaller window.
 
-The frame holds what section 10 of the design lists: a 3D viewport, a scene tree, an inspector, a content browser with thumbnails, a timeline and a console, the tools, and an activity panel showing which maker changed what. The viewport shows the candle-lit front room from Zombies2, which is at `C:\Users\va495\Documents\Unreal Projects\Zombies2\docs\log\2026-12-23-front-room\light-2-vigil-start.png`. Copy it into the prototype's folder. That project is read-only for us.
+The frame holds what section 10 of the design lists: a 3D viewport, a scene tree, an inspector, a content browser with thumbnails, a timeline and a console, the tools, and an activity panel showing which maker changed what. The viewport shows the candle-lit front room from Zombies2, from that project's own log of 23 December. That project is read-only for us.
 
 Fill it with things that look real: a room with a lamp, a door and a table, and a lamp with a transform and a light of 450 lumens. Several makers are at work at once, since that is the thing no other editor shows.
 

@@ -7,9 +7,7 @@ on:
         branches: [main]
         # What the key below is made from, and this file.
         paths:
-            - '**/CMakeLists.txt'
-            - '**/*.cmake'
-            - '!prototypes/**'
+            - cmake/deps.cmake
             - .github/workflows/libraries.yml
 
 # A later merge has the newer pins, so the run before it is saving something nobody will ask for.
@@ -37,7 +35,7 @@ jobs:
                   path: |
                       build/dev/_deps/*-src
                       build/dev/_deps/*-subbuild
-                  key: deps-windows-2025-vs2026-${{ hashFiles('**/CMakeLists.txt', '**/*.cmake', '!prototypes/**') }}
+                  key: deps-windows-2025-vs2026-${{ hashFiles('cmake/deps.cmake') }}
 
             # Configuring is what fetches them. The cache is saved after the last step.
             - name: fetch the libraries

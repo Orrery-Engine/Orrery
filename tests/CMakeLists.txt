@@ -38,7 +38,7 @@ addTests(runnerTests "/together/runner\\.cpp$" hub link sim project httplib::htt
 addTests(captureTests "/together/capture\\.cpp$" command hub link project asset render
     httplib::httplib)
 # The rest of together starts hubs and talks to them.
-addTests(hubTests "/(unit/(bench|command|hub|workspace|prefab|outside)|together/[^/]+)\\.cpp$"
+addTests(hubTests "/(unit/(bench|command|hub|presence|workspace|prefab|outside)|together/[^/]+)\\.cpp$"
     bench command hub link httplib::httplib)
 addTests(runtimeTests "/unit/(sim|window)\\.cpp$" sim window)
 addTests(graphicsTests "/unit/shader\\.cpp$" render)
@@ -70,6 +70,14 @@ foreach(script IN LISTS scripts)
     add_test(NAME ${name} COMMAND ${powershell} -NoProfile -File ${script}
         WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
 endforeach()
+
+# ctest runs the tests side by side. gpu has the machine to itself, as the software renderer CI
+# draws with takes every processor.
+set_tests_properties(gpu PROPERTIES RUN_SERIAL TRUE)
+# The two longest start first. Left to the end, one of them would run on with nothing beside it.
+# ctest goes by the seconds each test took last time in the same folder, so this is more than any
+# of them takes.
+set_tests_properties(runnerTests hubTests PROPERTIES COST 1000)
 
 
 # Each test is labelled with every library of ours it can reach, so that ctest -L hub runs what a

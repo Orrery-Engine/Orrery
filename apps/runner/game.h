@@ -28,8 +28,9 @@ struct Game {
     std::vector<Problem> problems;
     std::optional<uint64_t> seq; // the hub's, that a linked run started from
 
-    Game(const Migrations& migrations, Replay replay, int tickRate)
-        : commands(schema, migrations, prefabs), sim(world, commands, prefabs, replay.seed, tickRate), recording(std::move(replay)) {}
+    Game(const Migrations& migrations, Replay replay)
+        : commands(schema, migrations, prefabs), sim(world, commands, prefabs, replay.seed, replay.tickRate), recording(std::move(replay)) {
+    }
 };
 
 
@@ -42,7 +43,9 @@ Result<Id> named(const Project& project, const std::string& scene, const Migrati
 Result<std::unique_ptr<Game>> load(const Project& project, Replay replay, bool sampled, const Migrations& migrations);
 
 
-// Gives back a game over the scene as the hub holds it. No scene, object or prefab file is read.
-Result<std::unique_ptr<Game>> join(const Project& project, Replay replay, bool sampled, const Start& from, const Migrations& migrations);
+// Gives back a game over the scene as the hub holds it, with what the hub couldn't load listed in its problems. No scene,
+// object or prefab file is read.
+Result<std::unique_ptr<Game>> join(const Project& project, Replay replay, bool sampled, const Start& from,
+                                   const std::vector<Problem>& unloaded, const Migrations& migrations);
 
 } // namespace orrery::runner

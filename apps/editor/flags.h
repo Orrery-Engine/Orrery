@@ -24,11 +24,12 @@ struct Size {
 // What somebody typed.
 struct Typed {
     bool sheet = false, light = false;
-    bool count = false;          // a line for each frame drawn
-    bool state = false;          // what the editor holds, as it ends
-    std::optional<Size> size;    // in pixels
-    std::optional<double> scale; // or else the screen's, and 1 with no window
-    std::filesystem::path shot;  // empty for none
+    bool count = false;           // a line for each frame drawn
+    bool state = false;           // what the editor holds, as it ends
+    std::optional<Size> size;     // in pixels
+    std::optional<double> scale;  // or else the screen's, and 1 with no window
+    std::optional<bool> movement; // in place of what Windows says
+    std::filesystem::path shot;   // empty for none
     std::filesystem::path script;
 
     // With either of these no window is opened, as somebody may be at the laptop.
@@ -79,11 +80,11 @@ inline orrery::Result<Typed> flags(int count, char** words) {
             typed.state = true;
             continue;
         }
-        if (flag != "--size" && flag != "--scale" && flag != "--shot" && flag != "--script") {
+        if (flag != "--size" && flag != "--scale" && flag != "--movement" && flag != "--shot" && flag != "--script") {
             return refused(flag, "orrery-editor takes nothing called " + flag +
                                      ". It takes --sheet, --script steps.script, --shot out.png, "
-                                     "--size 1920x1080, --scale 1.5, --light, --count and "
-                                     "--state.");
+                                     "--size 1920x1080, --scale 1.5, --movement on, --light, "
+                                     "--count and --state.");
         }
 
         // The rest are followed by a value.
@@ -105,6 +106,11 @@ inline orrery::Result<Typed> flags(int count, char** words) {
                 return refused(flag, "--scale takes a number from 0.5 to 4, such as 1.5.");
             }
             typed.scale = scale;
+        } else if (flag == "--movement") {
+            if (value != "on" && value != "off") {
+                return refused(flag, "--movement takes on or off.");
+            }
+            typed.movement = value == "on";
         } else if (value.empty() || value.starts_with("--")) {
             return refused(flag, flag == "--shot" ? "--shot takes the file to save, such as out.png."
                                                   : "--script takes the file to play, such as steps.script.");

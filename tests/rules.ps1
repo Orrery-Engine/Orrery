@@ -596,6 +596,13 @@ try {
     $same = $caches[0] -ceq $caches[1] -and $caches[0] -match 'runs-on: .+\n +path: (?s:.+)key: deps-'
     Confirm-That $same 'libraries.yml saves the cache that ci-build.yml looks for' $caches
 
+    # The cache's key is made from cmake/deps.cmake alone. A library declared anywhere else could
+    # change its pin and leave the key as it was, and every run would then fetch it without a word.
+    $declaring = @($written | Where-Object {
+        (Get-Content "$root/$_" -Raw) -replace '(?m)#.*$' -match 'FetchContent_Declare'
+    })
+    Confirm-That ("$declaring" -ceq 'cmake/deps.cmake') 'only cmake/deps.cmake declares a library' $declaring
+
     $build = "$scratch/build"
     $unchecked = 'No picture was checked'
     $null = New-Item -ItemType Directory -Force -Path "$build/CMakeFiles/4.0", "$build/Testing/Temporary"

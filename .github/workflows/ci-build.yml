@@ -18,7 +18,9 @@ jobs:
     build:
         # Named by version, so that the compiler changes when somebody changes this line.
         runs-on: windows-2025-vs2026
-        timeout-minutes: 30
+        # Full runs took 19 to 29 minutes on 26 December 2026, and one with nothing wrong was cancelled
+        # at 30. This comes back down once the libraries are no longer compiled in every run.
+        timeout-minutes: 45
         outputs:
             covered: ${{ steps.test.outputs.covered }}
             skipped: ${{ steps.test.outputs.skipped }}
@@ -31,14 +33,16 @@ jobs:
 
             # The libraries' sources, and nothing compiled: a build folder kept between runs could pass on old code. The
             # subbuild folders are how FetchContent knows a source is already there, and without them it clones again.
-            # The key is made from every file rules.ps1 reads pins from, and there's no fallback key, so a change to any of
-            # them starts from nothing. libraries.yml saves the same cache on main.
+            # The key is made from cmake/deps.cmake, where every library is declared, and there's no fallback key, so a
+            # change to that file starts from nothing. FetchContent still checks each source against its pin after the
+            # cache comes back, so a pin the key missed costs a fetch and never builds old code. libraries.yml saves the
+            # same cache on main.
             - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
                   path: |
                       build/dev/_deps/*-src
                       build/dev/_deps/*-subbuild
-                  key: deps-windows-2025-vs2026-${{ hashFiles('**/CMakeLists.txt', '**/*.cmake', '!prototypes/**') }}
+                  key: deps-windows-2025-vs2026-${{ hashFiles('cmake/deps.cmake') }}
 
             # The runner has no graphics card. The first setting lets the tests that draw use Windows'
             # software renderer, without which they're skipped, and the second turns on the debug layer.
