@@ -17,7 +17,7 @@ If you've been told anything about this screen, or about what somebody thought o
 
 Two judges who studied these came to the same thing without seeing each other's answer. In the editor, what's on the screen is the work. The room is what's being made, the lamp is what's selected, and the shelf holds the candle, the brick and the sound. In the ones turned down, something big stands in for the work, and small grey text does the telling. It was a photograph behind a headline, then a disc, a number, a coloured block and an icon tile. Each time one was refused, the makers brought a bigger one.
 
-That's our reading, and the director hasn't said it. `candles.jpg` doesn't fit it well. The question there is about the candles in the picture, so the work is on the screen, and it was still turned down: "I don't want the picture, and I feel there is no reason to add them". When the reading and a ruling pull apart, go by the ruling.
+That's our reading, and the director hasn't said it. `candles.jpg` doesn't fit it well. The question there is about the candles in the picture, so the work is on the screen, and it was still turned down: "I don't want the picture, and I feel there is no reason to add them". `craft.jpg` doesn't fit it either. Every card there shows what's in the document, and it isn't an app they'd be happy to open. So showing the work isn't enough by itself. When the reading and a ruling pull apart, go by the ruling.
 
 ## Then look at the new one
 
@@ -33,7 +33,7 @@ You'll have heard of smaller signs, such as a label over every heading, cards in
 
 ## Yes is an answer too
 
-You're likely to be kind to neat work. Anthropic's engineers found that "agents reliably skew positive when grading their own work", and that a separate judge still leaned that way ([their account](https://www.anthropic.com/engineering/harness-design-long-running-apps)). Good sentences can win you over as well, and so can a famous name.
+You're likely to be kind to neat work. Anthropic's engineers found that "agents reliably skew positive when grading their own work", and that a separate judge still leaned that way ([their account](https://www.anthropic.com/engineering/harness-design-long-running-apps)). Good sentences can win you over as well, and so can a famous name. Both of the judges we taught accepted Craft, and one with no rulings to go on put Things first of fourteen. The director would be happy to open neither.
 
 Saying no every time is no better. It would have been right about nearly everything of ours so far, and it would tell us nothing on the day somebody gets it right. If you'd accept a screen, say so, and name what makes it good so that nobody takes it out.
 
@@ -53,4 +53,6 @@ Your message is saved as you wrote it and goes to the chief engineer whole. Nobo
 
 On 26 December two judges were each shown the editor and six rulings, then asked about six of ours they hadn't seen and four real apps. Between them they caught eight of the ten that were turned down, and got one of the two half-liked ones right. Always saying no would have caught all ten, so this doesn't prove much yet.
 
-The director hasn't ruled on the four real apps yet. When they do, the chief engineer writes here what they said and how the judges' answers compare.
+Later that day the director was shown four real apps, Basecamp, Craft, Linear and Things, and asked which they'd be happy to open every morning. They said "None". Both judges had turned Basecamp's page down. On Linear, one turned it down and the other half liked it. Both accepted Craft, and it was the only screen of the ten that one of them accepted at all. Things wasn't in their set.
+
+So every yes a taught judge has given has been wrong, once on the candles and twice on Craft. Nothing in that set turned out to be a yes, so nobody has seen a judge recognise one. Take a no from this page as worth something, and check a yes with the director before anybody builds on it.

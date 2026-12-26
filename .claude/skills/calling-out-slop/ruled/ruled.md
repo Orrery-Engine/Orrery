@@ -16,4 +16,15 @@ One picture for each design of ours the director has answered, oldest first, wit
 | `timeline.jpg` | Turned down | "generic ass timeline that you keep going back to for some reason". They said it of the idea, before this version had reached them |
 | `tiles.jpg`, `cube.jpg`, `number.jpg` | Turned down | Three pages of one design, with one answer: "They feel like slop of your design" |
 
+## Other people's apps
+
+The director was shown one picture each of four real apps on 26 December and asked which they'd be happy to open every morning. The answer was "None", with no reasons given. That's a different question from whether a screen is slop, so don't read it as four more of those.
+
+| Picture | What it shows |
+| --- | --- |
+| `basecamp.jpg` | A project's page, with six white boxes |
+| `craft.jpg` | Documents as coloured cards, and only the top strip of the window |
+| `linear.jpg` | A dark dashboard of tables and bar charts |
+| `things.jpg` | A to-do list with a sidebar |
+
 The chief engineer adds each new ruling the day it's given, with its picture and the director's own words. A yes matters most, since there's only one.

@@ -7,6 +7,8 @@ description: How the head of Frontend gets from the question a person opens a pa
 
 `frontend` has the question to start from and what the director has settled. This page is about what comes after, up to the first picture you send. Most of it is from people who have made working tools for years, telling how they did it, and the rest is what our own turned-down designs taught us.
 
+Take the way they work from them and leave the way their screens look. Several of these accounts come from Linear and from 37signals, who make Basecamp. The director was shown both, with Craft and Things, and would be happy to open none of the four every morning.
+
 ## Lay the facts along the question
 
 Bret Victor redrew a cinema's listings. They were grouped by theatre, so anybody asking what was on tonight had to read every theatre and merge the times in their head. He put the films down one side and the hours across, and left the theatres' addresses out ([Magic Ink](https://worrydream.com/MagicInk/)). The facts hardly changed. They were set out along the question somebody arrives with, instead of the way they're stored.
