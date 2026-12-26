@@ -47,6 +47,10 @@ Result<std::optional<std::string>> Reload::look(const World& world) {
                                  "program, or update its driver.";
             return Error{"notFound", "gpu", advice, "", ""};
         }
+
+        // So that the models are in as well, and the first shader saved is timed like the rest.
+        card.refresh(world);
+        return std::optional<std::string>(R"({"reload": "ready"})");
     }
 
     const double asked = platform::now();

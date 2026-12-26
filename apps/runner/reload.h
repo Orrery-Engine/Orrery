@@ -25,7 +25,8 @@ public:
         : camera(std::move(camera)), size(size), project(project), migrations(migrations) {}
 
     // Looks for saved shaders when a look is due, and gives back the line to print when there's
-    // one: the frame's time, or why a shader wouldn't compile.
+    // one: that it's ready, once, then each frame's time, or why a shader wouldn't compile. A shader
+    // saved ahead of ready may be drawn with from the start and have no line.
     Result<std::optional<std::string>> look(const World& world);
 
 private:

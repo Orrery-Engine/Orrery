@@ -32,9 +32,9 @@ const std::string shooting = "scene=Room camera=Camera size=160x90 out=shot.png"
 constexpr int writers = 8;
 // In steps of a colour channel, how far two pictures of one level may be apart on one card.
 constexpr int alike = 2;
-// In s, how long a runner gets to open its card and draw a first saved shader.
+// In s, how long a runner gets to open its card.
 constexpr double openLimit = 60;
-// In s, how long it gets to draw any later one.
+// In s, how long it gets to draw a saved shader.
 constexpr double drawLimit = 20;
 // In s, how long it prints nothing before it's taken to have said all it will. That's eight looks.
 constexpr double silence = 2;
@@ -117,19 +117,11 @@ struct Reloading : Room {
 
     void save(const std::string& text) const { std::ofstream(folder / "shaders" / "surface.slang", std::ios::binary) << text; }
 
-    // The runner says nothing when its renderer is open, so this saves until it draws one, and
-    // then waits for it to go quiet.
+    // Waits for the runner to say it can draw a saved shader.
     void ready(orrery::platform::Program& runner) const {
-        const double deadline = orrery::platform::now() + openLimit;
-        std::optional<std::string> line;
-        for (int each = 0; !line && !runner.wait(0) && orrery::platform::now() < deadline; each++) {
-            save(surface + "// ready " + std::to_string(each) + "\n");
-            line = runner.line(silence);
-        }
+        const auto line = runner.line(openLimit);
         REQUIRE(line);
-        REQUIRE(line->starts_with("{\"reload\": true"));
-        while (runner.line(silence)) {
-        }
+        REQUIRE(*line == R"({"reload": "ready"})");
     }
 };
 

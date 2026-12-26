@@ -61,8 +61,9 @@ static const char* const usage = "orrery-run <workspace> scene=<name or ID> tick
                                  "level before anything has moved. Several ticks put each one in its file's name, as shot-5.png. A\n"
                                  "capture's drawn is the ms from it being due to its pixels being in memory, and its ms goes on to\n"
                                  "its file being in place. The first one's has opening the graphics card in both.\n"
-                                 "reload looks for saved shaders four times a second, and prints a line for a frame drawn with one,\n"
-                                 "or for one that won't compile. With no graphics card for either, the exit code is 2.\n";
+                                 "reload prints a line when it's ready, then looks for saved shaders four times a second. It prints a\n"
+                                 "line for a frame drawn with one, or for one that won't compile. With no graphics card for either, the\n"
+                                 "exit code is 2.\n";
 
 // What somebody typed.
 struct Typed {
