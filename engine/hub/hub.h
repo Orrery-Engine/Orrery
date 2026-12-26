@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <deque>
 #include <filesystem>
+#include <format>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -135,6 +136,9 @@ private:
     const Migrations& migrations;
     Prefabs prefabs; // each as it was first read or made, and none changes until the hub is started again
     Commands commands;
+    // This hub's name, given beside seq, as every hub counts from 0. It's no secret. The letters in
+    // front keep orrery from reading it as a number.
+    const std::string self = std::format("hub_{:08x}", Random::fresh().next());
 
     std::mutex reconciling;   // one outside or rescan at a time, so that an older read never lands on a newer one
     mutable std::mutex guard; // over everything below

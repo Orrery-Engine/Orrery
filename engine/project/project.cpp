@@ -313,8 +313,8 @@ static Result<Ok> swapIn(const disk::path& root, const disk::path& path, const s
     temporary += ".tmp";
 
     // overwrite asks about the temporary file itself. The swap waits for all of it, or a short file
-    // would go over the good one.
-    auto written = platform::overwrite(temporary, text);
+    // would go over the good one. It empties the file before it writes, so trying again is safe.
+    auto written = patiently([&] { return platform::overwrite(temporary, text); });
     if (!written.ok()) {
         auto error = written.error();
         error.path = spelled(path);
@@ -351,6 +351,10 @@ static Result<Ok> discard(const disk::path& root, const disk::path& path) {
 
 static Result<Ok> createFolders(const disk::path& root, const disk::path& path) {
     std::error_code failed;
+    // Asked first, as create_directories takes about 3 ms to find there's nothing to make, and a save
+    // is timed. The disk is asked each time, since the folder can be deleted under us.
+    if (disk::is_directory(root / path, failed)) return Ok{};
+
     disk::create_directories(root / path, failed);
     if (failed) return refusal("invalid", path, "The folder couldn't be made. Check that no file has its name and you can write there.");
     return Ok{};

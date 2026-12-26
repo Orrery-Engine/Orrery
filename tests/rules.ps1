@@ -13,6 +13,7 @@ $reach = "$PSScriptRoot/../.github/scripts/reach.ps1"
 $owed = "$PSScriptRoot/../.github/scripts/owed.ps1"
 $red = "$PSScriptRoot/../.github/scripts/red.ps1"
 $hooks = (Resolve-Path "$PSScriptRoot/../.githooks").ProviderPath
+$root = (Resolve-Path "$PSScriptRoot/..").ProviderPath
 $scratch = Join-Path ([IO.Path]::GetTempPath()) "orrery rules $PID"
 $failures = [Collections.Generic.List[string]]::new()
 $cases = 0
@@ -108,6 +109,24 @@ function Confirm-Description($name, $description, $named) {
 function Confirm-Build($name, [string[]]$paths, $expected) {
     $said = & $builds $paths
     Confirm-That ($said -eq $expected) $name $said
+}
+
+# The paths named in a CMake file that builds.ps1 says can't change the build. A build reads whatever is named there, so
+# there should be none. A path held in a variable of the file's own can't be followed.
+function Get-Unseen($file, $text) {
+    $folder = Split-Path "$root/$file"
+    $words = ($text -replace '(?m)#.*$') -split '[\s()";]+' | Where-Object { $_ } | Select-Object -Unique
+    foreach ($word in $words) {
+        $path = $word -replace '\$\{CMAKE_CURRENT_(SOURCE|LIST)_DIR\}', $folder -replace '\$\{(CMAKE|PROJECT)_SOURCE_DIR\}', $root
+        $path = [IO.Path]::GetRelativePath($root, [IO.Path]::GetFullPath($path, $folder)).Replace('\', '/')
+        # A folder is asked about by something inside it, as builds.ps1 is only ever given files.
+        if ((& $builds $path) -eq 'false' -or (& $builds "$path/x") -eq 'false') { $path }
+    }
+}
+
+function Confirm-Unseen($name, $file, $text, $expected) {
+    $said = @(Get-Unseen $file $text)
+    Confirm-That ("$said" -ceq $expected) $name $said
 }
 
 $onGitHub = $env:GITHUB_ACTIONS
@@ -526,6 +545,21 @@ try {
             '.github/scripts/run.ps1', '.github/scripts/builds.ps1', 'a-new-folder/x.txt',
             'engine/docs/x.cpp') {
         Confirm-Build "$path builds" 'README.md', $path 'true'
+    }
+
+    $picture = 'prototypes/editor/room.png'
+    Confirm-Unseen 'a prototype named from the top of the repo is found' 'CMakeLists.txt' "copy(`${CMAKE_SOURCE_DIR}/$picture)" $picture
+    Confirm-Unseen 'a prototype named from the file''s own folder is found' 'tests/CMakeLists.txt' `
+        "copy(`"`${CMAKE_CURRENT_SOURCE_DIR}/../$picture`")" $picture
+    Confirm-Unseen 'a prototype named with no variable is found' 'tests/CMakeLists.txt' "copy(../$picture)" $picture
+    Confirm-Unseen 'a whole folder of documents is found' 'CMakeLists.txt' 'install(DIRECTORY docs)' 'docs'
+    Confirm-Unseen 'a prototype in a comment is let through' 'CMakeLists.txt' "# $picture" ''
+    Confirm-Unseen 'the engine''s own files are let through' 'CMakeLists.txt' 'copy(${CMAKE_SOURCE_DIR}/editor/ui/sample/room.png)' ''
+
+    $written = git -C $root ls-files -- CMakeLists.txt '*/CMakeLists.txt' '*.cmake' ':!prototypes'
+    Confirm-That ($written -contains 'CMakeLists.txt') 'the build''s own CMake files are found' $written
+    foreach ($file in $written) {
+        Confirm-Unseen "everything $file names can change the build" $file (Get-Content "$root/$file" -Raw) ''
     }
 
     # A build finds what libraries.yml saved only when the machine, the paths and the key are the same in both.

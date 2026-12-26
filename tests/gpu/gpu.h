@@ -9,6 +9,7 @@
 #include "project/prefab.h"
 #include "project/project.h"
 #include "render/direct3d.h"
+#include "window/window.h"
 #include "world/world.h"
 
 #include <doctest/doctest.h>
@@ -35,6 +36,16 @@ inline bool gpu() {
     using namespace orrery::render;
     static const bool here = chosen(gpus(), false).ok();
     return here;
+}
+
+
+// Whether a window can open here, having first asked SDL to leave a test's window behind the rest,
+// as one in front takes the keyboard from whoever is typing. Every skip that needs a window asks
+// this, before main. SDL copies the environment once, when possible starts it, so the setting is
+// made here, ahead of that, whichever file's skip comes first.
+inline bool screen() {
+    _putenv_s("SDL_WINDOW_ACTIVATE_WHEN_SHOWN", "0");
+    return orrery::window::Window::possible();
 }
 
 

@@ -94,7 +94,15 @@ Result<Ok> replace(const std::filesystem::path& from, const std::filesystem::pat
 Result<Ok> overwrite(const std::filesystem::path& file, std::string_view text, std::string_view ending) {
     auto refuse = [&](const char* detail) {
         auto failure = GetLastError();
-        return Error{"invalid", spell(file), detail, "", "Windows error " + std::to_string(failure)};
+        const char* code = "invalid";
+
+        // Not access denied, which a folder in the way gives, and waiting won't move that.
+        if (failure == ERROR_SHARING_VIOLATION || failure == ERROR_LOCK_VIOLATION || failure == ERROR_USER_MAPPED_FILE) {
+            code = "busy";
+            detail = "Another program has the file open. Close it there, then save again.";
+        }
+
+        return Error{code, spell(file), detail, "", "Windows error " + std::to_string(failure)};
     };
     const char* unwritten = "The file couldn't be written. Check that the disk has room and the folder takes new files.";
 

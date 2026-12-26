@@ -85,16 +85,36 @@ struct Frost {
 };
 
 
+// What the view's light on the frame is drawn with. The view is shrunk into the small one and that
+// is gathered into the squares, which the faces and the backdrop read.
+struct Light {
+    Made shrink, gather, face, spill;
+    nvrhi::SamplerHandle sampler;
+    Layer small, squares;
+    nvrhi::BindingSetHandle between;
+    nvrhi::BindingSetHandle onFace, onBackdrop; // the squares, as each of the two pipelines reads them
+
+    // Made for a picture by light::fit.
+    nvrhi::BindingSetHandle behind;
+};
+
+
 // What a callback in Dear ImGui's list has to draw with, while a frame's work is written down.
 struct Stage {
     nvrhi::ICommandList& commands;
     const Layer& picture;
     const Shade& shade;
     const Frost& frost;
+    const Light& light;
 };
 
 // The one in use. Only a callback may ask.
 const Stage& stage();
+
+
+// What a pipeline reads when that's some push constants of this many bytes, a layer and a sampler.
+// Nothing when the card can't make it.
+nvrhi::BindingSetHandle reads(nvrhi::IDevice& device, const Made& made, const Layer& layer, nvrhi::ISampler* sampler, size_t bytes);
 
 
 // The part of a picture that a command of Dear ImGui's may draw in.
@@ -131,3 +151,15 @@ Result<card::Frost> make(nvrhi::IDevice& device, render::Shaders& shaders, nvrhi
 bool fit(nvrhi::IDevice& device, card::Frost& frost, const card::Layer& picture);
 
 } // namespace orrery::ui::glass
+
+
+namespace orrery::ui::light {
+
+// Makes the pipelines that the view's light is drawn with, and the squares.
+Result<card::Light> make(nvrhi::IDevice& device, render::Shaders& shaders, nvrhi::ISampler* sampler);
+
+
+// Reads the light from this picture from now on. Gives back whether the card could.
+bool fit(nvrhi::IDevice& device, card::Light& light, const card::Layer& picture);
+
+} // namespace orrery::ui::light
