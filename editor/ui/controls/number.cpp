@@ -6,6 +6,7 @@
 #include "ui/text.h"
 #include "ui/typing.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <format>
@@ -13,9 +14,6 @@
 #include <system_error>
 
 namespace orrery::ui {
-
-// How far the pointer goes across before a press is a drag, in the page's pixels.
-constexpr float slack = 3;
 
 // The height of the line the number is on, the space from it to the field's side, and the space
 // between the number and its unit.
@@ -25,6 +23,15 @@ constexpr float apart = 6;
 
 // As wide as a figure, which a hyphen isn't, so that a column of numbers stays straight.
 constexpr const std::string_view minus = "\u2212";
+
+// From here up and from here down, exact writes a number with an e, as JavaScript does. Between
+// them it takes 30 characters at the most.
+constexpr double huge = 1e21;
+constexpr double tiny = 1e-6;
+constexpr size_t longest = 40;
+
+// How many figures stand between the commas of a large number.
+constexpr size_t thousands = 3;
 
 // The number in hand. There's one pointer, so there's never a second.
 static Grip grip;
@@ -37,6 +44,16 @@ double number::dragged(double from, float across, const Measure& measure) {
 }
 
 
+// Puts the real minus sign in for the hyphen.
+static std::string signs(std::string words) {
+    if (words.front() == '-') {
+        words.replace(0, 1, minus);
+    }
+
+    return words;
+}
+
+
 std::string number::written(double value) {
     std::string words = std::format("{:.2f}", value);
     words.erase(words.find_last_not_of('0') + 1);
@@ -44,11 +61,39 @@ std::string number::written(double value) {
         words.pop_back();
     }
 
-    if (words == "-0") {
+    return words == "-0" ? "0" : signs(words);
+}
+
+
+std::string number::exact(double value) {
+    double size = std::abs(value);
+    if (size == 0) {
         return "0";
     }
-    if (words.front() == '-') {
-        words.replace(0, 1, minus);
+    if (size >= huge || size < tiny) {
+        return signs(std::format("{}", value));
+    }
+
+    // The fewest figures that read back as the same number.
+    char figures[longest];
+    auto end = std::to_chars(figures, figures + longest, value, std::chars_format::fixed).ptr;
+    return signs(std::string(figures, end));
+}
+
+
+// Takes a comma for the point, where it can't be there to part thousands. With three figures after
+// it and something other than 0 before, it could be either, and it's left for read to refuse.
+static std::string pointed(std::string words) {
+    size_t comma = words.find(',');
+    bool alone = words.find_first_of(",.", comma + 1) == std::string::npos && words.find('.') == std::string::npos;
+    if (comma == std::string::npos || !alone) {
+        return words;
+    }
+
+    size_t end = std::min(words.find_first_not_of("0123456789", comma + 1), words.size());
+    bool nought = words.substr(0, comma).find_first_not_of("-0") == std::string::npos;
+    if (nought || end - comma - 1 != thousands) {
+        words[comma] = '.';
     }
 
     return words;
@@ -74,6 +119,7 @@ std::optional<double> number::read(std::string words, const Measure& measure) {
     } else if (words.starts_with("+") && !words.starts_with("+-")) {
         words.erase(0, 1);
     }
+    words = pointed(words);
 
     double value = 0;
     const char* end = words.data() + words.size();
@@ -108,15 +154,19 @@ static Hold hold(const Pen& pen, const char* name, const Box& box, double value,
         grip = {.from = value, .last = value};
     }
 
-    if (held) {
+    if (held && control::dropped()) {
+        hold.change = grip.give(grip.from);
+    } else if (held) {
         const ImGuiIO& io = ImGui::GetIO();
         float across = (io.MousePos.x - io.MouseClickedPos[ImGuiMouseButton_Left].x) / pen.scale;
 
-        if (std::abs(across) >= slack) {
+        if (std::abs(across) >= look::slack) {
             grip.moved = true;
         }
         if (grip.moved) {
             hold.change = grip.give(number::dragged(grip.from, across, measure));
+        } else {
+            typing::expect();
         }
     }
 
@@ -148,25 +198,25 @@ std::optional<Change> number::draw(const Pen& pen, const char* name, const Box& 
         end -= apart;
     }
 
-    std::string shown = written(value) + measure.mark;
+    std::string shown = (typing::open(name) ? exact(value) : written(value)) + measure.mark;
     typing::Slot slot{
         .box = box,
         .room = {start, top, end - start, line},
         .style = body,
         .colour = pen.look.ink,
         .right = true,
+        .whole = true,
     };
     auto words = typing::line(pen, name, slot, shown);
 
-    // A number that's shown as 0.12 can be 0.125, and stays so when the text comes back to 0.12.
-    if (words.done && words.words != shown) {
+    if (words.done) {
         auto number = read(words.words, measure);
         if (number && *number != value) {
             held.change = Change{*number, true};
         }
     }
 
-    if (typing::active(name)) {
+    if (typing::open(name)) {
         control::ring(pen, box);
     }
 

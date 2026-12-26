@@ -14,6 +14,34 @@ namespace orrery::ui {
 static bool finished = false;
 
 
+// Whether an input came from the keyboard.
+static bool keyed(const ImGuiInputEvent& event) { return event.Type == ImGuiInputEventType_Key || event.Type == ImGuiInputEventType_Text; }
+
+
+// Brings what the pointer did to the front of the queue, as far as the button's next change, and
+// gives back how many inputs that is. The keys wait behind it for the line that the button's press
+// is going to open, or for where it leaves the caret.
+static int released(ImVector<ImGuiInputEvent>& events) {
+    ImVector<ImGuiInputEvent> pointer;
+    ImVector<ImGuiInputEvent> later;
+    bool changed = false;
+
+    for (const ImGuiInputEvent& event : events) {
+        bool first = !changed && !keyed(event);
+        (first ? pointer : later).push_back(event);
+        changed = changed || event.Type == ImGuiInputEventType_MouseButton;
+    }
+
+    int count = pointer.Size;
+    for (const ImGuiInputEvent& event : later) {
+        pointer.push_back(event);
+    }
+    events.swap(pointer);
+
+    return count;
+}
+
+
 // How many inputs from the front of the queue one frame can answer: a key's press and what it
 // types, and never a second key's. Dear ImGui puts keys pressed together in one frame, where a line
 // answers only one of them, and a key pressed along with Tab would reach the line that's being
@@ -48,9 +76,26 @@ static int answered(const ImVector<ImGuiInputEvent>& events) {
         if (press && !finished && typing::busy() && (index > 0 || typing::outside())) {
             return index;
         }
+
+        // What comes after a press may have to wait for its release, which is only known once the
+        // control under it has had a frame.
+        if (press) {
+            return index + 1;
+        }
     }
 
     return events.Size;
+}
+
+
+bool queue::waiting() {
+    for (const ImGuiInputEvent& event : ImGui::GetCurrentContext()->InputEventsQueue) {
+        if (!typing::pressed() || !keyed(event)) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 
@@ -60,7 +105,10 @@ void queue::begin() {
     ImVector<ImGuiInputEvent>& events = ImGui::GetCurrentContext()->InputEventsQueue;
 
     bool moving = typing::moving();
-    int ready = moving ? 0 : answered(events);
+    int ready = 0;
+    if (!moving) {
+        ready = typing::pressed() ? released(events) : answered(events);
+    }
 
     ImVector<ImGuiInputEvent> later;
     for (int index = ready; index < events.Size; index++) {
@@ -68,8 +116,20 @@ void queue::begin() {
     }
     events.resize(ready);
 
+    // Whether the line or the control that was used last is still being drawn.
+    ImGuiContext& imgui = *ImGui::GetCurrentContext();
+    bool kept = imgui.NavIdIsAlive;
+
     typing::begin();
     ImGui::NewFrame();
+
+    // With no caret anywhere Dear ImGui has Tab open the line that was used last, which is the one
+    // that Enter has just shut, with the caret at its end. This turns it into a Tab from there to
+    // the next. It leans on NewFrame asking for a direction of 0 and on the answer being looked for
+    // while the frame is drawn.
+    if (imgui.NavMoveSubmitted && imgui.NavTabbingDir == 0 && kept) {
+        imgui.NavTabbingDir = 1;
+    }
 
     // Nothing is ahead of the press but the line that it finishes.
     bool press = !later.empty() && later[0].Type == ImGuiInputEventType_MouseButton;

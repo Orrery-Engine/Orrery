@@ -97,11 +97,14 @@ static void ask(Sheet& sheet, bool open) {
 // What this is, what there is to try now, and what Space does.
 static void top(const Pen& pen, float y, float width, const Sheet& sheet) {
     std::string name = "Sample.";
-    std::string shut = "Try the Lamp's values, Space and Ctrl+K.";
-    std::string works = sheet.asking ? "Esc shuts the command box." : shut;
+    // The long way of saying it, and the short one for where that doesn't fit.
+    std::string all = "Drag a number, or click it to type. Ctrl+K opens the command box.";
+    std::string some = "Drag a number, or click it to type.";
+    if (sheet.asking) {
+        all = "This box doesn't run anything yet. Esc shuts it.";
+        some = "Esc shuts this box.";
+    }
     float then = look::side + text::width(strong, name) + space;
-    text::draw(pen, strong, look::side, y, bar, pen.look.ink, name);
-    text::draw(pen, body, then, y, bar, pen.look.dim, works);
 
     std::string key = "Space";
     std::string starts = "moves the picture";
@@ -112,8 +115,15 @@ static void top(const Pen& pen, float y, float width, const Sheet& sheet) {
     float wide = beside + keyed + after + words + beside;
 
     Box box{width - look::gap - wide, y + (bar - pill) / 2, wide, pill};
-    // A narrow window has no room for both, and the words have said that Space does something.
-    if (box.x < then + text::width(body, works) + look::side) {
+    // The words come first, and a narrow window has no room for the pill.
+    float room = width - look::side - then;
+    float left = box.x - look::side - then;
+    bool pilled = text::width(body, some) <= left;
+    const std::string& works = text::width(body, all) <= (pilled ? left : room) ? all : some;
+
+    text::draw(pen, strong, look::side, y, bar, pen.look.ink, name);
+    text::draw(pen, body, then, y, bar, pen.look.dim, text::fit(body, works, room));
+    if (!pilled) {
         return;
     }
 

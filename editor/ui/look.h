@@ -332,6 +332,9 @@ inline constexpr float wide = 14, round = 8, tight = 6;
 // The space between panels, and the space at a panel's sides.
 inline constexpr float gap = 8, side = 16;
 
+// How far the pointer goes across before a press is a drag.
+inline constexpr float slack = 3;
+
 // How long movements last, in milliseconds: something sliding to a new place, and a colour fading.
 inline constexpr float slide = 200, fade = 150;
 

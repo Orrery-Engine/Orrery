@@ -39,10 +39,14 @@ struct Current {
     float scroll = 0;
 
     // Whether the pointer is still down from a press in the line, what that press took, and how
-    // many presses it came after.
+    // many presses it was one of.
     bool held = false;
     Span pressed;
     int clicks = 0;
+
+    // Whether that press takes all the words, and whether it does so only until it's a drag.
+    bool whole = false;
+    bool opening = false;
 
     // When the caret last moved, and where from and to. It stays lit for a while after that.
     double moved = 0;
@@ -58,9 +62,14 @@ struct Left {
     std::string words;
     Span caret;
     bool edited = false;
+    ImGuiID place = 0; // where Tab goes on from
 };
 
 static Left left;
+
+// Whether a control has said, since the frame began, that a button is down on it which may put the
+// caret in a line.
+static bool expected = false;
 
 // How long the caret is lit, and when it wants its next frame.
 static double half = 0;
@@ -71,6 +80,19 @@ bool typing::active(const char* name) { return ImGui::GetActiveID() == ImGui::Ge
 
 
 bool typing::busy() { return now.id != 0 && ImGui::GetActiveID() == now.id; }
+
+
+bool typing::open(const char* name) {
+    ImGuiID id = ImGui::GetID(name);
+    // Leans on this being the item that's activated in the frame, and on InputTextEx taking its
+    // words from whoever draws it in that frame alone.
+    bool given = ImGui::GetCurrentContext()->NavActivateId == id;
+
+    return active(name) || given || left.id == id;
+}
+
+
+void typing::expect() { expected = true; }
 
 
 void typing::focus(ImGuiID id, bool keep) {
@@ -91,12 +113,14 @@ void typing::leave() {
         left = {now.id, state->TextA.Data, now.caret, ImGui::GetCurrentContext()->ActiveIdHasBeenEditedBefore};
     }
 
+    left.place = ImGui::GetCurrentContext()->NavId;
     ImGui::ClearActiveID();
 }
 
 
 void typing::back() {
     ImGui::ClearActiveID();
+    ImGui::GetCurrentContext()->NavId = left.place;
     if (left.id) {
         focus(left.id);
     }
@@ -135,6 +159,9 @@ bool typing::moving() {
 }
 
 
+bool typing::pressed() { return expected || (busy() && now.held); }
+
+
 bool typing::outside() {
     ImVec2 pointer = ImGui::GetIO().MousePos;
     bool across = pointer.x >= now.box.x && pointer.x < now.box.right();
@@ -146,6 +173,7 @@ bool typing::outside() {
 
 void typing::begin() {
     now.fresh = false;
+    expected = false;
     next.reset();
 
     // Whatever took the caret out, the line starts afresh if it gets it back.
@@ -217,11 +245,12 @@ static void enter(ImGuiInputTextState& state, ImGuiID id, const char* name) {
 // Dear ImGui has already moved its caret for the pointer, by its own widths. This puts it where the
 // pointer is by ours, which is this far across from the first letter in the page's pixels. Leans on
 // InputTextEx doing it before it returns, and not in the next frame.
-static void point(ImGuiInputTextState& state, Style style, const std::string& words, float x) {
+static void point(const Pen& pen, ImGuiInputTextState& state, const Slot& slot, const std::string& words, float x) {
     const ImGuiIO& io = ImGui::GetIO();
+    Style style = slot.style;
 
     auto taken = [&]() -> Span {
-        if (now.clicks > 2) {
+        if (now.clicks > 2 || now.whole) {
             return {0, int(words.size())};
         }
 
@@ -238,13 +267,29 @@ static void point(ImGuiInputTextState& state, Style style, const std::string& wo
     if (io.MouseClicked[ImGuiMouseButton_Left] && ImGui::IsItemHovered()) {
         now.held = true;
         now.clicks = io.KeyShift ? 1 : io.MouseClickedCount[ImGuiMouseButton_Left];
+
+        // The press that puts the caret in takes everything, so that typing writes over it, unless
+        // it turns out to be a drag across some of the letters.
+        now.opening = now.fresh && now.clicks == 1;
+        bool beside = x < 0 || x > text::width(style, words);
+        now.whole = slot.whole && !io.KeyShift && (now.clicks == 2 || beside);
+
         // With Shift the selection goes on from where it was begun.
         int begun = std::max(now.caret.from, 0);
         now.pressed = io.KeyShift ? Span{begun, begun} : taken();
     }
 
-    now.held = now.held && io.MouseDown[ImGuiMouseButton_Left];
     if (!now.held) {
+        return;
+    }
+    // The frame that hears the release goes on, as a slow one hears the pointer's last move in it.
+    now.held = io.MouseDown[ImGuiMouseButton_Left];
+
+    // Measured on the screen, as a long line scrolls under the pointer when it's all taken.
+    float across = (io.MousePos.x - io.MouseClickedPos[ImGuiMouseButton_Left].x) / pen.scale;
+    now.opening = now.opening && std::abs(across) < look::slack;
+    if (now.opening) {
+        state.SetSelection(0, int(words.size()));
         return;
     }
 
@@ -325,14 +370,16 @@ typing::Line typing::line(const Pen& pen, const char* name, const Slot& slot, co
     ImGuiInputTextState* state = ImGui::GetActiveID() == id ? ImGui::GetInputTextState(id) : nullptr;
     if (!state) {
         const std::string& shown = done ? heard : given;
-        float wide = text::width(slot.style, shown);
+        std::string fits = text::fit(slot.style, shown, room.w);
+        float wide = text::width(slot.style, fits);
+        float start = slot.right ? room.right() - wide : room.x;
+        // Only where there's no room for the dots alone.
         bool over = wide > room.w;
-        float start = slot.right && !over ? room.right() - wide : room.x;
 
         if (over) {
             pen.list->PushClipRect(pen.low(room), pen.high(room), true);
         }
-        text::draw(pen, slot.style, start, room.y, room.h, slot.colour, shown);
+        text::draw(pen, slot.style, start, room.y, room.h, slot.colour, fits);
         if (over) {
             pen.list->PopClipRect();
         }
@@ -353,7 +400,7 @@ typing::Line typing::line(const Pen& pen, const char* name, const Slot& slot, co
     float over = text::width(slot.style, heard) - room.w;
     bool against = slot.right && over < 0;
     float start = against ? room.x - over : room.x - now.scroll;
-    point(*state, slot.style, heard, ImGui::GetIO().MousePos.x / pen.scale - start);
+    point(pen, *state, slot, heard, ImGui::GetIO().MousePos.x / pen.scale - start);
 
     Span caret{state->GetCursorPos(), state->GetCursorPos()};
     if (state->HasSelection()) {

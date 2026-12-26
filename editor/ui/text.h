@@ -35,6 +35,11 @@ float until(Style style, const std::string& words, int byte);
 int at(Style style, const std::string& words, float x);
 
 
+// The words, or as many of their letters as go in this much room with three dots after them. It's
+// the dots alone when there's room for nothing else.
+std::string fit(Style style, const std::string& words, float room);
+
+
 // From the top of the tallest letter to the foot of the lowest, which is how tall a caret is.
 float tall(Style style);
 

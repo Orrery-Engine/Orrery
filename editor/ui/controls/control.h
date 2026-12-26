@@ -55,6 +55,11 @@ ImU32 mix(ImU32 from, ImU32 to, float part);
 bool press(const Pen& pen, const char* name, const Box& box);
 
 
+// Whether Esc was pressed in the middle of a drag, asked by the control that's held and straight
+// after its press. It lets go of the control then, though the button is still down.
+bool dropped();
+
+
 // Whether the pointer is over a box that takes typing, where a press is for the line in it and
 // press can't be asked.
 bool pointed(const Pen& pen, const Box& box);

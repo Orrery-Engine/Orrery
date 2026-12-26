@@ -164,6 +164,32 @@ int text::at(Style style, const std::string& words, float x) {
 }
 
 
+std::string text::fit(Style style, const std::string& words, float room) {
+    if (width(style, words) <= room) {
+        return words;
+    }
+
+    const std::string dots = "\u2026";
+    float left = room - width(style, dots);
+    float sum = 0;
+    const char* next = words.c_str();
+
+    for (float advance : advances(style, words)) {
+        sum += advance / scale;
+        if (sum > left) {
+            break;
+        }
+
+        unsigned letter = 0;
+        next += ImTextCharFromUtf8(&letter, next, nullptr);
+    }
+
+    std::string kept = words.substr(0, size_t(next - words.c_str()));
+    kept.erase(kept.find_last_not_of(' ') + 1);
+    return kept + dots;
+}
+
+
 float text::tall(Style style) {
     auto height = directwrite::height(*faces[style]);
 

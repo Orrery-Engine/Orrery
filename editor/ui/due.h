@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ui/input.h"
+#include "ui/queue.h"
 
 #include <algorithm>
 #include <optional>
@@ -52,7 +53,7 @@ struct Due {
     }
 
     // Whether what was heard still has frames coming to it.
-    bool unsettled() const { return left > 0 || input::waiting(); }
+    bool unsettled() const { return left > 0 || queue::waiting(); }
 
     // How many seconds are left until the next frame, this long after the last one. Nought is now,
     // and none is not until something's heard.

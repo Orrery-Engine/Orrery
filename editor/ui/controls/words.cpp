@@ -10,13 +10,13 @@ namespace orrery::ui {
 // The height of the line the words are on, which fits the largest style, and the space from them to
 // each side of the field.
 constexpr float line = 24;
-constexpr float side = 8;
+constexpr float side = 3;
 
 
 std::optional<std::string> words::draw(const Pen& pen, const char* name, const Box& box, Style style, const std::string& value) {
     ImGui::PushID(name);
 
-    bool lit = typing::active(name) || control::pointed(pen, box);
+    bool lit = typing::open(name) || control::pointed(pen, box);
     float brightness = motion::ease(ImGui::GetID("lit"), lit, look::fade);
     pen.fill(box, look::round, control::mix(0, pen.look.fill, brightness));
 
@@ -28,7 +28,7 @@ std::optional<std::string> words::draw(const Pen& pen, const char* name, const B
     };
     auto written = typing::line(pen, name, slot, value);
 
-    if (typing::active(name)) {
+    if (typing::open(name)) {
         control::ring(pen, box);
     }
 

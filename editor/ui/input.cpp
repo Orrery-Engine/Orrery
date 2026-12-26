@@ -183,7 +183,4 @@ window::Pointer input::pointer() {
     }
 }
 
-
-bool input::waiting() { return !ImGui::GetCurrentContext()->InputEventsQueue.empty(); }
-
 } // namespace orrery::ui

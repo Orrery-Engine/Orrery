@@ -21,6 +21,7 @@ struct Slot {
     Style style = body;
     ImU32 colour = 0;
     bool right = false; // whether the words stand against the room's right side
+    bool whole = false; // whether a double click, or a press beside the words, takes all of them
 };
 
 
@@ -41,13 +42,24 @@ bool active(const char* name);
 bool busy();
 
 
+// Whether a line shows what's being typed: it has the caret or is given it in this frame, or it
+// waits for a popup to give it back.
+bool open(const char* name);
+
+
+// Says that a button is down which puts the caret in a line if it's let go where it is. Whatever's
+// typed meanwhile is for that line, and waits.
+void expect();
+
+
 // Puts the caret in a line from the next frame, with everything selected, or where it was last if
 // it's to be kept.
 void focus(ImGuiID id, bool keep = false);
 
 
 // Takes the caret out of the line that has it, for a popup. What was typed isn't finished: the line
-// goes on showing it, and back puts the caret in again with the same letters selected.
+// goes on showing it, and back puts the caret in again with the same letters selected. With no such
+// line, back has Tab go on from where it was.
 void leave();
 void back();
 
@@ -76,9 +88,11 @@ std::optional<double> rest();
 
 
 // For queue, which starts the frames. moving is whether the caret is on its way to a line that
-// can't hear every key yet. outside is whether the pointer is off the line that has the caret.
+// can't hear every key yet. pressed is whether a button is down that has yet to say where the caret
+// goes. outside is whether the pointer is off the line that has the caret.
 // begin says that a frame is starting, and end takes the caret out and finishes what was typed.
 bool moving();
+bool pressed();
 bool outside();
 void begin();
 void end();

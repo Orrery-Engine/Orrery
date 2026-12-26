@@ -54,7 +54,10 @@ std::optional<Change> slider::draw(const Pen& pen, const char* name, const Box& 
     if (ImGui::IsItemActivated()) {
         grip = {.from = value, .last = value};
     }
-    if (held) {
+    if (held && control::dropped()) {
+        held = false;
+        change = grip.give(grip.from);
+    } else if (held) {
         float across = ImGui::GetIO().MousePos.x / pen.scale - box.x;
         change = grip.give(slider::value(across / box.w, measure));
     }

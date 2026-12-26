@@ -26,7 +26,7 @@ struct Sheet {
     bool animated = true;       // whether Windows has its animations turned on
     std::optional<bool> chosen; // whether things move, once a person has said
     std::string time;           // what a change is put down to, as 14:32:07
-    double blink = 0;           // seconds a caret is lit and then dark, or 0 for one that stays lit
+    double blink = 0;           // seconds a caret stays lit, and then as long again dark, or 0 for always lit
 };
 
 

@@ -26,8 +26,13 @@ constexpr float after = 12;
 constexpr float beside = 10;
 constexpr float gap = 4;
 
+// In a narrow view the words have a line of their own over the buttons. The space over that line,
+// and how much taller it makes the bar.
+constexpr float over = 7;
+constexpr float taller = 22;
 
-std::optional<bool> quiet::draw(const Pen& pen, const Box& view, float height) {
+
+std::optional<bool> quiet::draw(const Pen& pen, const Box& view, float window) {
     const std::string words = "Windows has animations turned off.";
     const std::string show = "Show movement";
     const std::string keep = "Keep still";
@@ -37,24 +42,23 @@ std::optional<bool> quiet::draw(const Pen& pen, const Box& view, float height) {
     float buttons = first + gap + second + gap;
     float said = before + text::width(fine, words) + after;
 
-    // A narrow view has no room for the words, and the buttons can be understood without them.
     bool narrow = said + buttons > view.w - 2 * look::gap;
-    float lead = narrow ? gap : said;
-    float width = lead + buttons;
+    float width = narrow ? std::max(said, gap + buttons) : said + buttons;
+    float height = narrow ? bar + taller : bar;
 
-    float foot = std::min(view.bottom(), height - look::gap) - under;
-    Box box{view.x + (view.w - width) / 2, foot - bar, width, bar};
+    float foot = std::min(view.bottom(), window - look::gap) - under;
+    Box box{view.x + (view.w - width) / 2, foot - height, width, height};
 
     shadow::draw(pen, box, bar / 2, pen.look.floating);
     pen.fill(box, bar / 2, pen.look.raised);
     // The line on its edge falls inside it, and the fill has covered that.
     shadow::draw(pen, box, bar / 2, pen.look.floating.first(1));
 
-    if (!narrow) {
-        text::draw(pen, fine, box.x + before, box.y + (bar - line) / 2, line, pen.look.dim, words);
-    }
+    float down = narrow ? over : (bar - line) / 2;
+    text::draw(pen, fine, box.x + before, box.y + down, line, pen.look.dim, words);
 
-    Box yes{box.x + lead, box.y + (bar - button) / 2, first, button};
+    // Against the right side, where they are when the words are beside them.
+    Box yes{box.right() - buttons, foot - (bar + button) / 2, first, button};
     Box no{yes.right() + gap, yes.y, second, button};
     float top = yes.y + (button - line) / 2;
     std::optional<bool> chosen;
