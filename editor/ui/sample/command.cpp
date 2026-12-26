@@ -160,8 +160,12 @@ static std::string ask(const Pen& pen, const Box& box, float end, const std::str
     }
     std::string words = typing::line(pen, field, slot, asked).words;
 
-    // The typing goes on whatever else is pressed, once the press is let go.
-    if (!typing::active(field) && !ImGui::GetIO().MouseDown[ImGuiMouseButton_Left]) {
+    // The typing goes on whatever else is pressed, once the press is let go. Dear ImGui keeps the
+    // caret out of every line until then, so the keys wait too.
+    bool active = typing::active(field);
+    if (!active && ImGui::GetIO().MouseDown[ImGuiMouseButton_Left]) {
+        typing::expect();
+    } else if (!active) {
         typing::focus(ImGui::GetID(field), true);
     }
 

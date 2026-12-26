@@ -3,6 +3,7 @@
 
 #include "ui/look.h"
 #include "ui/shadow.h"
+#include "ui/typing.h"
 
 #include <imgui_internal.h>
 
@@ -68,7 +69,12 @@ bool control::press(const Pen& pen, const char* name, const Box& box) {
     ImGui::SetCursorScreenPos(low);
     // Dear ImGui is told that it counts for the keyboard, so that Tab goes on from the last one
     // pressed. Tab doesn't stop at one, as nothing can be typed in it.
-    return ImGui::InvisibleButton(name, {high.x - low.x, high.y - low.y}, ImGuiButtonFlags_EnableNav);
+    bool pressed = ImGui::InvisibleButton(name, {high.x - low.x, high.y - low.y}, ImGuiButtonFlags_EnableNav);
+    if (ImGui::IsItemActive()) {
+        typing::hold();
+    }
+
+    return pressed;
 }
 
 

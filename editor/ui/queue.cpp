@@ -18,6 +18,33 @@ static bool finished = false;
 static bool keyed(const ImGuiInputEvent& event) { return event.Type == ImGuiInputEventType_Key || event.Type == ImGuiInputEventType_Text; }
 
 
+// Whether a key is Ctrl, Shift or Alt. Each comes twice, once as itself and once as a flag.
+static bool modifier(ImGuiKey key) { return (key & ImGuiMod_Mask_) || ImGui::IsLRModKey(key); }
+
+
+// Drops what was typed ahead of the button's release, all but Escape. Ctrl and its like stay, as
+// they do nothing by themselves and can still be down afterwards, and so does a key let go, which
+// could have been pressed before the button was.
+static void drop(ImVector<ImGuiInputEvent>& events) {
+    ImVector<ImGuiInputEvent> kept;
+    bool down = true;
+
+    for (const ImGuiInputEvent& event : events) {
+        bool key = event.Type == ImGuiInputEventType_Key;
+        bool stays = key && (!event.Key.Down || event.Key.Key == ImGuiKey_Escape || modifier(event.Key.Key));
+
+        if (!down || !keyed(event) || stays) {
+            kept.push_back(event);
+        }
+        if (event.Type == ImGuiInputEventType_MouseButton && !event.MouseButton.Down) {
+            down = false;
+        }
+    }
+
+    events.swap(kept);
+}
+
+
 // Brings what the pointer did to the front of the queue, as far as the button's next change, and
 // gives back how many inputs that is. The keys wait behind it for the line that the button's press
 // is going to open, or for where it leaves the caret.
@@ -62,11 +89,8 @@ static int answered(const ImVector<ImGuiInputEvent>& events) {
                 return index;
             }
 
-            // Ctrl, Shift and Alt come ahead of the key they go with, and each comes twice, once as
-            // itself and once as a flag.
-            ImGuiKey key = event.Key.Key;
-            bool modifier = (key & ImGuiMod_Mask_) || ImGui::IsLRModKey(key);
-            pressed = event.Key.Down && !modifier;
+            // Ctrl, Shift and Alt come ahead of the key they go with.
+            pressed = event.Key.Down && !modifier(event.Key.Key);
         }
 
         // A press outside the line that's being typed in waits for that line to be finished.
@@ -103,6 +127,10 @@ void queue::begin() {
     // The queue is Dear ImGui's own. This leans on NewFrame reading it once, from the front, and
     // leaving in it what it hasn't got to.
     ImVector<ImGuiInputEvent>& events = ImGui::GetCurrentContext()->InputEventsQueue;
+
+    if (typing::holding()) {
+        drop(events);
+    }
 
     bool moving = typing::moving();
     int ready = 0;

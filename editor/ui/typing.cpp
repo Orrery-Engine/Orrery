@@ -71,6 +71,9 @@ static Left left;
 // caret in a line.
 static bool expected = false;
 
+// Whether a control has had the button down on it since the button went down.
+static bool held = false;
+
 // How long the caret is lit, and when it wants its next frame.
 static double half = 0;
 static std::optional<double> next;
@@ -93,6 +96,9 @@ bool typing::open(const char* name) {
 
 
 void typing::expect() { expected = true; }
+
+
+void typing::hold() { held = true; }
 
 
 void typing::focus(ImGuiID id, bool keep) {
@@ -162,6 +168,12 @@ bool typing::moving() {
 bool typing::pressed() { return expected || (busy() && now.held); }
 
 
+bool typing::holding() {
+    // It goes on after Escape has made the control let go, until the button is up.
+    return held && !pressed() && ImGui::GetIO().MouseDown[ImGuiMouseButton_Left];
+}
+
+
 bool typing::outside() {
     ImVec2 pointer = ImGui::GetIO().MousePos;
     bool across = pointer.x >= now.box.x && pointer.x < now.box.right();
@@ -174,6 +186,7 @@ bool typing::outside() {
 void typing::begin() {
     now.fresh = false;
     expected = false;
+    held = held && ImGui::GetIO().MouseDown[ImGuiMouseButton_Left];
     next.reset();
 
     // Whatever took the caret out, the line starts afresh if it gets it back.

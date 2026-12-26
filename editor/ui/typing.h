@@ -52,6 +52,11 @@ bool open(const char* name);
 void expect();
 
 
+// Says that a button is down on a control. Unless expect is said too, whatever's typed before it's
+// let go is for nobody and is dropped, or a Tab would open a field in the middle of a drag.
+void hold();
+
+
 // Puts the caret in a line from the next frame, with everything selected, or where it was last if
 // it's to be kept.
 void focus(ImGuiID id, bool keep = false);
@@ -89,10 +94,12 @@ std::optional<double> rest();
 
 // For queue, which starts the frames. moving is whether the caret is on its way to a line that
 // can't hear every key yet. pressed is whether a button is down that has yet to say where the caret
-// goes. outside is whether the pointer is off the line that has the caret.
-// begin says that a frame is starting, and end takes the caret out and finishes what was typed.
+// goes, and holding is whether one is down on a control that takes no typing. outside is whether
+// the pointer is off the line that has the caret. begin says that a frame is starting, and end
+// takes the caret out and finishes what was typed.
 bool moving();
 bool pressed();
+bool holding();
 bool outside();
 void begin();
 void end();

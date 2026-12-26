@@ -102,7 +102,7 @@ struct Bench {
     static constexpr Spot first{50, 24}, slider{60, 64}, second{50, 104}, label{100, 144}, nowhere{350, 180};
 
     // Where the number in the first field ends, and where the name starts.
-    static constexpr float end = 102, start = 13;
+    static constexpr float end = 102, start = 15;
 
     double one = 1, other = 2, slid = 40;
     std::string called = "Old brass lamp";
@@ -374,6 +374,15 @@ TEST_CASE("the command box opens with the caret in it, empty each time" * doctes
 }
 
 
+TEST_CASE("keys typed in the command box while the button is down wait for its release" * doctest::skip(!gpu())) {
+    // On the box's own line, on the box below it, and beside the box.
+    for (const char* spot : {"point 900 152\n", "point 900 400\n", "point 300 900\n"}) {
+        INFO(spot);
+        CHECK(written(sheet(std::string("key Ctrl+K\n") + spot + "press\nrush g r\nrelease\nrush i\n")) == "command: gri|");
+    }
+}
+
+
 TEST_CASE("a caret that blinks draws two frames a second" * doctest::skip(!gpu())) {
     // Typed in, as a number that's only been clicked has everything selected and shows no caret.
     const std::string typed = lumens + click + "type 7\nwait 1000\n";
@@ -628,6 +637,67 @@ TEST_CASE("keys typed before the button is let go wait for the field to open") {
         bench.button(false);
         CHECK(bench.text() == "name: Door|");
     }
+}
+
+
+TEST_CASE("nothing typed during a drag lands in a field") {
+    Bench bench;
+
+    SUBCASE("on a field, with the keys ahead of the first movement") {
+        bench.press(Bench::first);
+        bench.type("5");
+        bench.tap(ImGuiKey_Tab);
+        bench.type("6");
+        bench.settle();
+        bench.point({70, 24});
+        bench.settle();
+        CHECK(bench.one == 1.2);
+    }
+    SUBCASE("on a field, with the keys after it") {
+        bench.press(Bench::first);
+        bench.point({70, 24});
+        bench.settle();
+        bench.tap(ImGuiKey_Tab);
+        bench.type("6");
+    }
+    SUBCASE("on the slider") {
+        bench.press(Bench::slider);
+        bench.settle();
+        bench.tap(ImGuiKey_Tab);
+        bench.type("6");
+    }
+    SUBCASE("on a field, after Escape and before the button is let go") {
+        bench.press(Bench::first);
+        bench.point({70, 24});
+        bench.settle();
+        bench.tap(ImGuiKey_Escape);
+        bench.tap(ImGuiKey_Tab);
+        bench.type("6");
+    }
+
+    bench.settle();
+    CHECK_FALSE(queue::waiting());
+    bench.button(false);
+    CHECK(bench.text() == "");
+    bench.tap(ImGuiKey_Enter);
+    bench.settle();
+    CHECK(bench.one != 6);
+    CHECK(bench.other == 2);
+}
+
+
+TEST_CASE("keys typed straight after a drag is let go are all answered") {
+    Bench bench;
+    bench.press(Bench::slider);
+    bench.settle();
+
+    // All in one frame, with one key too early.
+    bench.type("6");
+    bench.button(false);
+    bench.tap(ImGuiKey_Tab);
+    bench.type("7");
+    CHECK(bench.text() == "other: 7|");
+    CHECK(bench.slid == 50);
 }
 
 
