@@ -15,9 +15,9 @@ The director decides what Orrery is and has the last word on anything in it.
 
 Claude, in the main session, is the chief engineer. The chief engineer holds the plan, chooses which department gets each job, and is the only one who talks to the director.
 
-Each job has a department head. The head decides who builds it, reads what comes back, and answers for its quality. If poor work reaches the chief engineer, that's the head's to explain.
+Each job has a department head. The head builds it or decides who does, reads what comes back, and answers for its quality. If poor work reaches the chief engineer, that's the head's to explain.
 
-Builders do the building. A builder has one job and one head at a time.
+Builders do most of the building. A builder has one job and one head at a time.
 
 Editor has a team of five in place of the general builder: a frontend builder, a backend builder, a tester who uses what was built, a UI reviewer who judges how it looks, and a UX reviewer who judges how it behaves. All five answer to the head of Editor. The `editor` page says how a piece of work goes round them.
 
@@ -53,25 +53,27 @@ The chief engineer gives a head a job with a brief. The brief says what to build
 
 The head reads the brief and decides how to do it. There are several ways and none of them is the usual one. `heading-a-department` says how to choose.
 
-A head who builds a small job themself commits it and reports up as for any job, and says first that they built it. The chief engineer then reads that change in full, since nobody but its author has.
+A head who builds a small job themself commits it and reports up as for any job, and says first that they built it. The chief engineer then reads that change in full, whether or not a reader has been through it.
 
 A builder who's given the job builds it, commits, and tells the head. The head reads the whole change and runs the job's own tests. Once the head marks the pull request ready, CI builds from nothing and runs the tests for the parts the change touches, or every test when it can't tell. When something is wrong it goes back to the same builder, with the line and what's wrong with it, and that happens inside the department for as many rounds as it takes.
 
 In Editor, anything a person will see goes past the tester and both reviewers as well, before the head is done with it. The head's report says what each of them found.
 
-Once the head is satisfied and the pull request is marked ready, one report goes up. The head doesn't wait for CI. The chief engineer watches the gate from there, and hands out the next job without waiting for it either. When the gate is green, the chief engineer reads the report beside the brief, writes the job into the ledger and merges. When it's red, the lines that failed go back to the head as a small job. The line-by-line read is the head's. The chief engineer reads the code where the report points: a choice somebody might question, a risk, a fault that was sent back. A job that sets what every other job is judged by, such as the checks CI runs, gets read in full. A second full read of every job at the top would mean everything is read twice, and the whole stage gets a read from Quality at the end.
+Once the head is satisfied and the pull request is marked ready, one report goes up. The head doesn't wait for CI. The chief engineer watches the gate from there, and hands out the next job without waiting for it either. When the gate is green, the chief engineer reads the report beside the brief, writes the job into the ledger and merges. When it's red, the lines that failed go back to the head as a small job. The line-by-line read is the head's. The chief engineer reads the code where the report points: a choice somebody might question, a risk, a fault that was sent back. A job that sets what every other job is judged by, such as the checks CI runs, gets read in full. So does any change its head built, as that's the only full read it gets. A second full read of every job at the top would mean everything is read twice, and the whole stage gets a read from Quality at the end.
 
 While jobs are out, the chief engineer looks at every one of them each half hour. A list that says a builder is running isn't enough to go on. On 26 December 2026 one showed as running for 83 minutes after it had stopped doing anything, and two looks passed it by. So the look is at the folder: the newest file changed, the newest program built, and whether anything started from that folder is running. A job with none of the three for half an hour is asked after through its head straight away. If it's still quiet at the next look, the chief engineer stops the builder, writes pick-up notes and hands the job back to the same head.
 
 ## More than one way to work
 
-The chain says who answers to whom. It doesn't say every job has to pass through every level. A change of a few lines that goes from the chief engineer to a head to a builder and back costs more in briefs and reports than the change does. The director asked on 26 December 2026 that we stop working that way.
+Every job still has a head. The step that can be left out is the builder. A change of a few lines that goes from the chief engineer to a head to a builder and back costs more in briefs and reports than the change does.
 
-So each of us picks the way that fits the job in front of us. The chief engineer looks a thing up when it takes a few lookups, and brings in a researcher when it's wide. A question about one department's code still goes to that department's head. A head builds a small job, hands a long one to a builder, splits a big one between several, and brings in a fresh reader when a mistake would be costly.
+So each of us picks the way that fits the job in front of us. A head has three ways to do a job, and `heading-a-department` says how to choose between them and which kinds of job always go to a builder. The chief engineer looks a thing up when it takes a few lookups, and brings in a researcher when it's wide. A question about one department's code still goes to that department's head.
 
-One thing stays fixed. Somebody other than its author reads every change before it goes in, as well as CI.
+The chief engineer may write a small change to the team's pages or tools themself. The reader goes over it first, and a chief engineer who didn't write it reads it in full and merges it. When there's only one at work, it waits for the director.
 
-Say in a line of your report which way you chose and why. If every job starts coming back as built by its head, the chief engineer will ask what's happened to the checking.
+However a job is done, somebody other than its author reads every line before it goes in, and CI passing doesn't count as that read.
+
+Say in a line of your report which way you chose and why. The chief engineer looks at how many jobs come back built by their head, and asks when it's most of them.
 
 ## When to stop and ask
 
@@ -143,7 +145,7 @@ A finished job comes up as two things. The report file holds the detail: what wa
 
 The director gets five short lines at most. The answer comes first, and bad news comes before good. Questions go up one at a time, each with the option the chief engineer would choose. The director hears from us when there's something to see, something to decide, or bad news.
 
-A page made for the director is read cold before it reaches them, by the `reader`, who wasn't there when it was written. The reader looks for machine writing, for anything the director would have to read twice, and for a claim that says more than the page supports. If a page has to go unread, say so when you send it.
+A page made for the director is read cold before it reaches them, by the `reader`, who wasn't there when it was written. The reader looks for machine writing, for anything the director would have to read twice, and for a claim that says more than the page supports. A page changed after the read has the changed part read again.
 
 The director reads a question cold, between other things. One that's wrapped in its own background, or worded in job numbers and our names for things, reads to them as a blob, and they've said they often can't tell what they're being asked. Plain words alone weren't enough. The first try at this was a question on a line by itself with its answers under it, and the director's answer was "Not quite". They want the layout to show them what's going on. So a question goes in a block quote, where it stands apart from the update round it. The question is in bold, each answer starts with its word in bold and says what it would set going, and the pick comes last with one reason.
 

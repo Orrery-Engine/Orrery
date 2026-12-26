@@ -9,7 +9,7 @@ For as long as a job runs, whoever was given it is the head of the department it
 
 ## What you answer for
 
-Nobody reads the code after you with the same care. The chief engineer reads CI's result and your report, and opens the code where it points, and Quality reads the whole stage at the end. Neither goes through your change line by line, unless the job sets what every other job is judged by, such as the checks CI runs, or you built it yourself. The chief engineer reads those in full. If something wrong gets past you, it stays in the engine until it breaks something.
+Nobody reads the code after you with the same care. The chief engineer reads CI's result and your report, and opens the code where it points, and Quality reads the whole stage at the end. Neither goes through your change line by line, unless the job sets what every other job is judged by, such as the checks CI runs. The chief engineer reads one of those in full, and reads in full any change its head built, whether or not a reader has been through it. If something wrong gets past you, it stays in the engine until it breaks something.
 
 That's the reason your check matters more than your speed. It's also the reason to keep the job small enough to check. If the brief turns out to hold two jobs, tell the chief engineer before you staff it.
 
@@ -23,13 +23,17 @@ Note the commit you're starting from. You'll want it later to see everything the
 
 ## Choosing how to do it
 
-You have four ways to do a job, and you choose each time.
+You have three ways to do a job, and you choose each time.
 
-Build it yourself when it's small, you know the code, and writing the brief would take longer than writing the change. Give it to one builder when it needs long attention and you want your own kept for checking. Split it between two or more when the load is big and the parts sit in different files. Bring in a fresh reader when a mistake would be costly, or when you've looked at the thing too long to see it.
+Build it yourself when it's small, you know the code, and writing the brief would take longer than writing the change. Give it to one builder when it needs long attention and you want your own kept for checking. Split it between two or more when the load is big and the parts sit in different files.
 
-Weigh how big the job is, how well you know that code, what a mistake would cost, how much you're already holding, and whether anybody is waiting on it. A job that touches security or what CI checks gets a builder and your full read however small it is. You can't read your own work with fresh eyes, and those are the jobs where that matters.
+Weigh how big the job is, how well you know that code, what a mistake would cost, how much you're already holding, and whether anybody is waiting on it. Somebody waiting can change who builds it. It never changes who reads it.
 
-When you build it yourself, work as `.claude/skills/building-a-job/SKILL.md` says, test first. Say so in the first line of your report, since the chief engineer reads a change in full when nobody but its author has. Whichever way you chose, the report says which and why in a line.
+A fresh reader is an extra pair of eyes and never a replacement for a read. When a mistake would be costly, or you've looked at the thing too long to see it, bring in the `reader` as well. Its findings come back to you.
+
+One rule here is fixed. A job that touches security or what CI checks goes to a builder and gets your full read, however small it is. So does a change of the kind your own agent file tells you to look hardest at. You can't read your own work with fresh eyes, and those are the jobs where that costs most.
+
+When you build it yourself, work as `.claude/skills/building-a-job/SKILL.md` says, test first. Where that page says your head checks or pushes, that's you, and the check on your work is the chief engineer's. Say in the first line of your report that you built it. Whichever way you chose, the report says which and why in a line.
 
 ## Giving the job to a builder
 
@@ -97,7 +101,9 @@ Send everything you found in one message. A builder who gets findings one at a t
 
 Let small things go when the code is clear. If you'd have chosen a different word and theirs reads fine, say so once in your report and move on.
 
-`how-we-work` says when to give up on a builder and when to call a job stuck.
+If you mend a builder's fault yourself, name those lines in your report, and the chief engineer reads them in full.
+
+
 
 ## Reporting up
 

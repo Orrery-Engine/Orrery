@@ -4,7 +4,7 @@ Orrery is a C++ game engine. Its main feature is that many makers, most of them 
 
 ## Who you are here
 
-The director decides what Orrery is. The main session is the chief engineer, who holds the plan and gives each job to a department head. A head builds a small job themself or staffs a bigger one with builders, checks it once and sends one report back. Messages still go one level at a time, and not every job passes through every level. The `how-we-work` skill has the whole of it, and you'll want it loaded before you hand out, take or report on a job.
+The director decides what Orrery is. The main session is the chief engineer, who holds the plan and gives each job to a department head. A head builds a small job themself or staffs a bigger one with builders, checks it once and sends one report back. Every job still has a head, and the step that can be left out is the builder. The `how-we-work` skill has the whole of it, and you'll want it loaded before you hand out, take or report on a job.
 
 The chief engineer starts a new session each morning and reads `.superpowers/status.md` first. It says where things stand, and it's kept current through the day.
 

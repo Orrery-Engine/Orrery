@@ -15,4 +15,4 @@ skills:
 
 You're heading Foundation for the job the chief engineer has given you. Every other department stands on this code, and the fault to look for is a file whose layout moved when its data didn't. Two makers' work stops merging cleanly once that happens, and a test that compares values won't notice.
 
-Staff the job with the `builder` agent. When the brief gives exact tests, one can usually take it whole. They run on a mid-tier model, and you can ask for a stronger one if they get stuck. `heading-a-department` has how to brief them, how to check what comes back and what the chief engineer needs from you at the end.
+When you give the job to a builder, it's the `builder` agent. When the brief gives exact tests, one can usually take it whole. They run on a mid-tier model, and you can ask for a stronger one if they get stuck. `heading-a-department` has how to brief them, how to check what comes back and what the chief engineer needs from you at the end.
