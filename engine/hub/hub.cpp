@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <system_error>
 #include <utility>
@@ -19,9 +20,13 @@ namespace disk = std::filesystem;
 constexpr size_t logLimit = 100'000;
 // In ms. The most a call to changes holds on for, so that a client that has gone frees its thread.
 constexpr int64_t waitLimit = 30'000;
-// In bytes, out of textLimit. scene.read leaves it for the rest of the JSON-RPC reply and for the
-// notices run puts on it.
+// In bytes, out of textLimit. scene.read and changes leave it for the rest of the JSON-RPC reply and
+// for the notices run puts on it.
 constexpr size_t replyRoom = 64 * 1024;
+// In bytes, kept back from an answer for the reply around it.
+constexpr size_t envelopeRoom = 1024;
+// In bytes, the least any answer has for its notices.
+constexpr size_t rideRoom = replyRoom - envelopeRoom;
 
 // A method the hub adds to the ones in Commands.
 struct Own {
@@ -32,16 +37,23 @@ struct Own {
 
 static const std::map<std::string, Own, std::less<>> own = {
     {"changes",
-     {"Lists what has been applied after since. Each has at, in seconds since 1970 UTC. One that took another maker's value "
-      "has replaced, a list with a map for each value: by (that maker), object, path and value. A client "
-      "that holds a scene goes on from the seq scene.read gave it. One that "
+     {"Lists what has been applied after since. When that's more than an answer holds, the list stops early, more is true and seq "
+      "is that of the last one listed, so ask again from there. One change too big to give at all is refused as stale. "
+      "Each has at, in seconds since 1970 UTC. One that took another maker's value "
+      "has replaced, a list with a map for each value: by (that maker), object, path and value. seq counts from 0 again when "
+      "the hub is restarted, so pass back the hub that came with it, and a seq from a stopped hub is refused as stale. A client "
+      "that holds a scene goes on from the seq and hub scene.read gave it. One that "
       "starts from the seq in status hasn't been shown anything older, and may be sent a notice about a value it already knew. "
       "Ask from 0 to avoid that.",
-      {{"since", "A seq, 0 or more."}, {"wait", "Optional. Milliseconds to wait for a change, 30000 at most."}},
+      {{"since", "A seq, 0 or more."},
+       {"hub", "The hub given in the same answer as since. orrery needs it when since is above 0. Optional otherwise."},
+       {"wait", "Optional. Milliseconds to wait for a change, 30000 at most."}},
       false}},
     {"notices",
      {"Gives your notices. Each is a value of yours that another maker replaced or deleted before seeing it. theirs is what's "
-      "there now. When nothing is, because the object or component went, gone is true and there's no theirs.",
+      "there now. When nothing is, because the object or component went, gone is true and there's no theirs. The oldest come "
+      "first, as many as an answer holds, and the rest wait for the next. One too big for its answer has big true and no yours "
+      "or theirs, and object.get gives what's there now.",
       {},
       false}},
     {"redo",
@@ -52,10 +64,15 @@ static const std::map<std::string, Own, std::less<>> own = {
     {"scene.create", {"Makes a scene.", {{"name", "Text."}}, true}},
     {"scene.list", {"Lists the scenes, each with its ID, name and number of objects.", {}, false}},
     {"scene.read",
-     {"Gives a scene whole, with its hash and the seq that's true at. Follow changes from that seq to miss none and apply none twice.",
+     {"Gives a scene whole, with its hash, the seq that's true at and the hub's name. Follow changes from that seq, passing both "
+      "seq and hub, to miss none and apply none twice.",
       {{"scene", "A scene's ID or name."}},
       false}},
-    {"status", {"Gives the seq, the makers, the problems in the files and the memory in use.", {}, false}},
+    {"status",
+     {"Gives the seq, the hub's name, the makers, the problems in the files and the memory in use. To follow changes from here, "
+      "pass both seq and hub.",
+      {},
+      false}},
     {"undo",
      {"Takes back your last change. A change that an edit made outside the hub stands in the way of is skipped, and skipped says so.",
       {},
@@ -174,40 +191,28 @@ Result<Json> Hub::run(const Command& command) {
 
     std::unique_lock lock(guard);
     notices.meet(command.maker);
-    std::vector<std::shared_ptr<const Change>> found;
-    auto result = answer(command, lock, found);
+    auto result = answer(command, lock);
     if (result.ok()) {
-        // changes shows every write after since, up to the seq it answers with. It counts under the same hold of the lock as the
-        // answer, so that no write lands in between.
-        if (command.method == "changes") notices.saw(command.maker, static_cast<uint64_t>(command.params["since"].asInt()), latest);
         // A refusal has nowhere to carry notices, and they wait.
-        auto waiting = notices.take(command.maker);
-        if (command.method == "notices" || !waiting.empty()) result.value()["notices"] = std::move(waiting);
-    }
-    lock.unlock();
-
-    // Only the pointers were copied under the lock. Laying out a long log would hold up every writer.
-    if (command.method == "changes" && result.ok()) {
-        Json::List listed;
-        for (const auto& change : found) {
-            const Json scene = change->scene ? Json(change->scene.text()) : Json();
-            Json entry = Json::Map{{"seq", change->seq},       {"maker", change->maker}, {"method", change->method},
-                                   {"params", change->params}, {"scene", scene},         {"at", change->at}};
-            if (!change->replaced.isNull()) entry["replaced"] = change->replaced;
-            listed.push_back(std::move(entry));
+        // The answer is measured only when the notices might not all go on it, as that takes a while.
+        size_t room = rideRoom;
+        if (!notices.fits(command.maker, rideRoom)) {
+            const size_t used = sentSize(result.value()) + envelopeRoom;
+            room = std::max(rideRoom, textLimit - std::min(used, textLimit));
         }
-        result.value()["changes"] = std::move(listed);
+        auto waiting = notices.take(command.maker, room);
+        if (command.method == "notices" || !waiting.empty()) result.value()["notices"] = std::move(waiting);
     }
     return result;
 }
 
-Result<Json> Hub::answer(const Command& command, std::unique_lock<std::mutex>& lock, std::vector<std::shared_ptr<const Change>>& found) {
+Result<Json> Hub::answer(const Command& command, std::unique_lock<std::mutex>& lock) {
     if (auto method = own.find(command.method); method != own.end())
         for (const auto& [name, value] : command.params.asMap())
             if (!method->second.params.contains(name))
                 return Error{"unknown", name, "The method has no param by that name. Take it out or check the spelling.", "", ""};
 
-    if (command.method == "changes") return changes(command.params, lock, found);
+    if (command.method == "changes") return changes(command, lock);
     // run puts the list on, as it does on any result.
     if (command.method == "notices") return Json(Json::Map());
     if (command.method == "scene.create") return createScene(command);
@@ -486,15 +491,28 @@ Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted,
         }
     }
 
+    // New files, then files written over, then files erased, so a stopped hub loses no object. A prefab.create leaves its
+    // instance beside old files, and its undo leaves children beside the instance, and validate names both. Once the undo
+    // has written over the instance, every child is already there.
+    auto turn = [&](Id object) {
+        if (!world.has(object)) return 2;
+        const auto found = known.find(place(scene, object));
+        return found != known.end() && found->second.hash ? 1 : 0;
+    };
+    // Worked out before anything is stored, as store changes known.
+    std::vector<Id> order(changed.begin(), changed.end());
+    std::ranges::stable_sort(order, {}, turn);
+
     std::vector<Id> written;
-    for (auto object : changed) {
+    for (auto object : order) {
         auto stored = store(scene, object);
         if (stored.ok()) {
             written.push_back(object);
             continue;
         }
         back();
-        for (auto each : written) {
+        // Last written goes back first, or a hub stopped here could lose what the order above keeps.
+        for (auto each : written | std::views::reverse) {
             auto restored = store(scene, each);
             if (restored.ok()) continue;
             const auto& error = restored.error();
@@ -705,6 +723,8 @@ Result<Json> Hub::readScene(const Command& command, std::unique_lock<std::mutex>
         return answer;
     }
 
+    answer.value()["hub"] = self;
+
     // Every value has been shown, as of the copy. A write made since isn't in the answer, and a
     // refused read shows nothing.
     for (auto id : shown) {
@@ -716,30 +736,109 @@ Result<Json> Hub::readScene(const Command& command, std::unique_lock<std::mutex>
 
 Result<Json> Hub::status() const {
     const auto names = notices.makers();
-    return Json(Json::Map{
-        {"seq", latest}, {"makers", Json::List(names.begin(), names.end())}, {"problems", listed(faults)}, {"memory", platform::memory()}});
+    return Json(Json::Map{{"seq", latest},
+                          {"hub", self},
+                          {"makers", Json::List(names.begin(), names.end())},
+                          {"problems", listed(faults)},
+                          {"memory", platform::memory()}});
 }
 
-Result<Json> Hub::changes(const Json& params, std::unique_lock<std::mutex>& lock, std::vector<std::shared_ptr<const Change>>& found) {
-    if (!params["since"].isInt() || params["since"].asInt() < 0) return invalid("since", "a seq, 0 or more");
-    if (params.has("wait") && !params["wait"].isInt()) return invalid("wait", "milliseconds");
+// What was applied after since, as far as one answer holds. The maker is marked as having seen that
+// much.
+Result<Json> Hub::changes(const Command& command, std::unique_lock<std::mutex>& lock) {
+    const Json& params = command.params;
+
+    // Ahead of everything about since, which means nothing when it was another hub that counted it.
+    // Neither want nor detail names this hub, or a caller would put the name in and ask from the
+    // same seq again.
+    if (params.has("hub")) {
+        if (!params["hub"].isText()) {
+            return invalid("hub", "text");
+        }
+
+        if (params["hub"].asText() != self) {
+            return Error{"stale", "hub",
+                         "That seq is from a hub that has since stopped, and this one counts from 0 again. Read the project again "
+                         "and go on from the seq and hub it gives.",
+                         "", params["hub"].asText()};
+        }
+    }
+
+    if (!params["since"].isInt() || params["since"].asInt() < 0) {
+        return invalid("since", "a seq, 0 or more");
+    }
+    if (params.has("wait") && !params["wait"].isInt()) {
+        return invalid("wait", "milliseconds");
+    }
+
     auto wait = params["wait"].asInt();
-    if (wait < 0 || wait > waitLimit)
+    if (wait < 0 || wait > waitLimit) {
         return Error{"range", "wait", "That's longer or shorter than a call can wait.", "0 to " + std::to_string(waitLimit),
                      std::to_string(wait)};
+    }
 
     auto since = static_cast<uint64_t>(params["since"].asInt());
-    auto stale = [&] {
-        return Error{"stale", "since", "The log doesn't have every change since then. Read the project again and go on from seq.", "",
-                     std::to_string(since)};
-    };
-    // A number from before the hub was restarted can be ahead of it.
-    if (since > latest) return stale();
-    arrived.wait_for(lock, std::chrono::milliseconds(wait), [&] { return latest > since || released; });
-    if (latest - since > log.size()) return stale();
+    auto stale = [&](const char* detail) { return Error{"stale", "since", detail, "", std::to_string(since)}; };
+    const char* gone = "The log doesn't have every change since then. Read the project again and go on from the seq and hub it gives.";
 
-    found.assign(log.end() - static_cast<ptrdiff_t>(latest - since), log.end());
-    return Json(Json::Map{{"seq", latest}});
+    // A number from before the hub was restarted can be ahead of it.
+    if (since > latest) {
+        return stale(gone);
+    }
+
+    arrived.wait_for(lock, std::chrono::milliseconds(wait), [&] { return latest > since || released; });
+    if (latest - since > log.size()) {
+        return stale(gone);
+    }
+
+    // Only the pointers are copied under the lock. Laying out a long log would hold up every writer.
+    const std::vector<std::shared_ptr<const Change>> found(log.end() - static_cast<ptrdiff_t>(latest - since), log.end());
+    uint64_t seq = latest;
+
+    lock.unlock();
+
+    Json::List listed;
+    size_t used = 0;
+
+    for (const auto& change : found) {
+        const Json scene = change->scene ? Json(change->scene.text()) : Json();
+        Json entry = Json::Map{{"seq", change->seq},       {"maker", change->maker}, {"method", change->method},
+                               {"params", change->params}, {"scene", scene},         {"at", change->at}};
+        if (!change->replaced.isNull()) {
+            entry["replaced"] = change->replaced;
+        }
+
+        used += sentSize(entry);
+        if (used > textLimit - replyRoom) {
+            break;
+        }
+
+        listed.push_back(std::move(entry));
+    }
+
+    const bool more = listed.size() < found.size();
+    const bool stuck = more && listed.empty();
+    if (more && !stuck) {
+        seq = found[listed.size() - 1]->seq;
+    }
+
+    lock.lock();
+
+    // An empty list with more would have the caller ask from the same seq for ever.
+    if (stuck) {
+        return stale(
+            "The first change after since is too big for any answer. Read the project again and go on from the seq and hub it gives.");
+    }
+
+    // Marked up to the last one listed. A write made meanwhile has a higher seq, so it stays unseen.
+    notices.saw(command.maker, since, seq);
+
+    Json answer = Json::Map{{"changes", std::move(listed)}, {"seq", seq}, {"hub", self}};
+    if (more) {
+        answer["more"] = true;
+    }
+
+    return answer;
 }
 
 Result<Id> Hub::named(const Json& scene) const {

@@ -281,6 +281,37 @@ TEST_CASE_FIXTURE(Folders, "a save that can't write its temporary file is refuse
     CHECK_FALSE(files::exists(target));
 }
 
+
+TEST_CASE_FIXTURE(Folders, "a save whose temporary file is held is busy and the old object stays") {
+    auto [project, scene] = lit(folder);
+    auto target = project.file(scene, id("e_7f3k2m9q4d1x"));
+    auto before = slurp(target);
+    spill(temporary(target), "left");
+
+    {
+        Hold hold(temporary(target));
+        auto saved = project.save(scene, record("e_7f3k2m9q4d1x", "Lantern"));
+
+        refused(saved, "busy", "scenes/" + scene.text() + "/objects/e_7f3k2m9q4d1x.json");
+        CHECK(saved.error().detail.find(".tmp") != std::string::npos);
+    }
+
+    CHECK(slurp(target) == before);
+}
+
+
+TEST_CASE_FIXTURE(Folders, "a save waits for a temporary file that is soon let go") {
+    auto [project, scene] = lit(folder);
+    auto target = project.file(scene, id("e_7f3k2m9q4d1x"));
+    auto lantern = record("e_7f3k2m9q4d1x", "Lantern");
+
+    // Held before the save makes it, so it has to be there already.
+    spill(temporary(target), "left");
+
+    CHECK(outlasts(temporary(target), [&] { return project.save(scene, lantern); }));
+    CHECK(slurp(target) == orrery::writeObject(lantern));
+}
+
 TEST_CASE_FIXTURE(Folders, "a save over a file another program holds is busy and the old object stays") {
     auto [project, scene] = lit(folder);
     auto target = project.file(scene, id("e_7f3k2m9q4d1x"));
@@ -304,6 +335,25 @@ TEST_CASE_FIXTURE(Folders, "a scene whose empty objects folder Git dropped reads
     CHECK(project.read(scene, schema, migrations).value().empty());
     REQUIRE(project.save(scene, record("e_7f3k2m9q4d1x", "Lamp")).ok());
     CHECK(project.read(scene, schema, migrations).value().size() == 1);
+}
+
+TEST_CASE_FIXTURE(Folders, "an objects folder deleted between two saves is made again") {
+    auto [project, scene] = lit(folder);
+    files::remove_all(folder / "scenes" / scene.text() / "objects");
+
+    REQUIRE(project.save(scene, record("e_2b8d1x0c9k3m", "Door")).ok());
+    CHECK(files::exists(project.file(scene, id("e_2b8d1x0c9k3m"))));
+}
+
+TEST_CASE_FIXTURE(Folders, "a save with a file where the objects folder goes is refused") {
+    auto project = Project::create(folder, "Test", migrations).value();
+    auto scene = project.addScene("House", migrations).value();
+    auto objects = folder / "scenes" / scene.text() / "objects";
+    spill(objects, "mine");
+
+    auto saved = project.save(scene, record("e_7f3k2m9q4d1x", "Lamp"));
+    refused(saved, "invalid", "scenes/" + scene.text() + "/objects");
+    CHECK(slurp(objects) == "mine");
 }
 
 TEST_CASE_FIXTURE(Folders, "a scene that doesn't exist is notFound and saving into it makes nothing") {

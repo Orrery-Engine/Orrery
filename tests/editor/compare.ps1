@@ -1,9 +1,9 @@
-# Weighs the editor's letters and its glass against the approved page's, and puts the two side by
-# side with the page on the left. The page is the one with its command box open, as ours always is,
-# so both are dimmed alike. It's a tool and tests nothing: somebody reads what it prints and looks
-# at what it saves.
+# Weighs the editor's letters, its glass and the light on its panels against the approved page's, and
+# puts the two side by side with the page on the left. Both have the command box open first, which dims
+# them alike, and the light is then compared again with it shut. It's a tool and tests nothing:
+# somebody reads what it prints and looks at what it saves.
 #   tests/editor/compare.ps1 [-to <folder>] [-pages <folder>]
-# Build first. The pages are the pictures that prototypes/imgui-check/page.js takes, which are left
+# Build first. The pages are the pictures that prototypes/imgui-check/edge.js takes, which are left
 # in the main worktree's prototypes/imgui-check/build.
 param(
     [string]$to = "$PSScriptRoot\..\..\build\compare",
@@ -43,12 +43,31 @@ $bare = [ordered]@{
     'top middle' = 880, 140, 60, 24
     'top right'  = 1140, 140, 60, 24
     'middle'     = 960, 400, 60, 24
-    'left foot'  = 780, 600, 60, 24
+    'left foot'  = 780, 598, 60, 14
     'right foot' = 1150, 600, 60, 24
 }
 
 # The glass with some of the room round it.
 $glass = 564, 84, 800, 640
+
+# The edges that face the view: the left column's, and the inspector's. Each has where its line is,
+# where a part of its face is that nothing is written on, and the heights that are compared. Ours has
+# a gap between two panels on the left where the page has one, and round corners beside it.
+$edges = [ordered]@{
+    'left'  = @{ line = 263; face = 257; heights = 70, 130, 200, 270, 320, 400, 500, 600, 700, 800, 900, 1000, 1040 }
+    'right' = @{ line = 1552; face = 1556; heights = 70, 120, 200, 280, 340, 400, 460, 490 }
+}
+
+# The backdrop between the left column and the view.
+$between = 267
+
+# Where the light is looked at closely, with some of the view beside it.
+$lights = [ordered]@{
+    'candles' = 200, 880, 96, 64
+    'window'  = 200, 180, 96, 64
+    'dark'    = 1526, 200, 96, 64
+    'gap'     = 200, 1024, 96, 56
+}
 
 # The icons that are in the same place on both: copy, the fold, the axes' link and the plus from
 # the inspector, and the search from the command box.
@@ -158,9 +177,54 @@ function Get-Place($box, $scale) {
     [System.Drawing.Rectangle]::new($sides[0], $sides[1], $sides[2], $sides[3])
 }
 
+# Saves a picture of our sheet in a look at a scale, with whatever else the editor is told.
+function Save-Sheet($shot, $look, $scale, $more) {
+    $flags = @(if ($look -eq 'light') { '--light' }) + $more
+    $size = "$(1920 * $scale)x$(1080 * $scale)"
+    & $editor --sheet --size $size --scale $scale @flags --shot $shot
+    if ($LASTEXITCODE) { throw "orrery-editor didn't save $shot." }
+}
+
+# The light on the panels beside the page's, in numbers and in pictures named for this.
+function Compare-Light($theirs, $ours, $scale, $name) {
+    "  the light's red, green and blue, the page's first"
+    foreach ($edge in $edges.Keys) {
+        foreach ($height in $edges[$edge].heights) {
+            $parts = [ordered]@{ 'line' = $edges[$edge].line, 1; 'face' = $edges[$edge].face, 3 }
+            if ($edge -eq 'left') { $parts['backdrop'] = $between, 2 }
+            foreach ($part in $parts.Keys) {
+                $left, $wide = $parts[$part]
+                $box = Get-Place @($left, $height, $wide, 6) $scale
+                $their = [Pictures]::Mean($theirs, $box)
+                $our = [Pictures]::Mean($ours, $box)
+                '  {0,-24} {1,5:0.0} {2,5:0.0} {3,5:0.0}   {4,5:0.0} {5,5:0.0} {6,5:0.0}' -f (
+                    @("$edge $part at $height") + $their + $our)
+            }
+        }
+    }
+    foreach ($place in $lights.Keys) {
+        $box = Get-Place $lights[$place] $scale
+        [Pictures]::Pair($theirs, $ours, $box, 0, $enlarged[$scale], "$to\sheet-$name-light-$place.png")
+    }
+    $whole = [System.Drawing.Rectangle]::new(0, 0, $theirs.Width, $theirs.Height)
+    [Pictures]::Pair($theirs, $ours, $whole, 0, 1, "$to\sheet-$name-whole.png")
+}
+
+# A picture of the page, which has to have been taken already.
+function Get-Page($name) {
+    $page = "$pages\$name.png"
+    if (-not (Test-Path $page)) {
+        throw "There's no $page. Take the page's pictures with prototypes/imgui-check/edge.js."
+    }
+    $page
+}
+
 $null = New-Item -ItemType Directory -Force $to
 $to = (Resolve-Path $to).ProviderPath
 $editor = "$PSScriptRoot\..\..\build\dev\orrery-editor.exe"
+
+$shut = "$to\shut.script"
+'key Escape' | Set-Content $shut
 
 foreach ($scale in 1.0, 1.5) {
     foreach ($look in 'dark', 'light') {
@@ -168,15 +232,8 @@ foreach ($scale in 1.0, 1.5) {
         $name = if ($percent -eq 100) { $look } else { "$look-$percent" }
         $shot = "$to\sheet-$name.png"
 
-        $page = "$pages\page-palette-$look-$percent.png"
-        if (-not (Test-Path $page)) {
-            throw "There's no $page. Take the page's pictures with prototypes/imgui-check/page.js."
-        }
-
-        $flags = @(if ($look -eq 'light') { '--light' })
-        $size = "$(1920 * $scale)x$(1080 * $scale)"
-        & $editor --sheet --size $size --scale $scale @flags --shot $shot
-        if ($LASTEXITCODE) { throw "orrery-editor didn't save $shot." }
+        $page = Get-Page "page-edge-$look-$percent"
+        Save-Sheet $shot $look $scale @()
 
         $theirs = [System.Drawing.Bitmap]::new($page)
         $ours = [System.Drawing.Bitmap]::new($shot)
@@ -205,11 +262,27 @@ foreach ($scale in 1.0, 1.5) {
                     @($place) + $their + $our)
             }
 
+            Compare-Light $theirs $ours $scale $name
+
             $box = Get-Place $glass $scale
             [Pictures]::Pair($theirs, $ours, $box, 0, 1, "$to\sheet-$name-glass.png")
 
             $boxes = $icons | ForEach-Object { Get-Place $_ $scale }
             [Pictures]::Rows($theirs, $ours, $boxes, $enlarged[$scale], "$to\sheet-$name-icons.png")
+        } finally {
+            $theirs.Dispose()
+            $ours.Dispose()
+        }
+
+        $shot = "$to\sheet-open-$name.png"
+        $page = Get-Page "page-open-$look-$percent"
+        Save-Sheet $shot $look $scale @('--script', $shut)
+
+        $theirs = [System.Drawing.Bitmap]::new($page)
+        $ours = [System.Drawing.Bitmap]::new($shot)
+        try {
+            "$look at $percent%, with the command box shut"
+            Compare-Light $theirs $ours $scale "open-$name"
         } finally {
             $theirs.Dispose()
             $ours.Dispose()

@@ -77,8 +77,9 @@ std::string table() {
 
 disk::path fresh() {
     static int made = 0;
-    auto own = "orrery pick " + std::to_string(platform::pid());
-    auto root = disk::temp_directory_path() / own / std::to_string(made++);
+    // One folder and none around it, so that deleting it leaves nothing.
+    auto own = "orrery pick " + std::to_string(platform::pid()) + " " + std::to_string(made++);
+    auto root = disk::temp_directory_path() / own;
     disk::remove_all(root);
     disk::create_directories(root);
 
@@ -86,9 +87,20 @@ disk::path fresh() {
 }
 
 
-// A world, and the models of a project of its own.
-struct Level {
+// A test's own folder. Level is built on it, so it's deleted after all that's in a Level has gone.
+// The thread that imports models would otherwise still be in it.
+struct Folder {
     disk::path root = fresh();
+
+    ~Folder() {
+        std::error_code ignored;
+        disk::remove_all(root, ignored);
+    }
+};
+
+
+// A world, and the models of a project of its own.
+struct Level : Folder {
     Migrations migrations;
     Project project = Project::create(root / "project", "Test", migrations).value();
     Cache cache{root / "cache"};
@@ -100,11 +112,6 @@ struct Level {
     Level() {
         builtin(schema);
         disk::create_directories(root / "project" / "models");
-    }
-
-    ~Level() {
-        std::error_code ignored;
-        disk::remove_all(root, ignored);
     }
 
     Id make() { return Id::make(Id::Kind::object, random); }

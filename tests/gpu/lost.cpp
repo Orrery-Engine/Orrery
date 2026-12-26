@@ -15,7 +15,7 @@ using orrery::window::Window;
 
 namespace {
 
-const doctest::skip needsBoth(!gpu() || !Window::possible());
+const doctest::skip needsBoth(!gpu() || !screen());
 
 
 // A renderer with a box in front of it, and the card taken from it when a test asks.
