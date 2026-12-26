@@ -146,19 +146,22 @@ TEST_CASE("frames stop once the last movement has ended" * doctest::skip(!gpu())
     // The thumb slides for 200 ms, which is 12 frames at 60 a second.
     CHECK(frames(spot + click + "wait 5000\n") == frames(spot + click) + 12);
 
-    // And however else a movement ends: turned back, let go, or covered by the command box.
+    // And however else a movement ends: turned back or let go.
     const std::string half = "wait 100\n";
     for (const std::string& script : {
              spot + click + half + "point 1690 340\n" + click,
              track + "press\n" + half + "release\n",
              track + "press\n" + aside + "release\n",
              shadows + click + half + click,
-             spot + click + half + "key Ctrl+K\n",
              spot + half + aside,
          }) {
         INFO(script);
         CHECK(frames(script + "wait 1000\n") == frames(script + "wait 5000\n"));
     }
+
+    // Covered by the command box, all that's left is the caret in it, at two frames a second.
+    const std::string covered = spot + click + half + "key Ctrl+K\n";
+    CHECK(frames(covered + "wait 5000\n") == frames(covered + "wait 1000\n") + 8);
 }
 
 

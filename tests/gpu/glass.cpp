@@ -62,8 +62,8 @@ TEST_CASE("the glass follows what moves under it" * doctest::skip(!gpu())) {
     Temporary folder{L"orrery glass"};
 
     // The wait is the script's own time, so two runs of one script are drawn alike.
-    auto early = played(folder, "key Ctrl+K\nkey Space\nwait 1000\n");
-    auto late = played(folder, "key Ctrl+K\nkey Space\nwait 1200\n");
+    auto early = played(folder, "key Space\nkey Ctrl+K\nwait 1000\n");
+    auto late = played(folder, "key Space\nkey Ctrl+K\nwait 1200\n");
     CHECK(changed(early, late) > 1000);
 
     auto still = played(folder, "key Ctrl+K\nwait 1000\n");
