@@ -87,4 +87,31 @@ void shadow::draw(const Pen& pen, const Box& box, float radius, std::span<const 
     }
 }
 
+
+void shadow::move(ImDrawList& list, int since, ImVec2 origin, float grown, float shown) {
+    // A box as a corner and a size.
+    auto shrunk = [&](const ImVec4& box) {
+        float x = origin.x + (box.x - origin.x) * grown;
+        float y = origin.y + (box.y - origin.y) * grown;
+        return ImVec4{x, y, box.z * grown, box.w * grown};
+    };
+
+    for (int index = since; index < list.CmdBuffer.Size; index++) {
+        const ImDrawCmd& command = list.CmdBuffer[index];
+        if (command.UserCallback != cast) {
+            continue;
+        }
+
+        // Leans on Dear ImGui keeping what AddCallback was given in one run of bytes until the list
+        // is drawn.
+        Push& push = *reinterpret_cast<Push*>(list._CallbacksDataBuf.Data + command.UserCallbackDataOffset);
+        push.box = shrunk(push.box);
+        push.cast = shrunk(push.cast);
+        push.colour.w *= shown;
+        push.radius *= grown;
+        push.castRadius *= grown;
+        push.sigma *= grown;
+    }
+}
+
 } // namespace orrery::ui
