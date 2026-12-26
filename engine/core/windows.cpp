@@ -213,6 +213,29 @@ uint64_t memory() {
 
 double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
+
+bool animated() {
+    BOOL on = TRUE;
+    if (!SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &on, 0)) {
+        return true;
+    }
+
+    return on != FALSE;
+}
+
+
+double blink() {
+    // Windows says INFINITE for a caret that stays lit, and 0 when it can't say. One that stays lit
+    // can always be found, so not knowing is told the same way.
+    UINT milliseconds = GetCaretBlinkTime();
+    if (milliseconds == INFINITE || milliseconds == 0) {
+        return 0;
+    }
+
+    return milliseconds / 1000.0;
+}
+
+
 Result<Ok> random(std::span<uint8_t> bytes) {
     auto status = BCryptGenRandom(nullptr, bytes.data(), static_cast<ULONG>(bytes.size()), BCRYPT_USE_SYSTEM_PREFERRED_RNG);
     if (status == 0) return Ok{};

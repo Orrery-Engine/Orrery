@@ -18,8 +18,7 @@ ImGuiKey key(std::string_view name);
 void hear(const window::Input& input);
 
 
-// Whether some of it is still waiting. Dear ImGui spreads quick inputs over several frames, so a
-// loop has to go on drawing until none are left.
-bool waiting();
+// The shape Dear ImGui wants the mouse's pointer to have, after a frame.
+window::Pointer pointer();
 
 } // namespace orrery::ui::input

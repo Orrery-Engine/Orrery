@@ -46,5 +46,6 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
 $only = @()
 if (-not $reach.full) { $only = '-R', "^($($reach.run -join '|'))$" }
-ctest --preset dev --output-on-failure --no-tests=error @only
+# As many tests at once as the machine has processors.
+ctest --preset dev --parallel --output-on-failure --no-tests=error @only
 exit $LASTEXITCODE

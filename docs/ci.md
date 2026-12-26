@@ -16,6 +16,8 @@ A file under `engine` or `editor` runs the tests labelled with its library and b
 
 The summary opens with what the run covers and skips, and `gate` prints the same line as a notice. It fails a run where a test that was meant to run isn't in ctest's log.
 
+The tests run side by side, as many at once as the machine has processors, there and in `tools/dev.ps1`. `gpu` runs with nothing beside it, as the software renderer takes every processor. A new test can find any other running next to it, so it keeps its files in a folder with its process number in the name and takes whatever port is free. One that can't share the machine gets `RUN_SERIAL` in `tests/CMakeLists.txt`, with the reason.
+
 ## What runs on `main`
 
 A merge gets a full run on `main` when its pull request's own run skipped some tests. Anything that run skipped wrongly then shows with the merge that caused it. To stop that or make it nightly, change `main.yml` alone.
