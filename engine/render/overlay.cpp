@@ -3,16 +3,27 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <optional>
 
 namespace orrery::render {
 namespace {
 
+// A turn at a joint this gentle or gentler is one line carrying on, as a ring's strokes do. An
+// arrow's tip and a square's corner turn more, and keep their round ends.
+const double bend = std::cos(30 * radiansPerDegree);
+
+// Pixels between two ends that are taken to be one point, as a ring comes round to its start a
+// rounding away.
+constexpr float touching = 0.01f;
+
 // A stroke as overlay.slang reads it. ends holds two points in pixels from the top left, and depths
-// has the depth at each of them.
+// has the depth at each of them. cuts holds a way for each end, pointing into the stroke, and the
+// stroke has no pixel on the other side of a line square to it through that end. Zeros cut nothing.
 struct Segment {
     float ends[4];
     float colour[4];
+    float cuts[4];
     float depths[2];
     float width;
     uint32_t through;
@@ -92,6 +103,35 @@ static std::optional<Segment> cut(const Overlay::Stroke& stroke,        // in th
 }
 
 
+// Cuts two strokes flat where the second carries on from the first, so that each pixel by the joint
+// belongs to one of the two. Both covering it would show twice as strong on a faint stroke.
+static void join(Segment& first, Segment& second) {
+    Vec3 gap{second.ends[0] - first.ends[2], second.ends[1] - first.ends[3], 0};
+    bool apart = length(gap) > touching;
+    bool sameColour = std::equal(first.colour, first.colour + 4, second.colour);
+    bool alike = sameColour && first.width == second.width && first.through == second.through;
+    if (apart || !alike) {
+        return;
+    }
+
+    Vec3 in{first.ends[2] - first.ends[0], first.ends[3] - first.ends[1], 0};
+    Vec3 out{second.ends[2] - second.ends[0], second.ends[3] - second.ends[1], 0};
+    if (!(dot(unit(in), unit(out)) >= bend)) {
+        return;
+    }
+
+    // Halfway between the two ways, with one shared point and one shared cut, so that the card
+    // gives every pixel to exactly one of them.
+    Vec3 cut = unit(unit(in) + unit(out));
+    second.ends[0] = first.ends[2];
+    second.ends[1] = first.ends[3];
+    first.cuts[2] = float(-cut.x);
+    first.cuts[3] = float(-cut.y);
+    second.cuts[0] = float(cut.x);
+    second.cuts[1] = float(cut.y);
+}
+
+
 Result<Ok> strokes(nvrhi::IDevice& device,
                    nvrhi::ICommandList& commands,                 // open, and left open
                    Scene& scene,                                  // for its buffer of strokes
@@ -105,9 +145,23 @@ Result<Ok> strokes(nvrhi::IDevice& device,
     Lens camera = lens(view, eye.width, eye.height);
 
     std::vector<Segment> segments;
+    size_t start = 0; // of the run of strokes that carry on from one another
     for (const auto& stroke : drawn) {
-        if (auto segment = cut(stroke, camera, view, eye.width, eye.height)) {
-            segments.push_back(*segment);
+        auto segment = cut(stroke, camera, view, eye.width, eye.height);
+        if (!segment) {
+            continue;
+        }
+
+        segments.push_back(*segment);
+        size_t last = segments.size() - 1;
+        if (last > start) {
+            join(segments[last - 1], segments[last]);
+            // A run that the joint didn't take on starts again here, and a ring comes back round.
+            if (segments[last].cuts[0] == 0 && segments[last].cuts[1] == 0) {
+                start = last;
+            } else {
+                join(segments[last], segments[start]);
+            }
         }
     }
     if (segments.empty()) {

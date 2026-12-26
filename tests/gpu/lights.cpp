@@ -221,19 +221,21 @@ struct Lit {
         return {from + (first - width / 2.0) * pixel(), from + (last + 1 - width / 2.0) * pixel()};
     }
 
-    // A table and a crate on a floor under a low sun.
-    void furnish() {
+    // A table and a crate on a floor under a low sun. Gives back the table, which its five boxes
+    // are under.
+    Id furnish() {
         // A mid grey floor, so that both things stand out from it.
         floor(painted("floor.gltf", {0.35, 0.33, 0.3}), 60);
         Id box = level.grey();
 
         // A table 1.4 m by 0.8 m and 0.75 m high, with a top 4 cm thick on legs 6 cm square.
         Vec3 table{-0.9, 0, -0.1};
-        level.box(box, {{table.x, 0.73, table.z}, {0, 0, 0, 1}, {1.4, 0.04, 0.8}});
+        Id whole = level.box(Id{}, {});
+        level.box(box, {{table.x, 0.73, table.z}, {0, 0, 0, 1}, {1.4, 0.04, 0.8}}, whole);
         for (double across : {-0.64, 0.64}) {
             for (double along : {-0.34, 0.34}) {
                 Vec3 leg{table.x + across, 0.355, table.z + along};
-                level.box(box, {{leg.x, leg.y, leg.z}, {0, 0, 0, 1}, {0.06, 0.71, 0.06}});
+                level.box(box, {{leg.x, leg.y, leg.z}, {0, 0, 0, 1}, {0.06, 0.71, 0.06}}, whole);
             }
         }
 
@@ -252,11 +254,11 @@ struct Lit {
         Light& light = *level.world.edit<Light>(low);
         light.colour[1] = 0.93;
         light.colour[2] = 0.82;
+        return whole;
     }
 
-    // Draws the table and the crate, with this on top, and saves it.
+    // Draws what's been furnished, with this on top, and saves it.
     void photograph(const Overlay& overlay, const std::filesystem::path& where) {
-        furnish();
         open();
         auto wide = renderer->eye(1280, 720);
         REQUIRE(wide != nullptr);
@@ -657,14 +659,16 @@ TEST_CASE_FIXTURE(Lit, "a mirrored or stretched box casts "
 // skipped so that no run writes over the picture. gpuTests.exe takes it again when it's given
 // --no-skip and this case's name as --test-case.
 TEST_CASE_FIXTURE(Lit, "the picture of a table and a crate under a low sun" * doctest::skip()) {
+    furnish();
     photograph({}, "docs/pictures/stage-1/22/sun.png");
 }
 
 
-// Makes sun-outline.png, the same with a grid of lines a metre apart on the floor. Skipped and
-// taken as the one above is.
-TEST_CASE_FIXTURE(Lit, "the picture of a grid under a table and a crate" * doctest::skip()) {
+// Makes sun-outline.png, the same with the table outlined and a grid of lines a metre apart on the
+// floor. Skipped and taken as the one above is.
+TEST_CASE_FIXTURE(Lit, "the picture of an outlined table on a grid" * doctest::skip()) {
     Overlay grid;
+    grid.outlines = {{furnish(), {109 / 255.f, 176 / 255.f, 1}}};
     for (double each = -6; each <= 6; each++) {
         Colour white{1, 1, 1, 0.35f};
         grid.strokes.push_back({{each, 0, -6}, {each, 0, 6}, white, 1, false});

@@ -92,7 +92,7 @@ public:
     std::unique_ptr<Eye> eye(int width, int height);
 
     // Draws what was last refreshed into the eye, with one layer of it as the picture and the
-    // overlay on top. The overlay's outlines aren't drawn yet.
+    // overlay on top, its outlines under its strokes.
     Result<Ok> draw(Eye& eye, const View& view, const Overlay& overlay = {}, // drawn on top
                     Layer layer = Layer::lit);
 

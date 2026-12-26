@@ -111,6 +111,7 @@ Result<Ok> Pipelines::make(Made& made) {
     }
 
     auto target = nvrhi::FramebufferInfo();
+    target.setSampleCount(listed.samples);
     for (auto format : listed.colours) {
         target.addColorFormat(format);
     }

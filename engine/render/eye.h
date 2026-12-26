@@ -20,6 +20,9 @@ constexpr nvrhi::Format objectFormat = nvrhi::Format::R32_UINT;
 constexpr nvrhi::Format depthFormat = nvrhi::Format::D32;
 constexpr nvrhi::Format pictureFormat = nvrhi::Format::RGBA8_UNORM;
 
+// Samples a pixel of what outlined objects are drawn into.
+constexpr uint32_t outlineSamples = 4;
+
 // What shows where nothing is drawn, which is 13, 13, 15 in a picture's bytes.
 inline const nvrhi::Color background(13 / 255.0f, 13 / 255.0f, 15 / 255.0f, 1);
 
@@ -38,6 +41,10 @@ struct Buffers {
     nvrhi::StagingTextureHandle objectCopy, pictureCopy;
     nvrhi::FramebufferHandle surfaces, finished;
     nvrhi::BindingSetHandle layer; // what the pass that fills the picture reads
+
+    // What outlined objects are drawn into, made the first time the eye is given an outline.
+    nvrhi::TextureHandle marks, markDepth;
+    nvrhi::FramebufferHandle marking;
 
     // The objects of the last frame drawn. The object buffer holds a place in this list, plus one.
     std::vector<Id> drawn;

@@ -16,6 +16,7 @@ static const float slopeSlack = 0.0625;
 struct Stroke {
     float4 ends;   // two points in pixels
     float4 colour; // as the picture holds it
+    float4 cuts;   // a way into the stroke at each end, or zeros
     float2 depths; // at each end
     float width;   // in pixels
     uint through;
@@ -82,6 +83,16 @@ float4 pixel(Shaded shaded) : SV_Target {
     float2 from = stroke.ends.xy;
     float2 along = stroke.ends.zw - from;
     float2 centre = shaded.position.xy;
+
+    // By a joint, each pixel is one stroke's or the other's: the first takes what's short of the
+    // cut, and the next takes the cut itself and on.
+    float2 fromStart = centre - from;
+    float2 fromEnd = centre - stroke.ends.zw;
+    bool before = dot(fromStart, stroke.cuts.xy) < 0;
+    bool after = any(stroke.cuts.zw != 0) && dot(fromEnd, stroke.cuts.zw) <= 0;
+    if (before || after) {
+        discard;
+    }
 
     // The point of the line nearest this pixel's centre, and how much of the pixel it covers.
     float part = saturate(dot(centre - from, along) / max(dot(along, along), 1e-8));

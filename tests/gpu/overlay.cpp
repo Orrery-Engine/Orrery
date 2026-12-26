@@ -1,11 +1,12 @@
-// What is drawn over a picture: where each line falls, how wide it is, and what hides it. A pixel
-// is worked out here with none of the renderer's own code.
+// What is drawn over a picture: where each line falls, how wide it is and what hides it, and the
+// lines round outlined objects. A pixel is worked out here with none of the renderer's own code.
 #include "gpu.h"
 
 #include "render/renderer.h"
 #include "world/view.h"
 
 #include <cmath>
+#include <numbers>
 #include <string>
 #include <utility>
 #include <vector>
@@ -72,6 +73,29 @@ struct Marked {
         auto read = renderer->read(*eye);
         REQUIRE(read.ok());
         return read.value();
+    }
+
+    // Draws what the renderer holds, with these outlines and strokes on top, and reads it.
+    Picture ringed(std::vector<Overlay::Outline> outlines, // drawn on the picture
+                   std::vector<Overlay::Stroke> strokes = {}) {
+        Overlay overlay{std::move(strokes), std::move(outlines)};
+        REQUIRE(renderer->draw(*eye, ahead(), overlay, Layer::colour).ok());
+
+        auto read = renderer->read(*eye);
+        REQUIRE(read.ok());
+        return read.value();
+    }
+
+    // A thin box facing the camera that looks ahead, whose picture runs exactly from one pixel
+    // boundary to another. left and top count from the picture's middle pixel to the first pixel
+    // inside, and the box is that many pixels each way.
+    Id square(int left, int top, int across, int down, double far = 3.55) {
+        // Pixels that a metre at this far off covers.
+        double scale = height / 2.0 / far;
+        double x = (middle + left + across / 2.0 - width / 2.0) / scale;
+        double y = (height / 2.0 - (centre + top + down / 2.0)) / scale;
+
+        return block({x, y, -far - 0.005}, {across / scale, down / scale, 0.01});
     }
 
     std::vector<Id> ids() {
@@ -172,13 +196,34 @@ TEST_CASE_FIXTURE(Marked, "a stroke behind a wall shows faintly when "
 }
 
 
+// The ways a pixel beside a box can be, from the box outward along a row or a column.
+static void checkLine(const Picture& picture,
+                      int x, // the first pixel outside the box
+                      int y,
+                      int across, // one step farther from it
+                      int down, const std::vector<int>& ink) {
+    auto wall = colour(picture, x + 6 * across, y + 6 * down);
+    CHECK(colour(picture, x, y) == ink);
+    CHECK(colour(picture, x + across, y + down) == ink);
+
+    // The dark ring, then nothing.
+    auto ring = colour(picture, x + 2 * across, y + 2 * down);
+    for (int channel = 0; channel < 3; channel++) {
+        CHECK(std::abs(ring[channel] - std::lround(wall[channel] * 0.55)) <= 1);
+    }
+    CHECK(colour(picture, x + 3 * across, y + 3 * down) == wall);
+}
+
+
 // Every pixel of flat colour is either the box's one colour or blank, so anything drawn over shows.
 TEST_CASE_FIXTURE(Marked, "an empty overlay changes no pixel" * doctest::skip(!gpu())) {
     block({0, -1, -4}, {2, 1, 1});
     open();
 
-    // After a frame with a line, so that nothing of it is left over.
-    picture(ahead(), {{{-2, 0, -5}, {2, 0, -5}, red, 3}});
+    // After a frame with a line and an outline, so that nothing of either is left over.
+    Id outlined = level.world.all().front();
+    picture(ahead());
+    ringed({{outlined, green}}, {{{-2, 0, -5}, {2, 0, -5}, red, 3}});
     Picture empty = picture(ahead());
 
     auto seen = ids();
@@ -319,7 +364,11 @@ TEST_CASE_FIXTURE(Marked, "the object at each pixel is the same "
 
     picture(ahead());
     auto without = ids();
-    picture(ahead(), {{{-3, 0, -2}, {3, 0, -2}, red, 9}, {{-3, 1, -6}, {3, -1, -6}, red, 9}});
+    std::vector<Overlay::Stroke> across{
+        {{-3, 0, -2}, {3, 0, -2}, red, 9},
+        {{-3, 1, -6}, {3, -1, -6}, red, 9},
+    };
+    ringed({{level.world.all().front(), green}}, across);
 
     CHECK(ids() == without);
 }
@@ -375,10 +424,271 @@ TEST_CASE_FIXTURE(Marked, "a camera level with a box's top corner "
 }
 
 
-// Makes room-outline.png for a person to judge: the sample room with three axis lines at the middle
-// of its table. It's skipped so that no run writes over the picture. gpuTests.exe takes it again
-// when it's given --no-skip and this case's name as --test-case.
-TEST_CASE("the picture of the sample room with lines at its table" * doctest::skip()) {
+// Rings of strokes behind a wall, as a gizmo's are, one of them seen at a slant. A third of red
+// over the wall leaves two thirds of its green, and two strokes over one pixel would leave less.
+TEST_CASE_FIXTURE(Marked, "a hidden ring never shows "
+                          "stronger than a third" *
+                              doctest::skip(!gpu())) {
+    block({0, 0, -3}, {8, 8, 1});
+    open(501, 361);
+    auto wall = colour(picture(ahead()), 250, 180);
+
+    std::vector<Overlay::Stroke> rings;
+    for (Quat turn : {Quat{}, about({1, 0, 0}, 70), about({0, 1, 0}, 75)}) {
+        auto point = [&](int step) {
+            double angle = 2 * std::numbers::pi * step / 64;
+            Vec3 flat{std::cos(angle), std::sin(angle), 0};
+            return rotate(turn, flat) * 2.5 + Vec3{0, 0, -5};
+        };
+        std::vector<Overlay::Stroke> ring;
+        for (int step = 0; step < 64; step++) {
+            ring.push_back({point(step), point(step + 1), red, 2});
+        }
+
+        // One ring at a time, as two of them crossing do cover a pixel twice.
+        Picture seen = picture(ahead(), ring);
+        int strongest = 255;
+        for (size_t at = 0; at < seen.pixels.size(); at += 4) {
+            if (seen.pixels[at + 1] != 13) {
+                strongest = std::min(strongest, int(seen.pixels[at + 1]));
+            }
+        }
+        CHECK(std::abs(strongest - wall[1] * 2 / 3) <= 1);
+    }
+}
+
+
+// The box runs from the 10th pixel left of the middle to the 10th right of it, and as far up and
+// down.
+TEST_CASE_FIXTURE(Marked, "an outlined box has the outline's "
+                          "colour outside its edge" *
+                              doctest::skip(!gpu())) {
+    block({0, 0, -8}, {30, 30, 1});
+    Id box = square(-10, -10, 21, 21);
+    open();
+    Picture bare = picture(ahead());
+
+    Picture seen = ringed({{box, red}});
+
+    checkLine(seen, middle - 11, centre, -1, 0, pureRed);
+    checkLine(seen, middle + 11, centre, 1, 0, pureRed);
+    checkLine(seen, middle, centre - 11, 0, -1, pureRed);
+    checkLine(seen, middle, centre + 11, 0, 1, pureRed);
+    // The box itself is as it was.
+    CHECK(colour(seen, middle - 10, centre) == colour(bare, middle - 10, centre));
+    CHECK(colour(seen, middle, centre) == colour(bare, middle, centre));
+}
+
+
+// Two boxes side by side, one the other's parent.
+TEST_CASE_FIXTURE(Marked, "an outline goes round a parent and "
+                          "its children as one shape" *
+                              doctest::skip(!gpu())) {
+    Id parent = square(-20, -5, 20, 11);
+    Id child = square(0, -5, 20, 11);
+    REQUIRE(level.world.reparent(child, parent).ok());
+
+    // A child's transform is told from its parent, so it's worked back to stay where it was put.
+    Transform above = *level.world.read<Transform>(parent);
+    Transform& own = *level.world.edit<Transform>(child);
+    for (int axis = 0; axis < 3; axis++) {
+        own.position[axis] = (own.position[axis] - above.position[axis]) / above.scale[axis];
+        own.scale[axis] /= above.scale[axis];
+    }
+    open();
+    Picture bare = picture(ahead());
+
+    Picture seen = ringed({{parent, red}});
+
+    CHECK(colour(seen, middle - 21, centre) == pureRed);
+    CHECK(colour(seen, middle + 20, centre) == pureRed);
+    for (int x = middle - 18; x < middle + 18; x++) {
+        CHECK(colour(seen, x, centre) == colour(bare, x, centre));
+    }
+}
+
+
+TEST_CASE_FIXTURE(Marked, "a parent with no mesh is "
+                          "outlined round its children" *
+                              doctest::skip(!gpu())) {
+    Id parent = level.box(Id{}, {});
+    Id middleOne = level.box(Id{}, {}, parent);
+    Id child = square(-5, -5, 11, 11);
+    REQUIRE(level.world.reparent(child, middleOne).ok());
+    open();
+    picture(ahead());
+
+    Picture seen = ringed({{parent, red}});
+
+    CHECK(colour(seen, middle - 6, centre) == pureRed);
+    CHECK(colour(seen, middle + 6, centre) == pureRed);
+}
+
+
+TEST_CASE_FIXTURE(Marked, "a child moved to another parent "
+                          "leaves the first one's outline" *
+                              doctest::skip(!gpu())) {
+    Id first = level.box(Id{}, {});
+    Id second = level.box(Id{}, {});
+    Id child = square(-5, -5, 11, 11);
+    REQUIRE(level.world.reparent(child, first).ok());
+    open();
+    picture(ahead());
+    CHECK(colour(ringed({{first, red}}), middle - 6, centre) == pureRed);
+
+    REQUIRE(level.world.reparent(child, second).ok());
+    renderer->changed(level.world, std::vector<Id>{child});
+
+    CHECK(colour(ringed({{first, red}}), middle - 6, centre) == blank);
+    CHECK(colour(ringed({{second, red}}), middle - 6, centre) == pureRed);
+}
+
+
+TEST_CASE_FIXTURE(Marked, "an outline of an object that "
+                          "has gone draws nothing" *
+                              doctest::skip(!gpu())) {
+    Id box = square(-5, -5, 11, 11);
+    open();
+    picture(ahead());
+    CHECK(colour(ringed({{box, red}}), middle - 6, centre) == pureRed);
+
+    level.world.destroy(box);
+    renderer->changed(level.world, std::vector<Id>{box});
+
+    Picture bare = ringed({});
+    CHECK(differ(bare, ringed({{box, red}})).value().worst == 0);
+}
+
+
+// The wall covers the whole of the box.
+TEST_CASE_FIXTURE(Marked, "an outlined box behind a wall "
+                          "has its whole outline" *
+                              doctest::skip(!gpu())) {
+    Id box = square(-5, -5, 11, 11, 7);
+    block({0, 0, -3}, {8, 8, 1});
+    open();
+    picture(ahead());
+
+    Picture seen = ringed({{box, red}});
+
+    checkLine(seen, middle - 6, centre, -1, 0, pureRed);
+    checkLine(seen, middle + 6, centre, 1, 0, pureRed);
+    checkLine(seen, middle, centre - 6, 0, -1, pureRed);
+    checkLine(seen, middle, centre + 6, 0, 1, pureRed);
+}
+
+
+TEST_CASE_FIXTURE(Marked, "a box partly off the picture has no "
+                          "line along the picture's edge" *
+                              doctest::skip(!gpu())) {
+    Id box = square(-middle - 10, -5, 30, 11);
+    open();
+    Picture bare = picture(ahead());
+
+    Picture seen = ringed({{box, red}});
+
+    for (int y = centre - 3; y <= centre + 3; y++) {
+        CHECK(colour(seen, 0, y) == colour(bare, 0, y));
+    }
+    CHECK(colour(seen, 0, centre - 6) == pureRed);
+    CHECK(colour(seen, 0, centre + 6) == pureRed);
+}
+
+
+// The nearer box covers the right of the farther one. Where they meet there's one line, in the
+// colour of the earlier in the list, whichever of the two is nearer.
+TEST_CASE_FIXTURE(Marked, "two outlined boxes, one in front of "
+                          "the other, each have a line" *
+                              doctest::skip(!gpu())) {
+    Id far = square(-20, -8, 25, 17, 5);
+    Id near = square(0, -5, 21, 11);
+    open();
+    Picture bare = picture(ahead());
+
+    for (bool farFirst : {true, false}) {
+        CAPTURE(farFirst);
+        std::vector<Overlay::Outline> both{{far, red}, {near, green}};
+        if (!farFirst) {
+            std::swap(both[0], both[1]);
+        }
+        Picture seen = ringed(both);
+
+        CHECK(colour(seen, middle - 21, centre) == pureRed);
+        CHECK(colour(seen, middle + 21, centre) == pureGreen);
+
+        // On the farther box's side of the join, and on the nearer one's.
+        auto outside = colour(seen, middle - 1, centre);
+        auto inside = colour(seen, middle, centre);
+        if (farFirst) {
+            CHECK(outside == colour(bare, middle - 1, centre));
+            CHECK(inside == pureRed);
+        } else {
+            CHECK(outside == pureGreen);
+            CHECK(inside == colour(bare, middle, centre));
+        }
+    }
+}
+
+
+TEST_CASE_FIXTURE(Marked, "an outlined child keeps its own colour "
+                          "inside an outlined parent" *
+                              doctest::skip(!gpu())) {
+    Id parent = level.box(Id{}, {});
+    Id middleOne = level.box(Id{}, {}, parent);
+    Id child = square(-5, -5, 11, 11);
+    REQUIRE(level.world.reparent(child, middleOne).ok());
+    open();
+    picture(ahead());
+
+    CHECK(colour(ringed({{parent, red}, {middleOne, green}}), middle - 6, centre) == pureGreen);
+    CHECK(colour(ringed({{middleOne, green}, {parent, red}}), middle - 6, centre) == pureGreen);
+}
+
+
+// Forty across and twenty five down, twelve pixels apart, so that no two lines touch.
+TEST_CASE_FIXTURE(Marked, "a thousand outlines are each drawn" * doctest::skip(!gpu())) {
+    open(501, 361);
+    std::vector<Overlay::Outline> all;
+    std::vector<std::pair<int, int>> corners;
+
+    for (int row = 0; row < 25; row++) {
+        for (int column = 0; column < 40; column++) {
+            int x = 10 + 12 * column;
+            int y = 30 + 12 * row;
+            double scale = 361 / 2.0 / 5; // pixels a metre at 5 m off
+            // Thin, so that no side of one shows at the picture's edges.
+            Vec3 at{(x + 2.5 - 501 / 2.0) / scale, (361 / 2.0 - y - 2.5) / scale, -5.00005};
+            all.push_back({block(at, {5 / scale, 5 / scale, 0.0001}), red});
+            corners.push_back({x, y});
+        }
+    }
+    picture(ahead());
+
+    Picture seen = ringed(all);
+
+    int missed = 0;
+    for (auto [x, y] : corners) {
+        missed += colour(seen, x - 1, y + 2) != pureRed;
+    }
+    CHECK(missed == 0);
+}
+
+
+TEST_CASE_FIXTURE(Marked, "a stroke shows on top of an outline" * doctest::skip(!gpu())) {
+    Id box = square(-5, -5, 11, 11);
+    open();
+    picture(ahead());
+
+    Picture seen = ringed({{box, red}}, {{{-3, 0, -2}, {3, 0, -2}, green, 3}});
+
+    CHECK(colour(seen, middle - 6, centre) == pureGreen);
+}
+
+
+// Makes room-outline.png for a person to judge: the sample room with its table outlined and three
+// axis lines at the table's middle. It's skipped so that no run writes over the picture.
+// gpuTests.exe takes it again when it's given --no-skip and this case's name as --test-case.
+TEST_CASE("the picture of the sample room with its table outlined" * doctest::skip()) {
     Quiet quiet;
     Level level(repository() / "samples/room");
     auto looking = view(level.world, level.load());
@@ -393,6 +703,10 @@ TEST_CASE("the picture of the sample room with lines at its table" * doctest::sk
     // The gizmo's three colours, from the table's middle.
     Vec3 table{0, 0.75, -1};
     Overlay overlay;
+    auto outlined = Id::parse("e_5m0yt9q6sax0");
+    REQUIRE(outlined.ok());
+    // --accentBright in prototypes/editor/look.css.
+    overlay.outlines = {{outlined.value(), {109 / 255.f, 176 / 255.f, 1}}};
     overlay.strokes = {
         {table, table + Vec3{0.9, 0, 0}, {245 / 255.f, 109 / 255.f, 103 / 255.f}, 2},
         {table, table + Vec3{0, 0.9, 0}, {124 / 255.f, 203 / 255.f, 82 / 255.f}, 2},

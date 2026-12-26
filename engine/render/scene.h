@@ -49,6 +49,13 @@ struct OverlayPush {
 };
 
 
+// mark.slang's push constants. first is where the model's objects start among the instances.
+struct MarkPush {
+    float projection[4];
+    uint32_t first;
+};
+
+
 // The camera as the passes need it. projection scales across and up, and its last two numbers give
 // the depth.
 struct Lens {
@@ -61,16 +68,23 @@ struct Lens {
 Lens lens(const View& view, int width, int height);
 
 
+// Where an object is for the card: the model to the camera's own axes, a row for each. It's worked
+// out from the camera in doubles and made floats last, so that an object far from the origin draws
+// as cleanly as one beside it.
+void rows(const Mat4& pose, const Lens& camera, float view[3][4]);
+
+
 // A sun as the world has it. toward is the way to it, and lux is red, green and blue.
 struct Sun {
     Vec3 toward, lux;
 };
 
 
-// An object with a model, and its pose in the world.
+// An object with a model, its pose in the world, and everything it's under, the nearest first.
 struct Placed {
     Id model;
     Mat4 pose;
+    std::vector<Id> above;
 };
 
 
@@ -110,6 +124,11 @@ struct Scene {
     // instances does.
     nvrhi::BufferHandle segments;
     size_t segmentCapacity = 0;
+
+    // A frame's outlined objects and each outline's colour, written and grown the same way.
+    nvrhi::BufferHandle marked, inks;
+    size_t markedCapacity = 0;
+    size_t inkCapacity = 0;
 
     // Reads every object with a model or a sun out of the world, in place of all that was held.
     void refresh(nvrhi::IDevice& device, nvrhi::ICommandList& commands, const World& world);
@@ -162,5 +181,15 @@ Result<Ok> strokes(nvrhi::IDevice& device,
                    Scene& scene,                                  // for its buffer of strokes
                    const Pipelines::Made& pipeline, Buffers& eye, // drawn over its picture
                    const View& view, std::span<const Overlay::Stroke> drawn);
+
+
+// Draws a line round each outlined object's shape over the eye's picture, with everything under the
+// object as part of its shape. notFound with path gpu when the card can't make room.
+Result<Ok> outlines(nvrhi::IDevice& device,
+                    nvrhi::ICommandList& commands, // open, and left open
+                    Scene& scene,                  // what the outlined objects are in
+                    const Pipelines::Made& mark,   // draws their shapes
+                    const Pipelines::Made& line,   // and then the lines round them
+                    Buffers& eye, const View& view, std::span<const Overlay::Outline> wanted);
 
 } // namespace orrery::render

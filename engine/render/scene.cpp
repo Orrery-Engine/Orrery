@@ -112,7 +112,12 @@ Id Scene::read(const World& world, Id object) {
     const Mesh* mesh = world.has(object) ? world.read<Mesh>(object) : nullptr;
     Id after = mesh ? mesh->model : Id{};
     if (after) {
-        objects.emplace(object, Placed{after, pose(world, object)});
+        std::vector<Id> above;
+        for (Id each = world.parent(object); each; each = world.parent(each)) {
+            above.push_back(each);
+        }
+
+        objects.emplace(object, Placed{after, pose(world, object), std::move(above)});
         shapes.try_emplace(after);
     }
 
