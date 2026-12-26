@@ -35,7 +35,7 @@ endfunction()
 
 addTests(runnerTests "/together/runner\\.cpp$" hub link sim project httplib::httplib)
 # The rest of together starts hubs and talks to them.
-addTests(hubTests "/(unit/(bench|command|hub|presence|workspace|prefab|outside)|together/[^/]+)\\.cpp$"
+addTests(hubTests "/(unit/(bench|command|hub|presence|title|workspace|prefab|outside)|together/[^/]+)\\.cpp$"
     bench command hub link httplib::httplib)
 addTests(runtimeTests "/unit/(sim|window)\\.cpp$" sim window)
 addTests(graphicsTests "/unit/shader\\.cpp$" render)

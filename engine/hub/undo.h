@@ -30,6 +30,7 @@ public:
         std::vector<Command> commands; // what reverses it, in the order to apply
         std::vector<Touch> touched;    // what it wrote
         std::vector<Held> held;        // who had written that before, to give it back to
+        std::string title;             // of the command that made it, kept through undo and redo
     };
 
     void did(const std::string& maker, Entry entry); // a new command, which ends what the maker could redo

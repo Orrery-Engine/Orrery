@@ -138,9 +138,9 @@ static Result<Json> upgrade(const disk::path& workspace, const Schema& schema, c
 static Result<Json> send(const disk::path& workspace, const Command& command, const Schema& schema, const Migrations& migrations) {
     const bool writing = Hub::writes(Commands(schema, migrations), command.method);
     // These are about what one hub has seen since it started, and a hub of our own has seen nothing.
-    const bool needsHub = command.method == "undo" || command.method == "redo" || command.method == "changes" ||
-                          command.method == "notices" || command.method == "presence.join" || command.method == "presence.tell" ||
-                          command.method == "presence.say" || command.method == "presence.list";
+    const bool needsHub = command.method == "undo" || command.method == "redo" || command.method == "history" ||
+                          command.method == "changes" || command.method == "notices" || command.method == "presence.join" ||
+                          command.method == "presence.tell" || command.method == "presence.say" || command.method == "presence.list";
 
     const auto deadline = platform::now() + patience;
     for (;;) {

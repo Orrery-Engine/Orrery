@@ -1,5 +1,7 @@
 #include "hub/hub.h"
 
+#include "command/title.h"
+
 #include "core/hash.h"
 #include "core/platform.h"
 #include "project/files.h"
@@ -39,6 +41,8 @@ static const std::map<std::string, Own, std::less<>> own = {
     {"changes",
      {"Lists what has been applied after since. When that's more than an answer holds, the list stops early, more is true and seq "
       "is that of the last one listed, so ask again from there. One change too big to give at all is refused as stale. "
+      "Each has title, a few words for what was done, such as Delete Lamp, with the name the object had then. A name over 40 "
+      "characters is cut there and ends with three dots. "
       "Each has at, in seconds since 1970 UTC. One that took another maker's value "
       "has replaced, a list with a map for each value: by (that maker), object, path and value. seq counts from 0 again when "
       "the hub is restarted, so pass back the hub that came with it, and a seq from a stopped hub is refused as stale. A client "
@@ -48,6 +52,11 @@ static const std::map<std::string, Own, std::less<>> own = {
       {{"since", "A seq, 0 or more."},
        {"hub", "The hub given in the same answer as since. orrery needs it when since is above 0. Optional otherwise."},
        {"wait", "Optional. Milliseconds to wait for a change, 30000 at most."}},
+      false}},
+    {"history",
+     {"Gives the titles of your next undo and redo, as undo and redo, each empty when there's none. It doesn't say whether "
+      "either would be refused.",
+      {},
       false}},
     {"notices",
      {"Gives your notices. Each is a value of yours that another maker replaced or deleted before seeing it. theirs is what's "
@@ -237,6 +246,7 @@ Result<Json> Hub::answer(const Command& command, std::unique_lock<std::mutex>& l
                 return Error{"unknown", name, "The method has no param by that name. Take it out or check the spelling.", "", ""};
 
     if (command.method == "changes") return changes(command, lock);
+    if (command.method == "history") return history(command.maker);
     // run puts the list on, as it does on any result.
     if (command.method == "notices") return Json(Json::Map());
     if (command.method == "scene.create") return createScene(command);
@@ -412,15 +422,18 @@ Result<Json> Hub::revert(const Command& command) {
         return Json(Json::Map{{"seq", latest}, {"skipped", sentence}});
     }
 
-    // Read before the entry leaves its stack. The first command that reverses it names the object it was about. touched doesn't
-    // say which that is, as a delete lists what went by ID.
+    // Both are read before the entry leaves its stack. The first command that reverses it names the
+    // object it was about. touched doesn't say which that is, as a delete lists what went by ID.
     const Id in = entry->scene;
     const Id changed = Id::parse(entry->commands.front().params["id"].asText()).value();
+    const std::string called = entry->title;
 
     // A refusal from here leaves the entry where it is, to be tried again.
     auto done = commit(in, entry->commands, {});
     if (!done.ok()) return done.error();
     notices.restore(entry->held, latest);
+    // What went in has a title of its own, such as Create Lamp, and the stack keeps the one the maker knows.
+    done.value().reverse.title = called;
     stacks.moved(command.maker, redo, std::move(done.value().reverse));
     presence.touched(command.maker, in, changed, platform::now());
     return Json(Json::Map{{"seq", latest}});
@@ -429,6 +442,7 @@ Result<Json> Hub::revert(const Command& command) {
 Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted, const Json& took) {
     World& world = *scenes.at(scene).world;
     std::vector<Applied> done;
+    std::vector<std::string> titles; // one for each, as each is named from the world before it
     auto back = [&] { unapply(world, done); };
 
     // IDs whose files an earlier command of this list will remove. Their files are still there, as none is touched until
@@ -458,6 +472,9 @@ Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted,
             if (id.ok() && occupied(project.root() / Project::prefabFile(id.value())))
                 return refuse("id", id.value(), "A file already has that ID, or the disk couldn't say. Leave id out to get a new one.");
         }
+
+        // Asked before it goes in, while what it deletes or renames still has its name.
+        titles.push_back(title(command, world));
 
         auto step = commands.apply(world, command, ids);
         if (!step.ok()) {
@@ -575,8 +592,9 @@ Result<Hub::Committed> Hub::commit(Id scene, const std::vector<Command>& wanted,
         reverse.commands.insert(reverse.commands.end(), step->inverse.begin(), step->inverse.end());
     for (const auto& step : done) reverse.touched.insert(reverse.touched.end(), step.touched.begin(), step.touched.end());
     reverse.held = notices.holders(reverse.touched);
+    reverse.title = titles.front();
 
-    for (size_t each = 0; each < wanted.size(); each++) record(scene, wanted[each], done[each], took);
+    for (size_t each = 0; each < wanted.size(); each++) record(scene, wanted[each], done[each], took, titles[each]);
     reverse.seq = latest;
     return made;
 }
@@ -614,8 +632,8 @@ void Hub::unapply(World& world, const std::vector<Applied>& done) {
         for (const auto& inverse : step->inverse) commands.apply(world, inverse, ids).value();
 }
 
-void Hub::record(Id scene, const Command& command, const Applied& applied, const Json& took) {
-    append(command, scene, took);
+void Hub::record(Id scene, const Command& command, const Applied& applied, const Json& took, const std::string& called) {
+    append(command, scene, took, called);
     notices.wrote(applied.touched, command.maker, latest);
     for (auto object : applied.erased) notices.forget(object);
     for (auto object : applied.unfiled) notices.forget(object);
@@ -664,10 +682,10 @@ std::string Hub::place(Id scene, Id object) const {
     return platform::spell(project.file(scene, object).lexically_relative(project.root()).generic_wstring());
 }
 
-void Hub::append(const Command& command, Id scene, const Json& took) {
+void Hub::append(const Command& command, Id scene, const Json& took, const std::string& called) {
     const auto since1970 = std::chrono::system_clock::now().time_since_epoch();
     const double at = std::chrono::duration<double>(since1970).count();
-    log.push_back(std::make_shared<const Change>(Change{++latest, command.maker, command.method, command.params, scene, at, took}));
+    log.push_back(std::make_shared<const Change>(Change{++latest, command.maker, command.method, called, command.params, scene, at, took}));
     if (log.size() > logLimit) log.pop_front();
     arrived.notify_all();
 }
@@ -680,7 +698,8 @@ Result<Json> Hub::createScene(const Command& command) {
 
     scenes.emplace(id.value(), Opened{name, std::make_unique<World>(schema)});
     folders.push_back(id.value());
-    append({command.method, Json::Map{{"id", id.value().text()}, {"name", name}}, command.maker}, id.value(), {});
+    const Command made{command.method, Json::Map{{"id", id.value().text()}, {"name", name}}, command.maker};
+    append(made, id.value(), {}, title(made, nowhere));
     return Json(Json::Map{{"id", id.value().text()}, {"seq", latest}});
 }
 
@@ -690,6 +709,15 @@ Result<Json> Hub::listScenes() const {
         listed.push_back(Json::Map{{"id", id.text()}, {"name", scene.name}, {"objects", scene.world->count()}});
     return Json(Json::Map{{"scenes", std::move(listed)}});
 }
+
+// The titles of what a maker would undo and redo next, each empty when there's none.
+Result<Json> Hub::history(const std::string& maker) const {
+    const auto* undo = stacks.next(maker, false);
+    const auto* redo = stacks.next(maker, true);
+
+    return Json(Json::Map{{"undo", undo ? undo->title : ""}, {"redo", redo ? redo->title : ""}});
+}
+
 
 // The answer to scene.read, or its refusal, laid out from a copy of the scene. It needs no lock. The
 // copy and whatever is built on the way are freed before the caller has to take one.
@@ -921,7 +949,7 @@ Result<Json> Hub::changes(const Command& command, std::unique_lock<std::mutex>& 
 
     for (const auto& change : found) {
         const Json scene = change->scene ? Json(change->scene.text()) : Json();
-        Json entry = Json::Map{{"seq", change->seq},       {"maker", change->maker}, {"method", change->method},
+        Json entry = Json::Map{{"seq", change->seq},       {"maker", change->maker}, {"method", change->method}, {"title", change->title},
                                {"params", change->params}, {"scene", scene},         {"at", change->at}};
         if (!change->replaced.isNull()) {
             entry["replaced"] = change->replaced;

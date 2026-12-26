@@ -113,6 +113,29 @@ TEST_CASE_FIXTURE(Edited, "a file edited by hand shows in the hub as a change fr
     CHECK(replayed() == hub->hash(scene));
 }
 
+TEST_CASE_FIXTURE(Edited, "an edit made to a file has a title") {
+    open();
+    edit(file(lamp), [](Json& held) { held["name"] = "Torch"; });
+    take({file(lamp)});
+    pulled();
+    take({sceneFile(Id::parse("s_222222222222").value())});
+
+    const auto changes = log();
+    REQUIRE(changes.size() == 2);
+    CHECK(changes[0]["title"] == Json("Rename Lamp"));
+    CHECK(changes[1]["title"] == Json("Create scene Yard"));
+}
+
+TEST_CASE_FIXTURE(Edited, "a prefab that appeared on disk has a title with its name") {
+    open();
+    spill(prefabFile(), cratePrefab());
+    take({prefabFile()});
+
+    const auto changes = log();
+    REQUIRE(changes.size() == 1);
+    CHECK(changes[0]["title"] == Json("Make a prefab of Crate"));
+}
+
 TEST_CASE_FIXTURE(Edited, "the hub's own writes don't come back as changes from outside") {
     open();
     call("remy", "object.set", setting(lamp, "light.lumens", "450"));

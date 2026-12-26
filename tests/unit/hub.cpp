@@ -2224,6 +2224,79 @@ TEST_CASE_FIXTURE(Desk, "a join under a name that's taken leaves that maker's no
     CHECK(call("alex", "presence.tell").value()["notices"].asList().size() == 1);
 }
 
+namespace {
+
+// The titles of every change, in the order they went in.
+std::vector<std::string> titles(Desk& desk) {
+    std::vector<std::string> found;
+    for (const auto& change : logged(desk)) {
+        found.push_back(change["title"].asText());
+    }
+
+    return found;
+}
+
+// What history says is next for a maker: the undo's title, then the redo's.
+std::vector<std::string> next(Desk& desk, const std::string& maker) {
+    const auto history = desk.call(maker, "history").value();
+    return {history["undo"].asText(), history["redo"].asText()};
+}
+
+} // namespace
+
+TEST_CASE_FIXTURE(Desk, "every change has its title, a delete's with the name the object had") {
+    open();
+    call("remy", "object.set", setting(lamp, "name", "\"Torch\""));
+    call("remy", "object.delete", idOnly(lamp));
+    call("remy", "undo");
+    call("remy", "undo");
+    addScene("Yard");
+
+    CHECK(titles(*this) == std::vector<std::string>{"Rename Lamp", "Delete Torch", "Create Torch", "Rename Torch", "Create scene Yard"});
+}
+
+TEST_CASE_FIXTURE(Desk, "commands that go in as one are each named from the world before them") {
+    const std::string box = "e_222222222222";
+    const auto inner = crate(box);
+    REQUIRE(call("remy", "object.set", setting(inner, "light.lumens", "300")).ok());
+    REQUIRE(call("remy", "object.delete", idOnly(box)).ok());
+    REQUIRE(call("remy", "undo").ok());
+
+    // The last is a set on the lid, which is there only once the create before it has gone in.
+    const auto all = titles(*this);
+    CHECK(std::vector<std::string>(all.end() - 2, all.end()) == std::vector<std::string>{"Create Crate", "Set Lid light.lumens"});
+    CHECK(next(*this, "remy")[1] == "Delete Crate");
+}
+
+TEST_CASE_FIXTURE(Desk, "history is empty text for a maker who has done nothing") {
+    open();
+    call("remy", "object.set", setting(lamp, "name", "\"Torch\""));
+
+    const auto history = call("otis", "history").value();
+    CHECK(history == Json(Json::Map{{"undo", ""}, {"redo", ""}}));
+}
+
+TEST_CASE_FIXTURE(Desk, "an undone delete's redo keeps its name") {
+    open();
+    call("remy", "object.delete", idOnly(lamp));
+    CHECK(next(*this, "remy") == std::vector<std::string>{"Delete Lamp", ""});
+
+    call("remy", "undo");
+    CHECK(next(*this, "remy") == std::vector<std::string>{"", "Delete Lamp"});
+
+    call("remy", "redo");
+    CHECK(next(*this, "remy") == std::vector<std::string>{"Delete Lamp", ""});
+}
+
+TEST_CASE_FIXTURE(Desk, "two makers' histories are each their own") {
+    open();
+    call("remy", "object.set", setting(lamp, "light.lumens", "450"));
+    call("otis", "object.set", setting(door, "parent", "null"));
+
+    CHECK(next(*this, "remy") == std::vector<std::string>{"Set Lamp light.lumens", ""});
+    CHECK(next(*this, "otis") == std::vector<std::string>{"Move Door to the top", ""});
+}
+
 TEST_CASE_FIXTURE(Desk, "a selection naming a deleted object is kept without it") {
     open();
     const std::string selection = "{\"selection\": [\"" + door + "\", \"" + lamp + "\"]}";
