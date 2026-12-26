@@ -29,6 +29,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -49,9 +50,10 @@ Result<std::vector<Step>> read(std::string_view text, float scale, const std::fi
 
 
 // Plays the steps into the open Drawing. hear is given each input, and has to tell Dear ImGui of it.
-// frame draws one, so many seconds of the script's time after the last, and gives back whether it's
-// still moving. From here on copying and pasting stay in the program. Stops at frame's first error.
+// frame draws one, so many seconds of the script's time after the last, and gives back how many
+// seconds later it wants another, or none when it doesn't. From here on copying and pasting stay in
+// the program. Stops at frame's first error.
 Result<Ok> play(std::span<const Step> steps, const std::function<void(const window::Input&)>& hear,
-                const std::function<Result<bool>(double seconds)>& frame);
+                const std::function<Result<std::optional<double>>(double seconds)>& frame);
 
 } // namespace orrery::ui::script

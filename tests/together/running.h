@@ -9,6 +9,9 @@
 #include "link/ask.h"
 
 #include <doctest/doctest.h>
+#include <httplib.h>
+// A macro of Windows' own, which httplib.h brings in. It would stand in for any name spelled so.
+#undef small
 
 #include <atomic>
 #include <chrono>
@@ -22,6 +25,9 @@
 #include <system_error>
 #include <thread>
 #include <vector>
+
+// In s, how long a runner gets to do the thing a test waits for. A loaded laptop has taken over twenty.
+constexpr double hang = 60;
 
 inline const std::string token = "these-words-stand-in-for-a-token";
 inline const std::filesystem::path root = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path();
@@ -103,38 +109,64 @@ struct Folder {
 
 
 // A real hub over the folder, inside this process. It knows the builtin components only, as
-// orrery-hub does.
+// orrery-hub does. Whoever reads hub.json is passed on to it through a door of the test's own, which
+// sees when the runner has been given the scene.
 struct Serving {
     orrery::Schema schema;
     orrery::Migrations migrations;
     std::unique_ptr<orrery::Hub> hub;
     std::unique_ptr<orrery::Server> server;
-    int port = 0;
+    httplib::Server door;
+    int port = door.bind_to_any_port("127.0.0.1");
+    std::atomic<int> reads = 0; // of the scene, by the runner
+    std::thread listener;
 
     explicit Serving(const Folder& workspace) {
         orrery::builtin(schema);
         hub = std::move(orrery::Hub::open(workspace.folder, schema, migrations).value());
         server = std::make_unique<orrery::Server>(*hub, token);
-        port = server->listen().value();
+        const int behind = server->listen().value();
+
+        door.Post("/rpc", [this, behind](const httplib::Request& request, httplib::Response& response) {
+            httplib::Client client("127.0.0.1", behind);
+            client.set_read_timeout(std::chrono::seconds(40));
+            const httplib::Headers headers{{"Authorization", request.get_header_value("Authorization")}};
+            auto answer = client.Post("/rpc", headers, request.body, "application/json");
+            if (!answer) {
+                response.status = httplib::StatusCode::InternalServerError_500;
+                return;
+            }
+
+            response.status = answer->status;
+            response.set_content(answer->body, "application/json");
+
+            const orrery::Json asked = orrery::parse(request.body).value();
+            if (asked["method"] == orrery::Json("scene.read") && asked["params"]["maker"] == orrery::Json("remy.run")) {
+                reads++;
+            }
+        });
+        listener = std::thread([this] { door.listen_after_bind(); });
+        door.wait_until_ready();
         workspace.say(port, token);
     }
-    ~Serving() { server.reset(); }
+    ~Serving() {
+        door.stop();
+        listener.join();
+        server.reset();
+    }
 
     orrery::Json send(const std::string& method, const orrery::Json& params) const {
         return orrery::ask(port, token, {method, params, "kit"}).value();
     }
 
-    // Waits until the runner has asked this hub for something, and gives up after twenty seconds.
+    // Waits until the runner has been given the scene, or gives up. That it has
+    // asked for something isn't enough, as it asks for status first, and an edit made then would
+    // already be in the scene it reads.
     void await() const {
-        const auto deadline = orrery::platform::now() + 20;
-        bool there = false;
-        while (!there && orrery::platform::now() < deadline) {
-            const orrery::Json status = send("status", orrery::Json::Map());
-            for (const auto& maker : status["makers"].asList()) {
-                there = there || maker == orrery::Json("remy.run");
-            }
+        const auto deadline = orrery::platform::now() + hang;
+        while (reads == 0 && orrery::platform::now() < deadline) {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
-        REQUIRE(there);
+        REQUIRE(reads > 0);
     }
 };

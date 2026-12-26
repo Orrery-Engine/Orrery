@@ -54,15 +54,37 @@ inline orrery::Picture saved(const std::filesystem::path& file) {
 }
 
 
-// The sheet at 100% once a script has been played.
-inline orrery::Picture played(const Temporary& folder, const std::string& script, const std::string& size = "1920x1080") {
+// A script in a file of the test's own.
+inline std::string scripted(const Temporary& folder, const std::string& text) {
     std::filesystem::create_directories(folder.path);
-    auto steps = folder.path / "test.script";
-    auto shot = folder.path / "test.png";
-    std::ofstream(steps, std::ios::binary) << script;
+    auto file = folder.path / "test.script";
+    std::ofstream(file, std::ios::binary) << text;
+    return orrery::platform::spell(file);
+}
 
-    using orrery::platform::spell;
-    auto ended = edit({"--sheet", "--size", size, "--script", spell(steps), "--shot", spell(shot)});
+
+// How many lines --count printed for a script.
+inline int frames(const std::string& script, const std::string& movement = "on") {
+    Temporary folder{L"orrery count"};
+    auto ended = edit({"--sheet", "--count", "--movement", movement, "--script", scripted(folder, script)});
+    INFO(ended.printed);
+    REQUIRE(ended.code == 0);
+
+    int count = 0;
+    for (size_t at = ended.printed.find("frame "); at != std::string::npos; at = ended.printed.find("frame ", at + 1)) {
+        count++;
+    }
+    return count;
+}
+
+
+// The sheet at 100% once a script has been played.
+inline orrery::Picture played(const Temporary& folder, const std::string& script, const std::string& size = "1920x1080",
+                              const std::string& movement = "on") {
+    auto steps = scripted(folder, script);
+    auto shot = folder.path / "test.png";
+
+    auto ended = edit({"--sheet", "--size", size, "--movement", movement, "--script", steps, "--shot", orrery::platform::spell(shot)});
     INFO(ended.printed);
     REQUIRE(ended.code == 0);
     return saved(shot);

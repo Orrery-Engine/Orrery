@@ -62,42 +62,44 @@ TEST_CASE("the glass follows what moves under it" * doctest::skip(!gpu())) {
     Temporary folder{L"orrery glass"};
 
     // The wait is the script's own time, so two runs of one script are drawn alike.
-    auto early = played(folder, "key Space\nwait 1000\n");
-    auto late = played(folder, "key Space\nwait 1200\n");
+    auto early = played(folder, "key Space\nkey Ctrl+K\nwait 1000\n");
+    auto late = played(folder, "key Space\nkey Ctrl+K\nwait 1200\n");
     CHECK(changed(early, late) > 1000);
 
-    auto still = played(folder, "wait 1000\n");
-    auto later = played(folder, "wait 1200\n");
+    auto still = played(folder, "key Ctrl+K\nwait 1000\n");
+    auto later = played(folder, "key Ctrl+K\nwait 1200\n");
     CHECK(changed(still, later) == 0);
 }
 
 
 TEST_CASE("Esc shuts the command box, and a second Esc leaves it shut" * doctest::skip(!gpu())) {
     Temporary folder{L"orrery glass"};
-    auto open = played(folder, "wait 100\n");
-    auto shut = played(folder, "key Escape\n");
-    auto still = played(folder, "key Escape\nkey Escape\n");
+    auto open = played(folder, "key Ctrl+K\n");
+    auto shut = played(folder, "key Ctrl+K\nkey Escape\n");
+    auto still = played(folder, "key Ctrl+K\nkey Escape\nkey Escape\n");
 
     CHECK(changed(open, shut) > 1000);
     CHECK(changed(shut, still) == 0);
 }
 
 
-TEST_CASE("Ctrl+K shuts the command box and opens it again" * doctest::skip(!gpu())) {
+TEST_CASE("Ctrl+K opens the command box, shuts it and opens it again" * doctest::skip(!gpu())) {
     Temporary folder{L"orrery glass"};
-    auto open = played(folder, "wait 100\n");
-    auto shut = played(folder, "key Ctrl+K\n");
-    auto again = played(folder, "key Ctrl+K\nkey Ctrl+K\n");
+    auto first = played(folder, "wait 100\n");
+    auto open = played(folder, "key Ctrl+K\n");
+    auto shut = played(folder, "key Ctrl+K\nkey Ctrl+K\n");
+    auto again = played(folder, "key Ctrl+K\nkey Ctrl+K\nkey Ctrl+K\n");
 
-    CHECK(changed(open, shut) > 1000);
+    CHECK(changed(first, open) > 1000);
+    CHECK(changed(first, shut) == 0);
     CHECK(changed(open, again) == 0);
 }
 
 
 TEST_CASE("the command box stays where it is when the window scrolls" * doctest::skip(!gpu())) {
     Temporary folder{L"orrery glass"};
-    auto before = written(played(folder, "point 640 300\n", "1280x650"));
-    auto after = written(played(folder, "point 640 300\nwheel -5\n", "1280x650"));
+    auto before = written(played(folder, "key Ctrl+K\npoint 640 300\n", "1280x650"));
+    auto after = written(played(folder, "key Ctrl+K\npoint 640 300\nwheel -5\n", "1280x650"));
 
     auto letters = std::ranges::count(before, true);
     REQUIRE(letters > 50);
