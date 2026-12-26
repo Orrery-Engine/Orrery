@@ -18,14 +18,14 @@ constexpr float between = 8;
 
 // An icon's size, and how many stand in a row.
 constexpr float size = 16;
-constexpr int across = 13;
+constexpr int across = 8;
 
 
-void sample::icons(const Pen& pen, const Box& box) {
+void sample::icons(const Pen& pen, const Box& box, const Box& view) {
     auto count = [](auto icons) { return std::to_string(icons.size()); };
     auto counted = count(phosphor::regular) + ", and " + count(phosphor::filled) + " filled";
 
-    panel(pen, box);
+    panel(pen, box, view);
     header(pen, box, "Icons", counted);
 
     float left = box.x + look::side;
