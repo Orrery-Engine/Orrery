@@ -23,7 +23,7 @@ jobs:
         steps:
             # The whole history, for the list of commits. What's checked out is the pull request already merged into
             # its base: HEAD^1 is the base and HEAD^2 the branch's tip.
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - uses: useblacksmith/checkout@v1 # v7.0.1
               with:
                   persist-credentials: false
                   fetch-depth: 0

@@ -23,7 +23,7 @@ jobs:
         outputs:
             run: ${{ steps.owed.outputs.run }}
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - uses: useblacksmith/checkout@v1 # v7.0.1
               with:
                   persist-credentials: false
                   # HEAD^1 is main before the merge, and HEAD^2 the branch's last commit.
@@ -79,7 +79,7 @@ jobs:
             # The only job in the repo's CI that can write an issue.
             issues: write
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - uses: useblacksmith/checkout@v1 # v7.0.1
               with:
                   persist-credentials: false
 
