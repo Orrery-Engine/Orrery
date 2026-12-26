@@ -8,6 +8,7 @@
 #include "core/maths.h"
 #include "render/eye.h"
 #include "render/pipeline.h"
+#include "world/overlay.h"
 #include "world/view.h"
 #include "world/world.h"
 
@@ -37,6 +38,14 @@ struct LightPush {
     float size[2];
     float exposure;
     uint32_t suns;
+};
+
+
+// overlay.slang's push constants for strokes. offset is the lens's third number, which a depth has
+// taken off it.
+struct OverlayPush {
+    float size[2];
+    float offset;
 };
 
 
@@ -97,6 +106,11 @@ struct Scene {
     nvrhi::BufferHandle beams;
     size_t beamCapacity = 0;
 
+    // A frame's strokes as the card reads them, which every draw with any writes again. It grows as
+    // instances does.
+    nvrhi::BufferHandle segments;
+    size_t segmentCapacity = 0;
+
     // Reads every object with a model or a sun out of the world, in place of all that was held.
     void refresh(nvrhi::IDevice& device, nvrhi::ICommandList& commands, const World& world);
 
@@ -139,5 +153,14 @@ Result<Ok> light(nvrhi::IDevice& device,
                  Scene& scene,                                  // for its suns
                  const Pipelines::Made& pipeline, Buffers& eye, // lit into its picture
                  const View& view, const Instances& placed);
+
+
+// Draws the strokes over the eye's picture, each tested against the depth the surfaces left.
+// notFound with path gpu when the card can't make room.
+Result<Ok> strokes(nvrhi::IDevice& device,
+                   nvrhi::ICommandList& commands,                 // open, and left open
+                   Scene& scene,                                  // for its buffer of strokes
+                   const Pipelines::Made& pipeline, Buffers& eye, // drawn over its picture
+                   const View& view, std::span<const Overlay::Stroke> drawn);
 
 } // namespace orrery::render

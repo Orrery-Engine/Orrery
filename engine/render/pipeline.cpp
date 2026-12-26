@@ -100,6 +100,16 @@ Result<Ok> Pipelines::make(Made& made) {
     // of -0, and unless the card clips it at nearest, it drops every triangle that has that corner.
     state.rasterState.enableDepthClip();
 
+    if (listed.blended) {
+        nvrhi::BlendState::RenderTarget over;
+        over.setBlendEnable(true)
+            .setSrcBlend(nvrhi::BlendFactor::SrcAlpha)
+            .setDestBlend(nvrhi::BlendFactor::InvSrcAlpha)
+            .setSrcBlendAlpha(nvrhi::BlendFactor::Zero)
+            .setDestBlendAlpha(nvrhi::BlendFactor::One);
+        state.blendState.setRenderTarget(0, over);
+    }
+
     auto target = nvrhi::FramebufferInfo();
     for (auto format : listed.colours) {
         target.addColorFormat(format);

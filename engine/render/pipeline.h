@@ -23,6 +23,7 @@ struct Listed {
     nvrhi::Format depth = nvrhi::Format::UNKNOWN;
     std::vector<nvrhi::VertexAttributeDesc> attributes;
     std::vector<nvrhi::BindingLayoutItem> bindings;
+    bool blended = false; // over what's there, by its alpha, which keeps its own
 };
 
 

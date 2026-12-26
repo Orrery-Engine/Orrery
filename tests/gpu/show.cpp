@@ -167,7 +167,7 @@ struct Stage {
     std::unique_ptr<Eye> drawn(int width, int height, Layer layer = Layer::colour) {
         auto eye = renderer->eye(width, height);
         REQUIRE(eye != nullptr);
-        REQUIRE(renderer->draw(*eye, {}, layer).ok());
+        REQUIRE(renderer->draw(*eye, {}, {}, layer).ok());
         return eye;
     }
 
@@ -354,7 +354,7 @@ TEST_CASE("an eye can be drawn while a window's frame is open" * needsBoth) {
     CHECK(frame.value().height == 200);
 
     // The editor draws its eyes between the two, and nothing but the clear is in the frame here.
-    REQUIRE(stage.renderer->draw(*eye, {}, Layer::colour).ok());
+    REQUIRE(stage.renderer->draw(*eye, {}, {}, Layer::colour).ok());
     REQUIRE(present(*stage.renderer, *window).ok());
 
     CHECK(wrong(stage.seen(*window), {}) == 0);
@@ -496,7 +496,7 @@ TEST_CASE("the sample room stays in a window until it's closed" * doctest::skip(
             height = window->height();
             eye = renderer.value()->eye(std::max(width, smallest), std::max(height, smallest));
             REQUIRE(eye != nullptr);
-            REQUIRE(renderer.value()->draw(*eye, looking.value(), Layer::normal).ok());
+            REQUIRE(renderer.value()->draw(*eye, looking.value(), {}, Layer::normal).ok());
         }
 
         REQUIRE(renderer.value()->show(*window, *eye).ok());

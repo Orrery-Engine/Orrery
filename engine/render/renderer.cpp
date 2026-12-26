@@ -67,7 +67,16 @@ static std::vector<Listed> listed() {
         nvrhi::BindingLayoutItem::StructuredBuffer_SRV(5),
     };
 
-    return {surface, layer, light};
+    Listed stroke{"stroke", "overlay.slang", "vertex", "pixel"};
+    stroke.colours = {pictureFormat};
+    stroke.blended = true;
+    stroke.bindings = {
+        nvrhi::BindingLayoutItem::PushConstants(0, sizeof(OverlayPush)),
+        nvrhi::BindingLayoutItem::StructuredBuffer_SRV(0),
+        nvrhi::BindingLayoutItem::Texture_SRV(1),
+    };
+
+    return {surface, layer, light, stroke};
 }
 
 
@@ -239,9 +248,10 @@ static void plain(nvrhi::ICommandList& commands, // open, and left open
 }
 
 
-// Draws the surfaces, then lights them or puts the layer asked for in the picture. It uses only
-// what open made, so that nothing is compiled while a frame is drawn.
-Result<Ok> Renderer::draw(Eye& eye, const View& view, Layer layer) {
+// Draws the surfaces, then lights them or puts the layer asked for in the picture, then draws the
+// overlay over that. It uses only what open made, so that nothing is compiled while a frame is
+// drawn.
+Result<Ok> Renderer::draw(Eye& eye, const View& view, const Overlay& overlay, Layer layer) {
     nvrhi::IDevice& device = *inside->device.nvrhi;
     nvrhi::ICommandList& commands = *inside->commands;
     Buffers& buffers = *eye.buffers;
@@ -274,6 +284,15 @@ Result<Ok> Renderer::draw(Eye& eye, const View& view, Layer layer) {
         }
     } else {
         plain(commands, inside->pipelines.find("layer"), buffers, layer);
+    }
+
+    if (!overlay.strokes.empty()) {
+        const auto& line = inside->pipelines.find("stroke");
+        auto marked = strokes(device, commands, inside->scene, line, buffers, view, overlay.strokes);
+        if (!marked.ok()) {
+            run(device, commands);
+            return direct3d::removed(device).value_or(marked.error());
+        }
     }
 
     run(device, commands);
@@ -371,7 +390,7 @@ Result<Picture> Renderer::capture(const View& view, int width, int height, Layer
         return direct3d::removed(*inside->device.nvrhi).value_or(unmade());
     }
 
-    auto drawn = draw(*fresh, view, layer);
+    auto drawn = draw(*fresh, view, {}, layer);
     if (!drawn.ok()) {
         return drawn.error();
     }
