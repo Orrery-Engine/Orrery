@@ -16,13 +16,13 @@ $reminder = 30
 Push-Location "$PSScriptRoot\.."
 try {
     # A mistyped name is answered here, before anybody waits for a build. A name that's a folder, such
-    # as engine/hub or editor, means everything a change in it reaches, and the library named after it
+    # as engine/hub or editor/ui, means everything a change in it reaches, and the library named after it
     # says what that is.
     $library = $null
     if ($command -eq 'test' -and $name -and -not (Test-Path "tests\$name.ps1")) {
         if (Test-Path $name -PathType Container) {
             $folder = $name.Replace('\', '/').TrimEnd('/').ToLower()
-            if ($folder -notmatch '^(engine/\w+|editor)$') {
+            if ($folder -notmatch '^(engine/\w+|editor|editor/ui|bench)$') {
                 throw "'$name' has no library. Run tools/dev.ps1 test with no name."
             }
             $library = ($folder -split '/')[-1]
@@ -56,7 +56,8 @@ try {
         $taken = $true
     }
 
-    # Let go before the tests, which are mostly waiting and would queue everybody behind them.
+    # Let go before the tests, which are mostly waiting and would queue everybody behind them. A
+    # bench keeps the turn to its end, as another build beside it would spoil what it times.
     try {
         # Ninja reruns CMake by itself when the CMake files change, but it doesn't track the presets.
         $ninja = 'build\dev\build.ninja'
@@ -90,6 +91,12 @@ try {
             cmake --build --preset dev
         }
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+        if ($command -eq 'bench') {
+            if (-not $name) { $name = 'all' }
+            & .\build\dev\orrery.exe bench $name
+            exit $LASTEXITCODE
+        }
     } finally {
         $turn.ReleaseMutex()
     }
@@ -118,14 +125,12 @@ try {
             # A name can be a file in two programs, so one failing doesn't stop the next.
             $failed = 0
             foreach ($each in $counted) {
-                & ".\build\dev\$each.exe" $filter
+                # Its script fails when the machine's card won't open, where the program alone would skip and pass.
+                if ($each -eq 'gpuTests') { & tests\gpu.ps1 $filter } else { & ".\build\dev\$each.exe" $filter }
                 if ($LASTEXITCODE) { $failed = $LASTEXITCODE }
             }
             exit $failed
         }
-    } elseif ($command -eq 'bench') {
-        if (-not $name) { $name = 'all' }
-        & .\build\dev\orrery.exe bench $name
     }
     exit $LASTEXITCODE
 } catch {

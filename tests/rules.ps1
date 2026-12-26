@@ -13,6 +13,7 @@ $reach = "$PSScriptRoot/../.github/scripts/reach.ps1"
 $owed = "$PSScriptRoot/../.github/scripts/owed.ps1"
 $red = "$PSScriptRoot/../.github/scripts/red.ps1"
 $hooks = (Resolve-Path "$PSScriptRoot/../.githooks").ProviderPath
+$root = (Resolve-Path "$PSScriptRoot/..").ProviderPath
 $scratch = Join-Path ([IO.Path]::GetTempPath()) "orrery rules $PID"
 $failures = [Collections.Generic.List[string]]::new()
 $cases = 0
@@ -110,6 +111,24 @@ function Confirm-Build($name, [string[]]$paths, $expected) {
     Confirm-That ($said -eq $expected) $name $said
 }
 
+# The paths named in a CMake file that builds.ps1 says can't change the build. A build reads whatever is named there, so
+# there should be none. A path held in a variable of the file's own can't be followed.
+function Get-Unseen($file, $text) {
+    $folder = Split-Path "$root/$file"
+    $words = ($text -replace '(?m)#.*$') -split '[\s()";]+' | Where-Object { $_ } | Select-Object -Unique
+    foreach ($word in $words) {
+        $path = $word -replace '\$\{CMAKE_CURRENT_(SOURCE|LIST)_DIR\}', $folder -replace '\$\{(CMAKE|PROJECT)_SOURCE_DIR\}', $root
+        $path = [IO.Path]::GetRelativePath($root, [IO.Path]::GetFullPath($path, $folder)).Replace('\', '/')
+        # A folder is asked about by something inside it, as builds.ps1 is only ever given files.
+        if ((& $builds $path) -eq 'false' -or (& $builds "$path/x") -eq 'false') { $path }
+    }
+}
+
+function Confirm-Unseen($name, $file, $text, $expected) {
+    $said = @(Get-Unseen $file $text)
+    Confirm-That ("$said" -ceq $expected) $name $said
+}
+
 $onGitHub = $env:GITHUB_ACTIONS
 $env:GITHUB_ACTIONS = $null
 try {
@@ -131,16 +150,19 @@ try {
         @{ 'engine/sim/windows.h' = ''; 'engine/sim/step.cpp' = '#include "sim/windows.h"' }
     Confirm-Allowed 'our own window.h is let through by its name alone' `
         @{ 'engine/window/window.cpp' = '#include "window.h"' }
-    foreach ($header in 'winsock2.h', 'BCrypt.h', 'd3d12.h', 'directx/d3d12.h', 'dxgi.h',
-            'dxgi1_6.h', 'directx/dxgiformat.h', 'dwrite.h', 'dwrite_3.h', 'd2d1.h', 'd2d1_3.h',
-            'wincodec.h') {
+    Confirm-Refused 'windows.h in angle brackets is turned away beside a windows.h of our own' `
+        @{ 'engine/sim/windows.h' = ''; 'engine/sim/step.cpp' = '#include <windows.h>' } 'engine/sim/step.cpp:1' $only
+    foreach ($header in 'winsock2.h', 'BCrypt.h', 'directx/d3d12.h', 'dxgi1_6.h', 'd2d1_3.h', 'wincodec.h',
+            'shellapi.h', 'psapi.h', 'ws2tcpip.h', 'processthreadsapi.h', 'wrl/client.h', 'winrt/base.h', 'somethingnew.h') {
         Confirm-Refused "$header in another file is turned away" `
             @{ 'engine/render/scene.cpp' = "#include <$header>" } 'engine/render/scene.cpp:1' $only
+        Confirm-Refused "$header in quotes is turned away" `
+            @{ 'engine/render/scene.cpp' = "#include `"$header`"" } 'engine/render/scene.cpp:1' $only
     }
     Confirm-Refused 'a file named windows.cpp in another folder is turned away' `
         @{ 'engine/sim/windows.cpp' = '#include <windows.h>' } 'engine/sim/windows.cpp:1' $only
-    Confirm-Allowed 'a library header whose name starts like a Windows one is let through' `
-        @{ 'engine/core/jobs.cpp' = '#include <bcrypt.hpp>' }
+    Confirm-Allowed 'C++, the C runtime and the libraries we use are let through' `
+        @{ 'engine/core/jobs.cpp' = "#include <string>`n#include <sys/stat.h>`n#include <TaskScheduler.h>`n#include <fastgltf/core.hpp>" }
     foreach ($extension in 'hpp', 'inl', 'c', 'cc') {
         Confirm-Refused "windows.h in a .$extension file is turned away" `
             @{ "engine/core/jobs.$extension" = '#include <windows.h>' } `
@@ -164,7 +186,7 @@ try {
     Confirm-Refused 'NVRHI in an editor folder whose name only starts with ui is turned away' `
         @{ 'editor/uikit/draw.cpp' = '#include <nvrhi/nvrhi.h>' } 'editor/uikit/draw.cpp:1' $nvrhi
     Confirm-Allowed 'a header with nvrhi further down its path is let through' `
-        @{ 'engine/sim/step.cpp' = '#include <other/nvrhi/nvrhi.h>' }
+        @{ 'engine/sim/step.cpp' = '#include <fastgltf/nvrhi/nvrhi.h>' }
 
     $sdl = 'includes SDL'
     foreach ($header in 'SDL3/SDL.h', 'sdl3/sdl_video.h', 'SDL2/SDL.h', 'SDL.h', 'Sdl_Keycode.h') {
@@ -176,7 +198,7 @@ try {
     Confirm-Refused 'SDL in a window.cpp of another folder is turned away' `
         @{ 'engine/sim/window.cpp' = '#include <SDL3/SDL.h>' } 'engine/sim/window.cpp:1' $sdl
     Confirm-Allowed 'headers of our own whose names start with sdl are let through' `
-        @{ 'engine/sim/step.cpp' = "#include `"sim/sdl_keys.h`"`n#include `"sdlnames.h`"" }
+        @{ 'engine/sim/sdlnames.h' = ''; 'engine/sim/step.cpp' = "#include `"sim/sdl_keys.h`"`n#include `"sdlnames.h`"" }
 
     $spelled = 'spells a path into engine'
     foreach ($header in 'engine/hub/hub.h', '../engine/hub/hub.h', '../../engine/hub/hub.h', './../Engine/hub/hub.h',
@@ -189,7 +211,7 @@ try {
             @{ $path = '#include "../../engine/hub/hub.h"' } "${path}:1" $spelled
     }
     Confirm-Allowed 'a folder whose name only ends in engine is let through' `
-        @{ 'tests/unit/hub.cpp' = "#include `"../myengine/hub.h`"`n#include <other/engine/hub.h>" }
+        @{ 'tests/unit/hub.cpp' = "#include `"../myengine/hub.h`"`n#include <fastgltf/engine/hub.h>" }
 
     foreach ($path in 'tests/unit/hub.cpp', 'apps/hub/more.cpp', 'bench/time.cpp') {
         Confirm-Refused "$path reaching editor with dots is turned away" `
@@ -315,8 +337,8 @@ try {
         @{ 'editor/pick.cpp' = '#include "session.h"' }
     Confirm-Allowed 'an editor rule includes a file whose name starts with ui' `
         @{ 'editor/uistate.h' = ''; 'editor/pick.cpp' = '#include "uistate.h"' }
-    Confirm-Allowed 'an editor rule includes a library whose folder ends in ui' `
-        @{ 'editor/pick.cpp' = '#include <imgui/imgui.h>' }
+    Confirm-Allowed 'an editor rule includes a library with ui further down its path' `
+        @{ 'editor/pick.cpp' = '#include <fastgltf/ui/imgui.h>' }
     Confirm-Allowed 'a file straight in bench includes from render' `
         @{ 'bench/draw.cpp' = '#include "render/renderer.h"' }
 
@@ -450,6 +472,27 @@ try {
         @{ 'samples/build/CMakeLists.txt' = $bad } 'samples/build/CMakeLists.txt:1' $unpinned
     Confirm-Allowed 'a good pin in CMakeLists.txt is let through' `
         @{ 'CMakeLists.txt' = "FetchContent_Declare(flecs`n    $pin`n)" }
+    $around = 'Libraries come through FetchContent_Declare'
+    $fetches = [ordered]@{
+        'ExternalProject_Add'         = "ExternalProject_Add(flecs`n    $pin`n)"
+        'a command in small letters'  = "externalproject_add(flecs`n    $pin`n)"
+        'FetchContent_Populate'       = "FetchContent_Populate(flecs GIT_REPOSITORY https://example.com/flecs $pin`n)"
+        'CPMAddPackage'               = 'CPMAddPackage("gh:example/flecs#main")'
+        'file(DOWNLOAD)'              = "file(`n    DOWNLOAD https://example.com/a.zip a.zip)"
+        'git clone'                   = 'execute_process(COMMAND git clone https://example.com/flecs)'
+        'git submodule'               = 'execute_process(COMMAND ${GIT_EXECUTABLE} submodule update --init)'
+        'curl in a custom command'    = 'add_custom_command(OUTPUT a.zip COMMAND curl -o a.zip https://example.com/a.zip)'
+        'PowerShell in a target'      = 'add_custom_target(get COMMAND pwsh -c "Invoke-WebRequest https://example.com/a.zip")'
+    }
+    foreach ($way in $fetches.Keys) {
+        Confirm-Refused "a library fetched by $way is turned away" `
+            @{ 'CMakeLists.txt' = "`n$($fetches[$way])" } 'CMakeLists.txt:2' $around
+    }
+    Confirm-Refused 'a submodule is turned away' @{ '.gitmodules' = '[submodule "flecs"]' } '.gitmodules:1' $around
+    Confirm-Allowed 'a program that fetches nothing, and a fetch in a comment, are let through' @{
+        'CMakeLists.txt' = "execute_process(COMMAND git rev-parse HEAD # not clone`n)`n" +
+            "# ExternalProject_Add(flecs)`nfile(READ a.txt text)`nadd_custom_command(OUTPUT clones.txt COMMAND cmake -E copy a b)"
+    }
     Confirm-Allowed 'pins under build, prototypes and dot folders are not read' @{
         'build/dev/_deps/x-src/CMakeLists.txt' = $bad
         'prototypes/check/CMakeLists.txt'      = $bad
@@ -528,6 +571,21 @@ try {
         Confirm-Build "$path builds" 'README.md', $path 'true'
     }
 
+    $picture = 'prototypes/editor/room.png'
+    Confirm-Unseen 'a prototype named from the top of the repo is found' 'CMakeLists.txt' "copy(`${CMAKE_SOURCE_DIR}/$picture)" $picture
+    Confirm-Unseen 'a prototype named from the file''s own folder is found' 'tests/CMakeLists.txt' `
+        "copy(`"`${CMAKE_CURRENT_SOURCE_DIR}/../$picture`")" $picture
+    Confirm-Unseen 'a prototype named with no variable is found' 'tests/CMakeLists.txt' "copy(../$picture)" $picture
+    Confirm-Unseen 'a whole folder of documents is found' 'CMakeLists.txt' 'install(DIRECTORY docs)' 'docs'
+    Confirm-Unseen 'a prototype in a comment is let through' 'CMakeLists.txt' "# $picture" ''
+    Confirm-Unseen 'the engine''s own files are let through' 'CMakeLists.txt' 'copy(${CMAKE_SOURCE_DIR}/editor/ui/sample/room.png)' ''
+
+    $written = git -C $root ls-files -- CMakeLists.txt '*/CMakeLists.txt' '*.cmake' ':!prototypes'
+    Confirm-That ($written -contains 'CMakeLists.txt') 'the build''s own CMake files are found' $written
+    foreach ($file in $written) {
+        Confirm-Unseen "everything $file names can change the build" $file (Get-Content "$root/$file" -Raw) ''
+    }
+
     # A build finds what libraries.yml saved only when the machine, the paths and the key are the same in both.
     $caches = foreach ($file in 'ci-build.yml', 'libraries.yml') {
         $text = (Get-Content "$PSScriptRoot/../.github/workflows/$file" -Raw) -replace "`r"
@@ -603,14 +661,23 @@ renderer.cpp(84): MESSAGE: gpu() says yes
         hubTests    = 'core', 'hub'
         editorTests = 'core', 'editor'
         cli         = 'core', 'hub'
-        gpu         = 'core', 'render'
-        links       = 'core', 'hub', 'editor', 'render'
+        gpu         = 'core', 'render', 'ui'
+        links       = 'core', 'hub', 'editor', 'render', 'ui'
     }
     $listed = @($labelled.Keys | ForEach-Object {
             @{ name = $_; properties = @(@{ name = 'LABELS'; value = @($labelled[$_]) }) }
         })
     $ctest = @{ tests = $listed } | ConvertTo-Json -Depth 5
+    # editor/ui is a library inside editor's folder, and editor doesn't link it.
     $ninja = @(
+        'CMakeFiles/hub.dir/engine/hub/hub.cpp.obj: CXX'
+        'CMakeFiles/render.dir/engine/render/scene.cpp.obj: CXX'
+        'CMakeFiles/editor.dir/editor/tree.cpp.obj: CXX'
+        'CMakeFiles\ui.dir\editor\ui\draw.cpp.obj: CXX'
+        'CMakeFiles\ui.dir\editor\ui\sample\room.cpp.obj: CXX'
+        'CMakeFiles/deep.dir/editor/deep/inside/x.cpp.obj: CXX'
+        'CMakeFiles/unlabelled.dir/editor/unlabelled/x.cpp.obj: CXX'
+        'CMakeFiles/orrery.dir/apps/cli/main.cpp.obj: CXX'
         'tests/CMakeFiles/hubTests.dir/unit/hub.cpp.obj: CXX'
         'tests/CMakeFiles/editorTests.dir/unit/tree.cpp.obj: CXX'
         'tests/CMakeFiles/gpuTests.dir/gpu/renderer.cpp.obj: CXX'
@@ -630,7 +697,12 @@ renderer.cpp(84): MESSAGE: gpu() says yes
     }
 
     Confirm-Reach 'one library runs its tests' 'engine/hub/hub.cpp' 'hubReach' 'hubTests cli links'
-    Confirm-Reach 'two libraries run both lots' 'engine/hub/hub.cpp', 'editor/ui/draw.h' 'hubReach editorReach' 'hubTests editorTests cli links'
+    foreach ($path in 'editor/ui/draw.cpp', 'editor/ui/draw.h', 'editor/ui/sample/room.cpp', 'editor/ui/icons/lamp.h') {
+        Confirm-Reach "$path runs its own library's tests" $path 'uiReach' 'gpu links'
+    }
+    Confirm-Reach 'a folder in a library that is not one itself' 'editor/panels/tree.h' 'editorReach' 'editorTests links'
+    Confirm-Reach 'a library and the one inside its folder' 'editor/tree.cpp', 'editor/ui/draw.cpp' 'editorReach uiReach' 'editorTests gpu links'
+    Confirm-Reach 'two libraries run both lots' 'engine/hub/hub.cpp', 'editor/tree.h' 'hubReach editorReach' 'hubTests editorTests cli links'
     Confirm-Reach 'a library and a test file' 'engine/render/scene.cpp', 'tests/unit/tree.cpp' 'renderReach editorTests' 'editorTests gpu links'
     Confirm-Reach 'a test file alone runs its program' 'tests/unit/hub.cpp' 'hubTests' 'hubTests'
     Confirm-Reach 'a graphics test file runs gpu' 'tests/gpu/renderer.cpp' 'gpuTests' 'gpu'
@@ -647,6 +719,8 @@ renderer.cpp(84): MESSAGE: gpu() says yes
             'engine/physics/body.cpp', 'tests/unit/main.cpp', 'tests/unit/gone.cpp') {
         Confirm-Everything "$path runs everything" $path "this changes $path"
     }
+    Confirm-Everything 'headers above the code they go with run everything' 'editor/deep/x.h' 'this changes editor/deep/x.h'
+    Confirm-Everything 'a library with no test runs everything' 'editor/unlabelled/x.cpp' 'no test is labelled unlabelled'
     Confirm-Everything 'one unknown path beside a known one runs everything' 'engine/hub/hub.cpp', 'tools/dev.ps1' 'tools/dev.ps1'
     Confirm-Everything 'no path left runs everything' 'README.md' 'no changed file'
     Confirm-Everything 'text from ctest that can''t be read runs everything' 'engine/hub/hub.cpp' "couldn't be worked out" 'not json'

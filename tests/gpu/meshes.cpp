@@ -136,9 +136,9 @@ TEST_CASE_FIXTURE(Drawing, "a red box in front of the "
     open();
 
     CHECK(colour(picture(), 32, 18) == std::vector<int>{255, 0, 0});
-    // There's no light yet.
+    // There's no light in the level. Its light alone is black, and lit keeps the flat colour.
     CHECK(colour(picture(Layer::lit), 32, 18) == std::vector<int>{255, 0, 0});
-    CHECK(colour(picture(Layer::light), 32, 18) == std::vector<int>{255, 0, 0});
+    CHECK(colour(picture(Layer::light), 32, 18) == std::vector<int>{0, 0, 0});
 }
 
 
@@ -706,6 +706,70 @@ TEST_CASE_FIXTURE(Drawing, "after many changes in a mixed order "
     CHECK_FALSE(blank(whole));
     CHECK(keptIds == ids());
     CHECK(differ(kept, whole).value().worst == 0);
+}
+
+
+// Whether every pixel of a picture from this row down has an object.
+static bool covered(const std::vector<Id>& seen, int width, int row) {
+    for (size_t pixel = size_t(row) * width; pixel < seen.size(); pixel++) {
+        if (!seen[pixel]) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+
+// Four of the 10 m boxes meet at the origin, with their tops at height 0, and the floor runs 30 m
+// each way. A level camera 1.6 m up has its horizon at row 90 of 180, and from row 106 down it
+// sees nothing but floor within 16 m.
+TEST_CASE_FIXTURE(Drawing, "the floor is drawn under a camera "
+                           "that stands exactly over a box's edge" *
+                               doctest::skip(!gpu())) {
+    Id grey = level.grey();
+    for (double x = -25; x <= 25; x += 10) {
+        for (double z = -25; z <= 25; z += 10) {
+            level.box(grey, {{x, -0.1, z}, {0, 0, 0, 1}, {10, 0.2, 10}});
+        }
+    }
+    open(330, 180);
+    renderer->refresh(level.world);
+
+    // The corner, an edge running each way, and a millimetre to either side of them.
+    const std::pair<double, double> spots[]{
+        {0, 0},           {3, 0},      {0, 3},      // on them
+        {0.001, 0.001},   {3, 0.001},  {0.001, 3},  // past them
+        {-0.001, -0.001}, {3, -0.001}, {-0.001, 3}, // short of them
+    };
+
+    for (double turn : {0.0, 45.0, 90.0, 180.0, -90.0}) {
+        for (auto [x, z] : spots) {
+            CAPTURE(turn);
+            CAPTURE(x);
+            CAPTURE(z);
+            drawn(Layer::colour, View{{x, 1.6, z}, about({0, 1, 0}, turn)});
+
+            CHECK(covered(ids(), 330, 106));
+        }
+    }
+}
+
+
+// The box reaches from 4 cm to 6 cm ahead.
+TEST_CASE_FIXTURE(Drawing, "something nearer than the camera's "
+                           "nearest is not drawn" *
+                               doctest::skip(!gpu())) {
+    Id box = level.box(level.red(), {{0, 0, -0.05}, {0, 0, 0, 1}, {0.02, 0.02, 0.02}});
+    open();
+
+    picture();
+    CHECK(ids()[18 * 64 + 32] == Id{});
+
+    View closer;
+    closer.nearest = 0.01;
+    drawn(Layer::colour, closer);
+    CHECK(ids()[18 * 64 + 32] == box);
 }
 
 

@@ -4,6 +4,9 @@
 
 namespace orrery {
 
+// A value equal to the default set here is left out of the object's file. Changing a default changes
+// every saved object that never set that value, and no file shows that it did.
+
 struct Transform {
     double position[3]{0, 0, 0};
     double rotation[4]{0, 0, 0, 1};

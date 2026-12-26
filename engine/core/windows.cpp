@@ -91,10 +91,18 @@ Result<Ok> replace(const std::filesystem::path& from, const std::filesystem::pat
     return refuse("invalid", "The file couldn't be saved. Check that the disk has room and the folder is still there, then save again.");
 }
 
-Result<Ok> overwrite(const std::filesystem::path& file, std::string_view text) {
+Result<Ok> overwrite(const std::filesystem::path& file, std::string_view text, std::string_view ending) {
     auto refuse = [&](const char* detail) {
         auto failure = GetLastError();
-        return Error{"invalid", spell(file), detail, "", "Windows error " + std::to_string(failure)};
+        const char* code = "invalid";
+
+        // Not access denied, which a folder in the way gives, and waiting won't move that.
+        if (failure == ERROR_SHARING_VIOLATION || failure == ERROR_LOCK_VIOLATION || failure == ERROR_USER_MAPPED_FILE) {
+            code = "busy";
+            detail = "Another program has the file open. Close it there, then save again.";
+        }
+
+        return Error{code, spell(file), detail, "", "Windows error " + std::to_string(failure)};
     };
     const char* unwritten = "The file couldn't be written. Check that the disk has room and the folder takes new files.";
 
@@ -122,13 +130,15 @@ Result<Ok> overwrite(const std::filesystem::path& file, std::string_view text) {
         return refuse(unwritten);
     }
 
-    while (!text.empty()) {
-        auto size = static_cast<DWORD>(std::min(text.size(), writeLimit));
-        DWORD written = 0;
-        if (!WriteFile(opened, text.data(), size, &written, nullptr) || written == 0) {
-            return refuse(unwritten);
+    for (std::string_view part : {text, ending}) {
+        while (!part.empty()) {
+            auto size = static_cast<DWORD>(std::min(part.size(), writeLimit));
+            DWORD written = 0;
+            if (!WriteFile(opened, part.data(), size, &written, nullptr) || written == 0) {
+                return refuse(unwritten);
+            }
+            part.remove_prefix(written);
         }
-        text.remove_prefix(written);
     }
 
     // A full disk may only show as the file is closed.

@@ -25,9 +25,33 @@ struct Origin {
     std::map<std::string, Json> components; // what the prefab gave it, only the fields that differ from the default
 };
 
+// One object as it was when it was copied. It holds no pointer into the world, which can then change
+// or go while somebody reads this. Only the schema has to outlive it. It doesn't say which prefab the
+// object came from, so plain can be made from it and take can't.
+struct Copy {
+    // Unmakes a copied component and gives its memory back.
+    struct Discard {
+        const Component* component;
+
+        void operator()(void* values) const;
+    };
+
+    // One component of the object.
+    struct Part {
+        const Component* component;
+        std::unique_ptr<void, Discard> values; // the component's own struct
+    };
+
+    Id id, parent; // parent is empty at the top
+    std::string name;
+    std::vector<Part> components; // sorted by name
+};
+
+
 // One scene's objects, stored in flecs. The schema has to outlive the world, and components can still be added to it.
 // create and reparent refuse with range whatever would put an object more than depthLimit levels deep.
-// name, rename, parent, components, children, destroy, attach, origin and inner throw for an ID that isn't here. Ask has() first.
+// name, rename, parent, components, children, destroy, attach, origin, inner and copy of one object throw for an ID that
+// isn't here. Ask has() first.
 class World {
 public:
     explicit World(const Schema& schema);
@@ -56,9 +80,15 @@ public:
     template <class T> T* edit(Id id) { return static_cast<T*>(memory(id, schema.find(typeid(T)))); }
     template <class T> const T* read(Id id) const { return static_cast<const T*>(memory(id, schema.find(typeid(T)))); }
 
+    // The objects that hold a component, sorted by ID. The others aren't visited.
+    template <class T> std::vector<Id> holding() const { return holding(schema.find(typeid(T))); }
+
     std::vector<Id> all() const;           // sorted by ID
     std::vector<Id> children(Id id) const; // sorted by ID
     size_t count() const;
+
+    Copy copy(Id id) const;
+    std::vector<Copy> copy() const; // every object, sorted by ID
 
     void attach(Id id, Origin origin);
     const Origin* origin(Id id) const; // null for an object no prefab made
@@ -66,6 +96,7 @@ public:
 
 private:
     void* memory(Id id, const Component* component) const;
+    std::vector<Id> holding(const Component* component) const;
 
     struct Store; // keeps flecs.h, which is very large, out of everything that includes this
     std::unique_ptr<Store> store;
@@ -73,5 +104,9 @@ private:
 
 // Over every object in ID order. Worlds holding the same objects give the same number, and it never throws on what memory holds.
 uint64_t hash(const World& world);
+
+// The same number, from a copy of every object. They have to be in ID order, as World::copy gives them,
+// or it's another number.
+uint64_t hash(const std::vector<Copy>& objects);
 
 } // namespace orrery

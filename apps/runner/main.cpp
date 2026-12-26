@@ -1,10 +1,13 @@
 // orrery-run runs a scene's game with no picture, alone or following a running hub. It prints what happened to stdout and
-// errors to stderr, both as JSON, and it exits with 0 or 1.
+// errors to stderr, both as JSON. It exits with 0, with 1 when it can't do what was asked, and with 3 when a recording had to
+// stop early.
+
+#include "follow.h"
+#include "game.h"
 
 #include "command/command.h"
 #include "core/hash.h"
 #include "core/platform.h"
-#include "describe/builtin.h"
 #include "hub/hub.h"
 #include "hub/workspace.h"
 #include "link/ask.h"
@@ -12,13 +15,13 @@
 #include "project/project.h"
 #include "project/validate.h"
 #include "sim/replay.h"
-#include "sim/sample.h"
 
 #include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <memory>
 #include <optional>
@@ -29,43 +32,29 @@
 #include <utility>
 
 using namespace orrery;
+using namespace orrery::runner;
 
 // In s, how often a run whose hub has gone looks for another.
 constexpr double lookPause = 0.1;
+// The exit code of a recording that had to stop before its last tick.
+constexpr int cutShort = 3;
 
-static const char* const usage =
-    "orrery-run <workspace> scene=<name or ID> ticks=<n> [seed=<n>] [record=<file>] [pace=real] [hub] [sample]\n"
-    "orrery-run <workspace> replay=<file> [scene=<name or ID>] [sample]\n"
-    "\n"
-    "hub follows the project's running hub, and needs a maker from --maker <name> or else ORRERY_MAKER.\n"
-    "sample adds the velocity and wander components. A replay needs it when the recorded run had it.\n";
+static const char* const usage = "orrery-run <workspace> scene=<name or ID> ticks=<n> [seed=<n>] [record=<file>] [pace=real]\n"
+                                 "           [hub [frozen] [echo]] [sample]\n"
+                                 "orrery-run <workspace> replay=<file> [scene=<name or ID>] [sample]\n"
+                                 "\n"
+                                 "hub follows the project's running hub, and needs a maker from --maker <name> or else ORRERY_MAKER.\n"
+                                 "frozen takes the level as the hub has it at the start and follows nothing after that.\n"
+                                 "echo prints a line for each edit, once a tick has applied it.\n"
+                                 "A recording that loses its hub, or meets a prefab being made or placed, stops there with exit code 3.\n"
+                                 "sample adds the velocity and wander components. A replay needs it when the recorded run had it.\n";
 
 // What somebody typed.
 struct Typed {
     std::filesystem::path workspace;
     std::string scene, record, replay, maker;
     std::optional<uint64_t> ticks, seed;
-    bool real = false, hub = false, sample = false;
-};
-
-// One load of a scene and the run over it. A linked run that starts over throws this away and makes another.
-struct Game {
-    Schema schema;
-    Prefabs prefabs;
-    Commands commands;
-    World world{schema};
-    Sim sim;
-    Replay recording; // or, for a replay, what's being played
-    std::vector<Problem> problems;
-
-    Game(const Migrations& migrations, Replay replay, int tickRate)
-        : commands(schema, migrations, prefabs), sim(world, commands, prefabs, replay.seed, tickRate), recording(std::move(replay)) {}
-};
-
-// A running hub, and how far it had got when it was asked.
-struct Found {
-    Address address;
-    uint64_t seq;
+    bool real = false, hub = false, frozen = false, echo = false, sample = false;
 };
 
 static Result<uint64_t> number(const std::string& name, const std::string& value) {
@@ -90,6 +79,10 @@ static Result<Typed> split(int argc, char** argv) {
 
         if (argument == "hub") {
             typed.hub = true;
+        } else if (argument == "frozen") {
+            typed.frozen = true;
+        } else if (argument == "echo") {
+            typed.echo = true;
         } else if (argument == "sample") {
             typed.sample = true;
         } else if (argument == "--maker") {
@@ -124,86 +117,38 @@ static Result<Typed> split(int argc, char** argv) {
     }
 
     if (!typed.replay.empty()) {
-        for (auto name : {"ticks", "seed", "record", "hub", "pace"})
+        for (auto name : {"ticks", "seed", "record", "hub", "frozen", "echo", "pace"})
             if (given.contains(name)) return Error{"invalid", name, "A replay brings its own run. Leave that out.", "", ""};
     } else if (typed.scene.empty()) {
         return Error{"invalid", "scene", "Say which scene with scene=<name or ID>.", "", ""};
     } else if (!typed.ticks) {
         return Error{"invalid", "ticks", "Say how long to run with ticks=<n>.", "", ""};
     }
+    for (auto name : {"frozen", "echo"}) {
+        if (given.contains(name) && !typed.hub) {
+            return Error{"invalid", name, "That only means something with a hub. Add hub.", "", ""};
+        }
+    }
     if (typed.hub && typed.maker.empty())
         return Error{"invalid", "maker", "A hub has to know who's asking. Add --maker <name>, or set ORRERY_MAKER.", "", ""};
     return typed;
 }
 
-// The same rule and words as the hub's, so that a scene goes by the same name in both.
-static Result<Id> named(const Project& project, const std::string& scene, const Migrations& migrations) {
-    std::vector<Id> found;
-    for (const auto& each : project.scenes(migrations)) {
-        if (each.id.text() == scene) return each.id;
-        if (each.name == scene) found.push_back(each.id);
-    }
-    if (found.empty()) return Error{"notFound", "scene", "No scene has that ID or name. scene.list gives them.", "", scene};
-    if (found.size() > 1) return Error{"invalid", "scene", "More than one scene has that name. Use the scene's ID.", "a scene's ID", scene};
-    return found.front();
-}
-
-static Result<std::unique_ptr<Game>> load(const Project& project, Replay replay, bool sampled, const Migrations& migrations) {
+// The run that was asked for, over this scene, before anything has happened in it.
+static Replay fresh(const Typed& typed, const Project& project, Id scene, const Migrations& migrations) {
     const Json settings = project.settings("simulation", migrations);
-    const auto rate = static_cast<int>(settings["tickRate"].asInt());
+    const auto seed = typed.seed.value_or(static_cast<uint64_t>(settings["seed"].asInt()));
 
-    auto game = std::make_unique<Game>(migrations, std::move(replay), rate);
-    builtin(game->schema);
-    if (sampled) sample(game->schema, game->sim);
-    // After the components are registered, or a prefab that has one of them would be left out as broken.
-    game->prefabs = readPrefabs(project, game->schema, migrations);
-
-    const auto scene = game->recording.scene;
-    auto loaded = gather(project, scene, game->schema, migrations, game->prefabs);
-    game->problems = std::move(loaded.problems);
-    const auto ignored = checkSettings(project, "simulation", migrations);
-    game->problems.insert(game->problems.end(), ignored.begin(), ignored.end());
-    for (const auto& record : ordered(std::move(loaded.records))) {
-        auto added = put(game->world, record, game->prefabs);
-        if (added.ok()) continue;
-        const auto& refusal = added.error();
-        auto file = project.file(scene, record.id).lexically_relative(project.root());
-        game->problems.push_back({platform::spell(file.generic_wstring()), 0, refusal.code, refusal.path, refusal.detail});
-    }
-    return game;
+    return {scene, seed, *typed.ticks, {}, "", ""};
 }
 
-static Result<Found> find(const std::filesystem::path& workspace, const std::string& maker) {
-    auto address = Address::read(workspace);
-    if (!address.ok()) return address.error();
-    if (!platform::alive(address.value().pid))
-        return Error{"notFound", "hub", "The hub that was here has stopped. Start one, or leave hub out.", "", ""};
-    auto status = ask(address.value().port, address.value().token, {"status", Json::Map(), maker});
-    if (!status.ok()) return status.error();
-    return Found{address.value(), static_cast<uint64_t>(std::as_const(status.value())["seq"].asInt())};
+
+// Prints one line while the run goes on, at once, as somebody may be timing it.
+static void tell(const std::string& line) {
+    std::fputs((line + "\n").c_str(), stdout);
+    std::fflush(stdout);
 }
 
-// Puts what a hub applied into the run, and into the recording under the same tick.
-static void feed(Game& game, const Project& project, std::vector<Change> changes, const Migrations& migrations) {
-    for (auto& change : changes) {
-        if (change.scene != game.recording.scene) {
-            // Prefabs belong to the whole project, and a replay reads this one's file at load, so the run has to have it too.
-            // One that can't be read is left out, and placing it is then refused.
-            if (change.method == "prefab.create") {
-                const auto id = Id::parse(std::as_const(change.params)["id"].asText());
-                if (!id.ok()) continue;
-                auto prefab = project.prefab(id.value(), game.schema, migrations);
-                if (prefab.ok()) game.prefabs.emplace(id.value(), std::move(prefab.value()));
-            }
-            continue;
-        }
-        // The hub has already judged expect, and a system here may have moved the value since.
-        if (change.method == "object.set") change.params.erase("expect");
-        Command command{std::move(change.method), std::move(change.params), std::move(change.maker)};
-        game.recording.frames[game.sim.tick()].edits.push_back(command);
-        game.sim.edit(std::move(command));
-    }
-}
 
 static void print(const Game& game) {
     Json::List events;
@@ -214,11 +159,10 @@ static void print(const Game& game) {
         events.push_back(Json::Map{
             {"tick", event.tick}, {"name", event.name}, {"about", event.about ? Json(event.about.text()) : Json()}, {"data", event.data}});
     }
-    const Json said = Json::Map{{"ticks", game.sim.tick()},
-                                {"hash", hex(game.sim.hash())},
-                                {"events", std::move(events)},
-                                {"edits", edits},
-                                {"problems", listed(game.problems)}};
+    Json said = Json::Map{
+        {"ticks", game.sim.tick()}, {"hash", hex(game.sim.hash())},     {"world", hex(hash(game.world))}, {"events", std::move(events)},
+        {"edits", edits},           {"problems", listed(game.problems)}};
+    if (game.seq) said["seq"] = *game.seq;
     std::fputs(write(said).c_str(), stdout);
 }
 
@@ -252,80 +196,168 @@ static int playBack(const Typed& typed, const Project& project, const Migrations
     auto game = load(project, std::move(replay.value()), typed.sample, migrations);
     if (!game.ok()) return refuse(game.error());
     Game& run = *game.value();
-    const auto got = hex(play(run.sim, run.recording));
+    const auto played = play(run.sim, run.recording);
+    // A refused replay prints too, as its problems may be why the level is another one.
     print(run);
+    if (!played.ok()) return refuse(played.error());
+    const auto got = hex(played.value());
     if (got == run.recording.hash) return 0;
     return refuse({"mismatch", "hash", "The replay didn't come out as the recorded run did.", run.recording.hash, got});
 }
 
-static int run(const Typed& typed, const Project& project, const Migrations& migrations) {
-    auto scene = named(project, typed.scene, migrations);
-    if (!scene.ok()) return refuse(scene.error());
-    const Json settings = project.settings("simulation", migrations);
-    const auto seed = typed.seed.value_or(static_cast<uint64_t>(settings["seed"].asInt()));
-    const auto ticks = *typed.ticks;
-    const Replay fresh{scene.value(), seed, ticks, {}, ""};
-    // A name of its own, as the hub counts whoever asks for changes as having seen them, and hands that maker its notices.
-    const auto maker = typed.maker + ".run";
-
-    // The hub is asked how far it has got before the files are read. A change that lands in between is then in the files and
-    // comes again through the link, which does no harm. The other way round it would be lost.
-    std::optional<Found> found;
-    if (typed.hub) {
-        auto there = find(typed.workspace, maker);
-        if (!there.ok()) return refuse(there.error());
-        found = there.value();
+// Prints the run and writes its recording. cut is why it stopped early, if it did. Gives back the
+// exit code.
+static int finish(Game& game, const std::string& record, const std::optional<Error>& cut) {
+    print(game);
+    if (record.empty()) {
+        return 0;
     }
-    auto loaded = load(project, fresh, typed.sample, migrations);
-    if (!loaded.ok()) return refuse(loaded.error());
-    auto game = std::move(loaded.value());
-    std::optional<Link> link;
-    if (found) link.emplace(found->address.port, found->address.token, found->seq, maker);
 
-    double started = platform::now(), look = 0; // for pacing and for finding a hub, and the sim never sees either
-    while (game->sim.tick() < ticks) {
-        if (typed.real) {
-            const double due = started + static_cast<double>(game->sim.tick()) * game->sim.seconds();
-            std::this_thread::sleep_for(std::chrono::duration<double>(due - platform::now()));
+    // A run cut short is recorded up to where it stopped.
+    game.recording.ticks = game.sim.tick();
+    game.recording.hash = hex(game.sim.hash());
+    const auto text = writeReplay(game.recording);
+    if (!text.ok()) {
+        return refuse(text.error());
+    }
+
+    std::ofstream out(std::filesystem::path(record), std::ios::binary);
+    out << text.value();
+    out.close();
+    if (!out) {
+        return refuse({"invalid", "record", "The recording couldn't be written there.", "", record});
+    }
+
+    if (!cut) {
+        return 0;
+    }
+
+    refuse(*cut);
+    return cutShort;
+}
+
+
+// Runs a game to its last tick, following the project's hub if asked to. Gives back the exit code.
+static int run(const Typed& typed, const Project& project, const Migrations& migrations) {
+    // A name of its own, as the hub counts whoever asks for changes as having seen them, and hands
+    // that maker its notices.
+    const auto maker = typed.maker + ".run";
+    const bool following = typed.hub && !typed.frozen;
+
+    std::unique_ptr<Game> game;
+    Address address{};
+    std::optional<Link> link;
+
+    if (typed.hub) {
+        auto joined = find(typed.workspace, maker, typed.scene);
+        if (!joined.ok()) {
+            return refuse(joined.error());
         }
 
+        const Start& from = joined.value().start;
+        auto built = join(project, fresh(typed, project, from.scene, migrations), typed.sample, from, migrations);
+        if (!built.ok()) {
+            return refuse(built.error());
+        }
+
+        game = std::move(built.value());
+        address = joined.value().address;
+        if (following) {
+            link.emplace(address.port, address.token, *game->seq, maker);
+        }
+    } else {
+        auto scene = named(project, typed.scene, migrations);
+        if (!scene.ok()) {
+            return refuse(scene.error());
+        }
+
+        auto loaded = load(project, fresh(typed, project, scene.value(), migrations), typed.sample, migrations);
+        if (!loaded.ok()) {
+            return refuse(loaded.error());
+        }
+
+        game = std::move(loaded.value());
+        game->recording.start = hex(hash(game->world));
+    }
+
+    // For pacing and for finding a hub, and the sim never sees either.
+    double started = platform::now();
+    double look = 0;
+    bool unsaid = false; // a link was let go, and nothing has been said about its hub
+    std::optional<Error> cut;
+
+    while (game->sim.tick() < *typed.ticks) {
+        if (typed.real) {
+            const auto passed = static_cast<double>(game->sim.tick()) * game->sim.seconds();
+            const std::chrono::duration<double> wait(started + passed - platform::now());
+            std::this_thread::sleep_for(wait);
+        }
+
+        std::vector<uint64_t> fed;
         if (link) {
-            auto changes = link->take();
-            if (changes.ok())
-                feed(*game, project, std::move(changes.value()), migrations);
-            else
+            auto taken = link->take();
+            auto why = ended(taken, game->recording.scene);
+            if (!why) {
+                fed = feed(*game, std::move(taken.value()));
+            } else if (!typed.record.empty()) {
+                // A fresh start can't go into a replay.
+                cut = why;
+                break;
+            } else {
                 link.reset();
-        } else if (typed.hub && platform::now() >= look) {
-            // A run that carried on from the middle couldn't be replayed, so with a hub back it starts over.
-            if (auto there = find(typed.workspace, maker); there.ok()) {
-                auto again = load(project, fresh, typed.sample, migrations);
-                if (!again.ok()) return refuse(again.error());
-                game = std::move(again.value());
-                found = there.value();
-                link.emplace(found->address.port, found->address.token, found->seq, maker);
+                unsaid = true;
+                look = 0;
+            }
+        }
+
+        if (following && !link && platform::now() >= look) {
+            auto joined = find(typed.workspace, maker, game->recording.scene.text());
+            if (joined.ok()) {
+                const Start& from = joined.value().start;
+                auto built = join(project, fresh(typed, project, from.scene, migrations), typed.sample, from, migrations);
+                if (!built.ok()) {
+                    return refuse(built.error());
+                }
+
+                game = std::move(built.value());
+                address = joined.value().address;
+                link.emplace(address.port, address.token, *game->seq, maker);
+                unsaid = false;
                 started = platform::now();
                 continue;
             }
+
+            // Waiting mends what's wrong with a hub, and not what's wrong with the scene.
+            if (joined.error().path == "scene") {
+                return refuse(joined.error());
+            }
+
+            if (unsaid) {
+                tell(R"({"hub": "gone"})");
+                unsaid = false;
+            }
+
             look = platform::now() + lookPause;
         }
+
         game->sim.step();
+
+        if (typed.echo) {
+            for (auto seq : fed) {
+                tell(std::format(R"({{"edit": {}, "tick": {}}})", seq, game->sim.tick()));
+            }
+        }
     }
 
     // The link may not have noticed yet that its hub has gone, so that hub is asked once more.
-    if (typed.hub && (!link || !ask(found->address.port, found->address.token, {"status", Json::Map(), maker}).ok()))
-        game->problems.push_back({".orrery/hub.json", 0, "notFound", "", "The hub went away. Changes made after that aren't in this run."});
-    print(*game);
-    if (typed.record.empty()) return 0;
+    if (following && !cut && (!link || !ask(address.port, address.token, {"status", Json::Map(), maker}).ok())) {
+        auto words = "The hub went away. Changes made after that aren't in this run.";
+        game->problems.push_back({".orrery/hub.json", 0, "notFound", "", words});
+    }
 
-    game->recording.hash = hex(game->sim.hash());
-    const auto text = writeReplay(game->recording);
-    if (!text.ok()) return refuse(text.error());
-    std::ofstream out(std::filesystem::path(typed.record), std::ios::binary);
-    out << text.value();
-    out.close();
-    if (!out) return refuse({"invalid", "record", "The recording couldn't be written there.", "", typed.record});
-    return 0;
+    return finish(*game, typed.record, cut);
 }
+
 
 int main(int argc, char** argv) {
     if (argc < 2) {

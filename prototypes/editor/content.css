@@ -72,7 +72,7 @@
 .card[aria-selected="true"] > .still::after { box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 0 3px var(--frameInner); }
 .still > svg, .still > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 
-.still[data-kind="model"], .still[data-kind="hud"] { background-image: url(front-room.png); }
+.still[data-kind="model"], .still[data-kind="hud"] { background-image: url(../../editor/ui/sample/front-room.png); }
 /* A pool of light is dark all round, and so is what's there until it has been drawn. */
 .still[data-kind="light"] { background: #131314; }
 /* A picture drawn in studio.js comes up out of the dark when it's ready. */

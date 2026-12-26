@@ -14,6 +14,9 @@
 
 namespace orrery {
 
+// The maker under which edits made to the files are applied. The hub refuses a command that claims it.
+inline const std::string outsideMaker = "outside";
+
 // An object and everything under it.
 std::set<Id> subtree(const World& world, Id top);
 
@@ -32,17 +35,20 @@ public:
     void did(const std::string& maker, Entry entry); // a new command, which ends what the maker could redo
     // The maker's next undo, or redo, and null when there's none.
     const Entry* next(const std::string& maker, bool redo) const;
-    // A conflict if reversing entry would throw away what another maker has done since. world is the entry's scene.
-    Result<Ok> allows(const std::string& maker, const Entry& entry, const World& world) const;
+    // A conflict if another maker's later work is in the way of reversing entry. When only an edit from outside is in
+    // the way, gives the maker's own object that it's in the way of, and otherwise no ID. world is the entry's scene.
+    Result<Id> allows(const std::string& maker, const Entry& entry, const World& world) const;
     // The next entry has been reversed, and made is what reverses that.
     void moved(const std::string& maker, bool redo, Entry made);
+    // Takes off the next entry without reversing it.
+    void skip(const std::string& maker, bool redo);
 
 private:
     struct Stacks {
         std::vector<Entry> undo, redo;
     };
 
-    std::map<std::string, Stacks> stacks; // by maker. An undo stack is what still stands.
+    std::map<std::string, Stacks> stacks; // by maker. An undo stack is what still stands, and outside's holds what was skipped.
 };
 
 } // namespace orrery

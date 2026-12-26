@@ -531,6 +531,21 @@ TEST_CASE_FIXTURE(Shelf, "an inner object of an instance can't be deleted by its
     CHECK(hub->seq() == 0);
 }
 
+TEST_CASE_FIXTURE(Shelf, "a file that prefab.create erased is reported when it comes back") {
+    put(object(root, "Lamp"));
+    put(object(bulb, "Bulb", root));
+    const auto file = project().file(scene, bulb);
+    const auto text = slurp(file);
+    auto hub = std::move(orrery::Hub::open(folder, schema, migrations).value());
+    REQUIRE(hub->run({"prefab.create", Json::Map{{"from", root.text()}}, "remy"}).ok());
+    REQUIRE_FALSE(files::exists(file));
+    CHECK(problems() == Lines{});
+
+    spill(file, text);
+
+    CHECK(problems() == Lines{at(bulb) + " invalid "});
+}
+
 TEST_CASE_FIXTURE(Shelf, "migrating brings a prefab's file up to date") {
     keep(lampPrefab());
     migrations.add("prefab", 1, [](Json&) {});

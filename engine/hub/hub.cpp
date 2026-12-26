@@ -33,26 +33,41 @@ struct Own {
 static const std::map<std::string, Own, std::less<>> own = {
     {"changes",
      {"Lists what has been applied after since. Each has at, in seconds since 1970 UTC. One that took another maker's value "
-      "has replaced, a list with a map for each value: by (that maker), object, path and value. A client "
-      "that holds a scene goes on from the seq scene.read gave it. One that "
+      "has replaced, a list with a map for each value: by (that maker), object, path and value. seq counts from 0 again when "
+      "the hub is restarted, so pass back the hub that came with it, and a seq from a stopped hub is refused as stale. A client "
+      "that holds a scene goes on from the seq and hub scene.read gave it. One that "
       "starts from the seq in status hasn't been shown anything older, and may be sent a notice about a value it already knew. "
       "Ask from 0 to avoid that.",
-      {{"since", "A seq, 0 or more."}, {"wait", "Optional. Milliseconds to wait for a change, 30000 at most."}},
+      {{"since", "A seq, 0 or more."},
+       {"hub", "The hub given in the same answer as since. orrery needs it when since is above 0. Optional otherwise."},
+       {"wait", "Optional. Milliseconds to wait for a change, 30000 at most."}},
       false}},
     {"notices",
      {"Gives your notices. Each is a value of yours that another maker replaced or deleted before seeing it. theirs is what's "
       "there now. When nothing is, because the object or component went, gone is true and there's no theirs.",
       {},
       false}},
-    {"redo", {"Puts back what your last undo took away.", {}, true}},
+    {"redo",
+     {"Puts back what your last undo took away. A change that an edit made outside the hub stands in the way of is skipped, and "
+      "skipped says so.",
+      {},
+      true}},
     {"scene.create", {"Makes a scene.", {{"name", "Text."}}, true}},
     {"scene.list", {"Lists the scenes, each with its ID, name and number of objects.", {}, false}},
     {"scene.read",
-     {"Gives a scene whole, with its hash and the seq that's true at. Follow changes from that seq to miss none and apply none twice.",
+     {"Gives a scene whole, with its hash, the seq that's true at and the hub's name. Follow changes from that seq, passing both "
+      "seq and hub, to miss none and apply none twice.",
       {{"scene", "A scene's ID or name."}},
       false}},
-    {"status", {"Gives the seq, the makers, the problems in the files and the memory in use.", {}, false}},
-    {"undo", {"Takes back your last change.", {}, true}},
+    {"status",
+     {"Gives the seq, the hub's name, the makers, the problems in the files and the memory in use. To follow changes from here, "
+      "pass both seq and hub.",
+      {},
+      false}},
+    {"undo",
+     {"Takes back your last change. A change that an edit made outside the hub stands in the way of is skipped, and skipped says so.",
+      {},
+      true}},
 };
 
 // What the world holds at a Touch's path, with a component or a whole object laid out as its file has it. Nothing if there's
@@ -205,7 +220,7 @@ Result<Json> Hub::answer(const Command& command, std::unique_lock<std::mutex>& l
     if (command.method == "notices") return Json(Json::Map());
     if (command.method == "scene.create") return createScene(command);
     if (command.method == "scene.list") return listScenes();
-    if (command.method == "scene.read") return readScene(command);
+    if (command.method == "scene.read") return readScene(command, lock);
     if (command.method == "status") return status();
     if (command.method == "undo" || command.method == "redo") return revert(command);
     return object(command);
@@ -356,8 +371,18 @@ Result<Json> Hub::revert(const Command& command) {
     const bool redo = command.method == "redo";
     const auto* entry = stacks.next(command.maker, redo);
     if (!entry) return Error{"notFound", "", redo ? "There's nothing to redo." : "There's nothing to undo.", "", ""};
-    auto allowed = stacks.allows(command.maker, *entry, *scenes.at(entry->scene).world);
+    const World& world = *scenes.at(entry->scene).world;
+    auto allowed = stacks.allows(command.maker, *entry, world);
     if (!allowed.ok()) return allowed.error();
+
+    // A result and not an Error, which would tell a maker that nothing moved, and the stack did.
+    if (const Id object = allowed.value()) {
+        const auto name = world.has(object) ? world.name(object) : object.text();
+        const auto next = redo ? "Redo again for the one after it." : "Undo again for the one before it.";
+        const auto sentence = "Your change to " + name + " was skipped, as an edit made outside the hub since stands in its way. " + next;
+        stacks.skip(command.maker, redo);
+        return Json(Json::Map{{"seq", latest}, {"skipped", sentence}});
+    }
 
     // A refusal from here leaves the entry where it is, to be tried again.
     auto done = commit(entry->scene, entry->commands, {});
@@ -619,23 +644,16 @@ Result<Json> Hub::listScenes() const {
     return Json(Json::Map{{"scenes", std::move(listed)}});
 }
 
-// A scene as the hub holds it, with the seq and the hash that's true at. It looks at no file.
-Result<Json> Hub::readScene(const Command& command) {
-    auto scene = named(command.params["scene"]);
-    if (!scene.ok()) {
-        return scene.error();
-    }
-
-    const Opened& opened = scenes.at(scene.value());
-    const World& world = *opened.world;
-    const auto every = world.all();
-
+// The answer to scene.read, or its refusal, laid out from a copy of the scene. It needs no lock. The
+// copy and whatever is built on the way are freed before the caller has to take one.
+static Result<Json> laidOut(Id scene, const std::string& name, uint64_t seq, std::vector<Copy> copies, const Schema& schema,
+                            const Migrations& migrations) {
     // Each object is laid out as its file would be, with its values and no prefab, as a reader has no
     // prefabs to look in.
     Json::Map objects;
 
-    for (auto id : every) {
-        auto record = plain(world, id, migrations);
+    for (const auto& copy : copies) {
+        auto record = plain(copy, schema, migrations);
         if (!record.ok()) {
             return record.error();
         }
@@ -646,17 +664,15 @@ Result<Json> Hub::readScene(const Command& command) {
         }
 
         file.value().erase("id");
-        objects.emplace(id.text(), std::move(file.value()));
+        objects.emplace(copy.id.text(), std::move(file.value()));
     }
 
     // Measured inside a map under result, as it's sent, since indenting makes every line longer
     // there.
     Json reply;
-    reply["result"] = Json::Map{{"id", scene.value().text()},
-                                {"name", opened.name},
-                                {"seq", latest},
-                                {"hash", hex(orrery::hash(world))},
-                                {"objects", std::move(objects)}};
+    reply["result"] = Json::Map{{"id", scene.text()}, {"name", name}, {"seq", seq}, {"hash", hex(hash(copies))}};
+    // Moved in afterwards, as a list of members like the one above would copy every object.
+    reply["result"]["objects"] = std::move(objects);
 
     const size_t size = write(reply).size();
     if (size > textLimit - replyRoom) {
@@ -664,21 +680,76 @@ Result<Json> Hub::readScene(const Command& command) {
                      "at most " + std::to_string(textLimit - replyRoom) + " bytes", std::to_string(size) + " bytes"};
     }
 
-    // Every value has been shown. After the size check, as a refused read shows nothing.
-    for (auto id : every) {
-        notices.saw(command.maker, id, latest);
+    return std::move(reply["result"]);
+}
+
+
+// A scene as the hub holds it, with the seq and the hash that's true at. It looks at no file. Writes
+// go on while the answer is laid out, so all it says is from the moment the scene was copied.
+Result<Json> Hub::readScene(const Command& command, std::unique_lock<std::mutex>& lock) {
+    auto scene = named(command.params["scene"]);
+    if (!scene.ok()) {
+        return scene.error();
     }
 
-    return std::move(reply["result"]);
+    const Opened& opened = scenes.at(scene.value());
+    const std::string name = opened.name; // an edit to scene.json can change it
+    const uint64_t seq = latest;
+    auto copies = opened.world->copy();
+
+    lock.unlock();
+
+    std::vector<Id> shown;
+    shown.reserve(copies.size());
+    for (const auto& copy : copies) {
+        shown.push_back(copy.id);
+    }
+
+    auto answer = laidOut(scene.value(), name, seq, std::move(copies), schema, migrations);
+
+    lock.lock();
+
+    if (!answer.ok()) {
+        return answer;
+    }
+
+    answer.value()["hub"] = self;
+
+    // Every value has been shown, as of the copy. A write made since isn't in the answer, and a
+    // refused read shows nothing.
+    for (auto id : shown) {
+        notices.saw(command.maker, id, seq);
+    }
+
+    return answer;
 }
 
 Result<Json> Hub::status() const {
     const auto names = notices.makers();
-    return Json(Json::Map{
-        {"seq", latest}, {"makers", Json::List(names.begin(), names.end())}, {"problems", listed(faults)}, {"memory", platform::memory()}});
+    return Json(Json::Map{{"seq", latest},
+                          {"hub", self},
+                          {"makers", Json::List(names.begin(), names.end())},
+                          {"problems", listed(faults)},
+                          {"memory", platform::memory()}});
 }
 
 Result<Json> Hub::changes(const Json& params, std::unique_lock<std::mutex>& lock, std::vector<std::shared_ptr<const Change>>& found) {
+    // Ahead of everything about since, which means nothing when it was another hub that counted it.
+    // Neither want nor detail names this hub, or a caller would put the name in and ask from the
+    // same seq again.
+    if (params.has("hub")) {
+        if (!params["hub"].isText()) {
+            return invalid("hub", "text");
+        }
+
+        if (params["hub"].asText() != self) {
+            return Error{"stale", "hub",
+                         "That seq is from a hub that has since stopped, and this one counts from 0 again. Read the project again "
+                         "and go on from the seq and hub it gives.",
+                         "", params["hub"].asText()};
+        }
+    }
+
     if (!params["since"].isInt() || params["since"].asInt() < 0) return invalid("since", "a seq, 0 or more");
     if (params.has("wait") && !params["wait"].isInt()) return invalid("wait", "milliseconds");
     auto wait = params["wait"].asInt();
@@ -697,7 +768,7 @@ Result<Json> Hub::changes(const Json& params, std::unique_lock<std::mutex>& lock
     if (latest - since > log.size()) return stale();
 
     found.assign(log.end() - static_cast<ptrdiff_t>(latest - since), log.end());
-    return Json(Json::Map{{"seq", latest}});
+    return Json(Json::Map{{"seq", latest}, {"hub", self}});
 }
 
 Result<Id> Hub::named(const Json& scene) const {

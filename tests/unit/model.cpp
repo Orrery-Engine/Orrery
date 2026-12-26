@@ -293,6 +293,14 @@ TEST_CASE("what lies in the gap inside a surface never reaches the bytes") {
 }
 
 
+// A size worked out short makes the vector grow, which holds the old bytes beside the new.
+TEST_CASE("packing a model takes its room once") {
+    std::vector<uint8_t> bytes = pack(good());
+
+    CHECK(bytes.capacity() == bytes.size());
+}
+
+
 // When this fails the layout has moved. Raise modelVersion first, and only then the value here.
 TEST_CASE("the packed layout stays where version 1 put it") {
     Model model;

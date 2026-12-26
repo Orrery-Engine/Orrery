@@ -1,4 +1,4 @@
-// Draws a world. So far it draws each mesh's colour and normal, with no light.
+// Draws a world: each mesh lit by the suns with traced shadows, or its colour or normal alone.
 #pragma once
 
 #include "asset/cache.h"
@@ -31,7 +31,8 @@ struct Gpu {
 std::vector<Gpu> gpus();
 
 
-// What a picture shows. There's no light yet, so lit and light show the same as colour.
+// What a picture shows. light is the light of the suns alone. lit is the same, except that a level
+// with no sun shows its flat colours, until lamps light it.
 enum class Layer { lit, light, colour, normal };
 
 // An eye's buffers, with NVRHI's types, which stay out of this header.
@@ -75,9 +76,9 @@ public:
 
     const Gpu& gpu() const;
 
-    // Reads every object with a mesh out of the world. A model that's still importing draws
-    // nothing, and is asked for again at the next refresh or changed. One that won't import draws
-    // as a magenta box a metre each way, scaled and turned as the object is.
+    // Reads every object with a mesh or a sun out of the world. A model that's still importing
+    // draws nothing, and is asked for again at the next refresh or changed. One that won't import
+    // draws as a magenta box a metre each way, scaled and turned as the object is.
     void refresh(const World& world);
 
     // Reads these objects again, and everything under them, and no others. A deleted object's

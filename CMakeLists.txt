@@ -22,9 +22,15 @@ set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,RelWithDebInfo>:Embedd
 
 # Adds the library for one folder under parent. Its headers are reached through an include folder of
 # its own, holding a one-line header for each real one, so a file that doesn't link the library
-# can't include them. A real header's folder is on nobody's path.
+# can't include them. A real header's folder is on nobody's path. What follows parent names the
+# folders inside this one that are libraries of their own.
 function(addLibrary name parent)
     file(GLOB_RECURSE files CONFIGURE_DEPENDS ${parent}/${name}/*.h ${parent}/${name}/*.cpp)
+    foreach(inner IN LISTS ARGN)
+        file(GLOB_RECURSE theirs CONFIGURE_DEPENDS
+            ${parent}/${name}/${inner}/*.h ${parent}/${name}/${inner}/*.cpp)
+        list(REMOVE_ITEM files ${theirs})
+    endforeach()
     add_library(${name} STATIC ${files})
     set_property(GLOBAL APPEND PROPERTY orreryLibraries ${name})
 
@@ -90,7 +96,11 @@ addLibrary(render ${engine})
 target_link_libraries(render PUBLIC core describe world asset window
     PRIVATE nvrhi nvrhi_d3d12 slang dxc delayimp dxgi.lib dxguid.lib)
 
-foreach(library IN ITEMS core describe world project command hub link sim asset)
+# Outside engine, as only orrery runs it. It's a library so that a test can reach its arithmetic.
+addLibrary(bench ${CMAKE_SOURCE_DIR})
+target_link_libraries(bench PUBLIC core project hub link)
+
+foreach(library IN ITEMS core describe world project command hub link sim asset bench)
     target_precompile_headers(${library} REUSE_FROM enginePch)
 endforeach()
 
@@ -130,26 +140,42 @@ endforeach()
 add_custom_target(shaderFiles DEPENDS ${shaderCopies})
 add_dependencies(render shaderFiles)
 
-# Programs include editor/session.h, and the files in editor/ui include session.h by its name. It
-# links no renderer, as nothing in it draws yet. The job that puts a viewport in it will link render.
-addLibrary(editor ${CMAKE_SOURCE_DIR})
+# The editor's rules. Programs include editor/session.h, and the files in editor/panels will include
+# session.h by its name. It links no renderer, as nothing in it draws.
+addLibrary(editor ${CMAKE_SOURCE_DIR} ui)
 target_include_directories(editor PRIVATE editor)
 target_link_libraries(editor PUBLIC core describe world asset)
+
+# What the editor draws with. The last three are Windows' own: dwrite for the letters, d2d1 for the
+# icons, and shlwapi to hand it an icon that's in memory.
+addLibrary(ui ${CMAKE_SOURCE_DIR}/editor)
+target_link_libraries(ui PUBLIC core window render imgui PRIVATE nvrhi dwrite d2d1 shlwapi)
+
+# The picture behind the sample's glass, copied beside the programs as the shaders are.
+set(roomCopy ${CMAKE_BINARY_DIR}/front-room.png)
+add_custom_command(OUTPUT ${roomCopy}
+    COMMAND ${CMAKE_COMMAND} -E copy
+        ${CMAKE_SOURCE_DIR}/editor/ui/sample/front-room.png ${roomCopy}
+    DEPENDS ${CMAKE_SOURCE_DIR}/editor/ui/sample/front-room.png)
+add_custom_target(samplePicture DEPENDS ${roomCopy})
+add_dependencies(ui samplePicture)
 
 add_executable(orrery-hub apps/hub/main.cpp)
 target_link_libraries(orrery-hub PRIVATE core describe hub project)
 target_sources(orrery-hub PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 
 add_executable(orrery apps/cli/main.cpp)
-target_link_libraries(orrery PRIVATE core describe command hub link project)
+target_link_libraries(orrery PRIVATE bench core describe command hub link project)
 target_sources(orrery PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 
-add_executable(orrery-run apps/runner/main.cpp)
+add_executable(orrery-run apps/runner/main.cpp apps/runner/game.cpp apps/runner/follow.cpp)
 target_link_libraries(orrery-run PRIVATE core describe command hub link project sim render)
 target_sources(orrery-run PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 
 add_executable(orrery-editor apps/editor/main.cpp)
-target_link_libraries(orrery-editor PRIVATE editor render)
+# It doesn't link editor until something in it uses the rules. gpuTests starts this program, so from
+# then on a change to a rule runs the graphics tests as well.
+target_link_libraries(orrery-editor PRIVATE core asset project render window ui)
 target_sources(orrery-editor PRIVATE cmake/longPaths.manifest cmake/utf8.manifest)
 
 enable_testing()
