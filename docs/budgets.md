@@ -2,41 +2,41 @@
 
 Five budgets are met and two are missed: a command's round trip and the rebuild after a one-file change.
 
-Measured on 26 December 2026 between 17:00 and 17:10, at commit `4d41aee`, on an Intel Core Ultra 9 185H (16 cores), an NVIDIA GeForce RTX 4070 Laptop GPU, 31.5 GB of memory and an NVMe disk (WD SN740), on mains power with the Balanced power plan. The team's other builds and tests were held. The laptop was in ordinary use, and Windows showed its processor 28 to 45% busy with none of our programs running.
+Measured on 26 December 2026 between 16:55 and 17:24, at commit `4d41aee`, on an Intel Core Ultra 9 185H (16 cores), an NVIDIA GeForce RTX 4070 Laptop GPU, 31.5 GB of memory and an NVMe disk (WD SN740), on mains power with the Balanced power plan.
+
+The laptop was not idle. No other build ran, but for nearly all of that time somebody had a test program or a script going on a core or two. The figures are the range of the passes made then, two or more of each.
 
 | Benchmark | Budget | Measured | Met |
 | --- | --- | --- | --- |
-| `hubMemory` | 200 MB | 21.5 MB | yes |
-| `roundTrip` | 1 ms median | 5.5 ms | no |
-| `roundTrip` | 16.6 ms at the 99th percentile | 30.9 ms | no |
-| `runnerStart` | 300 ms median | 146 ms | yes |
-| `rebuild` | 5 s median | 12.9 s | no |
+| `hubMemory` | 200 MB | 21.5 to 21.7 MB | yes |
+| `roundTrip` | 1 ms median | 5.5 to 10.8 ms | no |
+| `roundTrip` | 16.6 ms at the 99th percentile | 30.9 to 38.4 ms | no |
+| `runnerStart` | 300 ms median | 146 to 226 ms | yes |
+| `rebuild` | 5 s median | 11.6 to 12.9 s | no |
 | `firstCapture` | 1,500 ms median | 785 to 1,037 ms | yes |
 | `laterCapture` | 50 ms median | 16 ms | yes |
-| `shaderReload` | 1,000 ms median | 118 ms | yes |
+| `shaderReload` | 1,000 ms median | 95 to 118 ms | yes |
 
-`firstCapture` was taken three times, giving 1,037, 854 and 785 ms. It fits with nobody else building or testing. That afternoon, beside other people's work, five runs in a row missed, at 1,530 to 1,623 ms. The captures are of a room with no light in it, so these are the least a capture will take.
+`firstCapture` missed five times running earlier that afternoon, at 1,530 to 1,623 ms, while several people were building and testing. The captures are of a room with no light in it, so these are the least a capture will take.
 
 These figures have no budget:
 
 | Figure | Measured |
 | --- | --- |
-| Round trip with eight senders at once, median | 38.0 ms |
-| Round trip with eight senders at once, 99th percentile | 69.7 ms |
-| Runner start on 10,000 objects, median | 1,157 ms |
-| Live edit, from the command to the tick, median | 19.9 ms |
-| Live edit, from the command to the tick, 99th percentile | 39.5 ms |
-| First capture with an empty cache, three runs | 1,341 to 2,382 ms |
-| Later capture, until its PNG is whole on disk, median | 68 ms |
-| Later capture, the PNG alone, median | 53 ms |
-| Later capture with two runners at once, median | 26 ms |
-| Shader reload, from saving the file to reading the runner's line, median | 202 ms |
+| Round trip with eight senders at once, median | 38.0 to 54.8 ms |
+| Round trip with eight senders at once, 99th percentile | 69.7 to 101.2 ms |
+| Runner start on 10,000 objects, median | 1,076 to 1,188 ms |
+| Live edit, from the command to the tick, median | 17.1 to 19.9 ms |
+| Live edit, from the command to the tick, 99th percentile | 38.0 to 39.5 ms |
+| First capture with an empty cache | 1,341 to 2,382 ms |
+| Later capture, until its PNG is whole on disk, median | 68 to 80 ms |
+| Later capture, the PNG alone, median | 53 to 63 ms |
+| Later capture with two runners at once, median | 26 to 27 ms |
+| Shader reload, from saving the file to reading the runner's line, median | 182 to 202 ms |
 
 The design allows 100 ms for a change to show in a running game. That's judged when there's a window, in job 28 of the stage 1 plan, and the live edit stops at the tick.
 
 The rebuild took 8.6 s that morning, when it linked 11 programs. It links 12 now.
-
-A busy laptop gives slower figures. A first try a few minutes earlier, with a test program beside at least part of it, gave a round trip of 10.8 ms at the median and 38.4 at the 99th percentile, and a runner start of 226 ms. No yes or no changed.
 
 ## How each is measured
 
