@@ -132,6 +132,10 @@ foreach(test IN LISTS tests)
     elseif(test STREQUAL "links")
         # It reads whichever programs are built, and a change's reach builds every one with it.
         set(starts)
+    elseif(test STREQUAL "shell")
+        # Nothing in the engine can break it, and it enters the developer shell several times, so it
+        # has no label. It runs in a full run and by name.
+        set(starts)
     else()
         set(starts ${programs})
     endif()
@@ -142,7 +146,7 @@ foreach(test IN LISTS tests)
         list(APPEND labels ${reached})
     endforeach()
     # links.ps1 reads every program, and a script nobody has described here could read anything.
-    if(NOT test IN_LIST programs AND NOT test MATCHES "^(cli|gpu|merge)$")
+    if(NOT test IN_LIST programs AND NOT test MATCHES "^(cli|gpu|merge|shell)$")
         set(labels ${libraries})
     endif()
     list(REMOVE_DUPLICATES labels)
