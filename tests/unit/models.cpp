@@ -85,8 +85,9 @@ static std::string copies(int count) {
 
 static disk::path fresh() {
     static int made = 0;
-    auto own = "orrery models " + std::to_string(platform::pid());
-    auto root = disk::temp_directory_path() / own / std::to_string(made++);
+    // One folder and none around it, so that deleting it leaves nothing.
+    auto own = "orrery models " + std::to_string(platform::pid()) + " " + std::to_string(made++);
+    auto root = disk::temp_directory_path() / own;
     disk::remove_all(root);
     disk::create_directories(root);
 

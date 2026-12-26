@@ -28,9 +28,9 @@ std::string spell(const std::filesystem::path& path);
 Result<Ok> replace(const std::filesystem::path& from, const std::filesystem::path& to);
 
 // Writes the whole of a file, making it when it isn't there: the text, and straight after it the
-// ending, so that a caller with something to add needn't copy the text. invalid, with nothing
-// written, when it is a link or has a second name, as the bytes would land somewhere else. path in a
-// refusal is file.
+// ending, so that a caller with something to add needn't copy the text. busy when another program has
+// the file, and invalid otherwise. A link or a second name is invalid with nothing written, as the
+// bytes would land somewhere else. path in a refusal is file.
 Result<Ok> overwrite(const std::filesystem::path& file, std::string_view text, std::string_view ending = {});
 
 uint32_t pid();

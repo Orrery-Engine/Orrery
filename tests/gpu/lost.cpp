@@ -15,7 +15,7 @@ using orrery::window::Window;
 
 namespace {
 
-const doctest::skip needsBoth(!gpu() || !Window::possible());
+const doctest::skip needsBoth(!gpu() || !screen());
 
 
 // A renderer with a box in front of it, and the card taken from it when a test asks.
@@ -132,6 +132,30 @@ TEST_CASE("a renderer with an eye and a window closes after its GPU has gone" * 
     eye.reset();
     doomed.renderer.reset();
     CHECK(direct3d::chains() == 0);
+}
+
+
+// The card goes while it's still drawing, and closing frees what it was drawing with. A wall that
+// fills the picture, with a sun on it, keeps the card busy: every pixel sends a shadow ray.
+TEST_CASE("a renderer closes when its GPU goes in the middle of a frame" * doctest::skip(!gpu())) {
+    Doomed doomed;
+    Level& level = doomed.level;
+    level.box(level.grey(), {{0, 0, -6}, {0, 0, 0, 1}, {30, 30, 1}});
+
+    Id sun = Id::make(Id::Kind::object, level.random);
+    REQUIRE(level.world.create(sun, "sun", {}).ok());
+    REQUIRE(level.world.add(sun, "transform").ok());
+    REQUIRE(level.world.add(sun, "light").ok());
+    level.world.edit<Light>(sun)->kind = 2;
+    doomed.renderer->refresh(level.world);
+
+    auto eye = doomed.renderer->eye(512, 512);
+    REQUIRE(eye != nullptr);
+    REQUIRE(doomed.renderer->draw(*eye, {}).ok());
+
+    doomed.lose();
+    eye.reset();
+    doomed.renderer.reset();
 }
 
 
