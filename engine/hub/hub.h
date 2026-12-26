@@ -2,6 +2,7 @@
 
 #include "command/command.h"
 #include "hub/notices.h"
+#include "hub/presence.h"
 #include "hub/undo.h"
 #include "project/validate.h"
 
@@ -93,6 +94,7 @@ private:
     // Lets go of the lock while it lays the answer out, and gives it back held.
     Result<Json> readScene(const Command& command, std::unique_lock<std::mutex>& lock);
     Result<Json> status() const;
+    Result<Json> present(const Command& command); // the four presence methods
     // Lets go of the lock while it waits, and leaves what it found in found, to be laid out without it.
     Result<Json> changes(const Json& params, std::unique_lock<std::mutex>& lock, std::vector<std::shared_ptr<const Change>>& found);
     Result<Committed> commit(Id scene, const std::vector<Command>& wanted, const Json& took);
@@ -150,6 +152,7 @@ private:
     std::vector<Problem> faults;
     Notices notices;
     Undo stacks;
+    Presence presence;
     std::map<std::string, File> known; // object files, by name as Problem::file spells them
     std::deque<std::shared_ptr<const Change>> log;
     uint64_t latest = 0;
