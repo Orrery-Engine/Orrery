@@ -151,6 +151,9 @@ TEST_CASE("typing the figures a field already shows changes nothing" * doctest::
 
     CHECK(same.colour == std::vector{191, 125, 48});
     CHECK(same.steps == 1);
+
+    // The picker is shut, so nothing's shadow is on the patch.
+    CHECK(patch(same.picture) == std::vector{191, 125, 48});
 }
 
 
