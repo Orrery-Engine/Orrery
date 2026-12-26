@@ -71,6 +71,12 @@ foreach(script IN LISTS scripts)
         WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
 endforeach()
 
+# ctest runs the tests side by side. gpu has the machine to itself, as the software renderer CI
+# draws with takes every processor.
+set_tests_properties(gpu PROPERTIES RUN_SERIAL TRUE)
+# The two longest start first. Left to the end, one of them would run on with nothing beside it.
+set_tests_properties(runnerTests hubTests PROPERTIES COST 1)
+
 
 # Each test is labelled with every library of ours it can reach, so that ctest -L hub runs what a
 # change in hub could break. A label that's missing is a test skipped with nobody knowing, so they

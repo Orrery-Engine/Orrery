@@ -20,6 +20,8 @@ $found = Get-ChildItem "$build/CMakeFiles/*/CMakeCXXCompiler.cmake" -ErrorAction
     Select-String 'CMAKE_CXX_COMPILER_VERSION "([^"]+)"' | Select-Object -First 1
 $compiler = if ($found) { "MSVC $($found.Matches[0].Groups[1].Value)" } else { 'unknown, as CMake never configured' }
 "Compiler: $compiler"
+# How many tests run at once follows from it, and the timed figures below lean on it.
+"Processors: $([Environment]::ProcessorCount)"
 
 # ctest keeps the whole output here, for tests that passed too.
 $log = "$build/Testing/Temporary/LastTest.log"
