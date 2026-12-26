@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <charconv>
 #include <initializer_list>
+#include <limits>
 
 namespace orrery {
 
@@ -84,7 +85,7 @@ Result<Replay> readReplay(std::string_view text) {
     auto parsed = parse(text);
     if (!parsed.ok()) return parsed.error();
     const auto& file = parsed.value();
-    auto shaped = keyed(file, "", {"frames", "hash", "scene", "seed", "start", "ticks"});
+    auto shaped = keyed(file, "", {"frames", "hash", "scene", "seed", "start", "tickRate", "ticks"});
     if (!shaped.ok()) return shaped.error();
     Replay replay;
 
@@ -98,6 +99,20 @@ Result<Replay> readReplay(std::string_view text) {
     auto seed = need(file, "", "seed", &Json::isInt, "a whole number");
     if (!seed.ok()) return seed.error();
     replay.seed = static_cast<uint64_t>(seed.value().asInt());
+
+    // Never guessed, as a recording without one could have been made at any rate.
+    if (!file.has("tickRate")) {
+        return Error{"invalid", "tickRate", "The recording was made before recordings kept their tick rate. Record the run again.",
+                     "a whole number", ""};
+    }
+    auto tickRate = need(file, "", "tickRate", &Json::isInt, "a whole number");
+    if (!tickRate.ok()) return tickRate.error();
+    const auto rate = tickRate.value().asInt();
+    if (rate < 1 || rate > std::numeric_limits<int>::max()) {
+        auto want = "1 to " + std::to_string(std::numeric_limits<int>::max());
+        return Error{"range", "tickRate", "No run can tick at that rate. Record the run again.", want, std::to_string(rate)};
+    }
+    replay.tickRate = static_cast<int>(rate);
 
     auto ticks = need(file, "", "ticks", &Json::isInt, "a whole number");
     if (!ticks.ok()) return ticks.error();
@@ -136,6 +151,8 @@ Result<std::string> writeReplay(const Replay& replay) {
     Json file;
     file["scene"] = replay.scene.text();
     file["seed"] = replay.seed;
+    // Written at 60 too, so that a file with no rate can only be an old one.
+    file["tickRate"] = replay.tickRate;
     file["ticks"] = replay.ticks;
     file["hash"] = replay.hash;
     file["start"] = replay.start;

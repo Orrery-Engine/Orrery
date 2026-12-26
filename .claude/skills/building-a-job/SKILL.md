@@ -27,6 +27,10 @@ Look up a library call before you use it, with Context7 if you have it. What we 
 
 Stay in the files you were given. Somebody else may be working in the others, and a change there that nobody was told about is how two jobs break each other.
 
+Stay inside the project's folder when you look for something, too. Never search from the top of the disk or list folders outside the project to see where a thing is. The laptop is the director's own. A library's source is unpacked under `build`, and `cmake/deps.cmake` says where. If it isn't where you expect, ask your head. `how-we-work` has the rule under "Staying inside the project".
+
+If your notes say the laptop is held for somebody else, write and read, and ask your head before any build or test.
+
 While you're working, run the test for the part you're changing:
 
 ```powershell

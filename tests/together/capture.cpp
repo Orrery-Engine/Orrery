@@ -522,7 +522,7 @@ TEST_CASE_FIXTURE(Room, "a linked run that starts over tells of one run's captur
     });
     first->await();
     // Long enough for the capture at tick 0 to be in its file before the hub goes.
-    const auto deadline = orrery::platform::now() + 20;
+    const auto deadline = orrery::platform::now() + hang;
     while (!files::exists(folder / "shot-0.png") && orrery::platform::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
