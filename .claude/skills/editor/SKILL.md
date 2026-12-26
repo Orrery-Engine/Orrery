@@ -94,6 +94,10 @@ Build it a piece at a time, and start with the piece that proves the direction. 
 
 Whoever builds it looks at it in a browser before anybody else does, at more than one size, and uses everything on it. Then they ask whether it would hold its own beside the apps it's measured against. If the honest answer is no, it isn't finished.
 
+## Where Dear ImGui's source is
+
+A builder often has to read how Dear ImGui does something. Its source is in the main worktree and not in a job's own, in `C:\Orrery\build\shared`, in `imgui-src` under the folder with a long code for a name. The other libraries are beside it, and `cmake/deps.cmake` says how the folder gets its name.
+
 ## Lessons
 
 ### The right colours and a dull page
