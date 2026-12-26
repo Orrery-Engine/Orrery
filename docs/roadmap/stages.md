@@ -18,7 +18,7 @@ Not yet. This is the one we are on.
 - An agent changes a lamp's colour and it shows in a running game. *The change gets there. The game has no window to show it in yet.*
 - Somebody following that agent in the editor is taken to the lamp. *The editor doesn't open yet.*
 - A picture of a room lit with traced shadows matches the one you approved. *The sun casts its shadow. The lamps aren't in yet.*
-- It keeps to its speed budgets. *The first of them are being measured now.*
+- It keeps to its speed budgets. *Three have been measured, and all three are met.*
 
 ## 2. Can an agent prove a gameplay change?
 
