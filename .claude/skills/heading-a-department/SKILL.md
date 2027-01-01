@@ -73,7 +73,7 @@ A server you have to use while it runs is different. Start it in the background,
 
 Read the whole diff from your starting commit, as the person who'll have to change this code in six months. If you can't follow what a function does without the builder's report beside you, that's a finding, whatever the tests say.
 
-Run the job's tests yourself, by name, as in `tools/dev.ps1 test world`. The builder is probably right, and you still want to have seen it. The rest is CI's to run, from a clean build, when you mark the pull request ready: the tests for the parts the change touches, or every test when it can't tell. You don't wait for it. The chief engineer watches the gate, and a red `build` comes back to you as a small job, with the lines that failed. It's still yours to read and send back, as a failing run on the laptop would have been.
+Run the job's tests yourself, by name, as in `tools/dev.ps1 test world`. The builder is probably right, and you still want to have seen it. The rest is CI's to run, from a clean build, once your job is joined with other finished ones: the tests for the parts the change touches, or every test when it can't tell. You don't wait for it. The chief engineer watches the gate, and a red `build` comes back to you as a small job, with the lines that failed. It's still yours to read and send back, as a failing run on the laptop would have been.
 
 Then go through the change against the brief and against `how-we-write-code`. Every name, value and error code the brief gives has to be the one in the code. Each test has to fail without the change it's testing, and none of them may assert nothing. Look for what its "Reading it back" part describes as well. The code is meant to be organised and no bigger than the job, so a class that only passes calls along, or a three-word name, goes back even when everything works.
 
@@ -91,7 +91,7 @@ Let small things go when the code is clear. If you'd have chosen a different wor
 
 ## Reporting up
 
-Report as soon as you've read the change, the job's own tests pass on the laptop, and the pull request is pushed and marked ready. CI takes about eighteen minutes from there, and a head who waits for it spends them asking GitHub whether it's done. Say in your message that the gate hasn't run yet.
+Report as soon as you've read the change, the job's own tests pass on the laptop, and the pull request is pushed. Leave it a draft, and begin the Checked row of its box with the words "Finished, waiting to be joined", then say what you ran as before. Write them only when you've read every commit on the branch, and take them off before you push another, because the joining tool can't tell whether anybody has read a commit. The chief engineer joins finished jobs and GitHub tests them together once. Marking yours ready pays for a full check for it alone, and so does every push after that, so mark it ready only when the chief engineer asks. Say in your message that the build hasn't run yet. The gate on a draft that needs a build shows red until it has.
 
 Your report goes in the file the chief engineer named, written as `how-we-write` describes: whether the job is done, what you saw when you ran it, what you sent back and why, and what you decided to leave.
 
