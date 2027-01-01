@@ -2,6 +2,7 @@
 #include "core/platform.h"
 #include "describe/builtin.h"
 #include "project/prefab.h"
+#include "project/reread.h"
 
 #include <doctest/doctest.h>
 
@@ -385,6 +386,103 @@ TEST_CASE_FIXTURE(House, "an object erased while its scene is gathered is no pro
         for (const auto& problem : loaded().problems)
             if (problem.code != "busy") seen.push_back(problem.file + " " + problem.code);
     CHECK(seen == Lines{});
+}
+
+TEST_CASE_FIXTURE(House, "a file that isn't there at its first read still loads") {
+    auto opened = project();
+    std::atomic<bool> hidden = false;
+    std::string firstTry;
+
+    auto found = orrery::reread([&] { return opened.objects(scene); },
+                                [&](const files::path& file) {
+                                    if (orrery::platform::spell(file.stem()) != lamp.text() || hidden.exchange(true)) {
+                                        return opened.object(file);
+                                    }
+
+                                    // Moved aside for this one try, as a save's swap can make it look.
+                                    auto there = folder / file, aside = there;
+                                    aside += ".aside";
+                                    std::error_code failed;
+                                    files::rename(there, aside, failed);
+                                    auto text = opened.object(file);
+                                    files::rename(aside, there, failed);
+
+                                    firstTry = text.ok() ? "" : text.error().code;
+                                    return text;
+                                });
+
+    CHECK(firstTry == "notFound");
+    REQUIRE(found.ok());
+    REQUIRE(found.value().files.size() == 3);
+    CHECK(found.value().files[1].file == files::path(at(lamp)));
+    REQUIRE(found.value().files[1].text.ok());
+    CHECK(found.value().files[1].text.value() == contents(file(lamp)));
+}
+
+TEST_CASE_FIXTURE(House, "a file the first listing left out is read, in its place by name") {
+    auto opened = project();
+    int listings = 0;
+
+    auto found = orrery::reread(
+        [&] {
+            auto listed = opened.objects(scene);
+            if (++listings == 1) {
+                // The lamp's, which is the middle one by name.
+                listed.value().files.erase(listed.value().files.begin() + 1);
+            }
+            return listed;
+        },
+        [&](const files::path& file) { return opened.object(file); });
+
+    REQUIRE(found.ok());
+    std::vector<files::path> read;
+    for (const auto& held : found.value().files) {
+        CHECK(held.text.ok());
+        read.push_back(held.file);
+    }
+    CHECK(read == std::vector<files::path>{at(room), at(lamp), at(door)});
+}
+
+TEST_CASE_FIXTURE(House, "files that stay missing share one wait and are dropped unreported") {
+    orrery::Objects many;
+    for (int number = 1000; number < 2000; number++) {
+        many.files.push_back(std::to_string(number) + ".json");
+    }
+
+    double started = orrery::platform::now();
+    auto found = orrery::reread(
+        [&] { return many; },
+        [](const files::path&) -> orrery::Result<std::string> { return orrery::Error{"notFound", "", "There's no file there.", "", ""}; });
+    double took = orrery::platform::now() - started;
+
+    CHECK(took >= 0.25);
+    // A wait for each file would be minutes, or several seconds shared between the cores.
+    CHECK(took < 3);
+
+    REQUIRE(found.ok());
+    REQUIRE(found.value().files.size() == 1000);
+    const auto& first = found.value().files.front();
+    auto entry = orrery::checkObject(first.file, first.text, schema, migrations);
+    CHECK(entry.gone);
+    CHECK(entry.problems.empty());
+}
+
+TEST_CASE("with nothing missing, each file is read once and nothing waits") {
+    orrery::Objects three;
+    three.files = {"1.json", "2.json", "3.json"};
+    std::atomic<int> reads = 0;
+
+    double started = orrery::platform::now();
+    auto found = orrery::reread([&] { return three; },
+                                [&](const files::path&) -> orrery::Result<std::string> {
+                                    reads++;
+                                    return std::string("{}");
+                                });
+    double took = orrery::platform::now() - started;
+
+    REQUIRE(found.ok());
+    CHECK(reads.load() == 3);
+    CHECK(took < 0.25);
 }
 
 static const Id boxed = Id::parse("p_1amp00000000").value(), lid = Id::parse("e_51d000000000").value();

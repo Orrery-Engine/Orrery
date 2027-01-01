@@ -3,6 +3,7 @@
 #include "core/hash.h"
 #include "core/jobs.h"
 #include "core/platform.h"
+#include "project/reread.h"
 #include "project/settings.h"
 
 #include <algorithm>
@@ -46,7 +47,7 @@ Entry checkObject(const std::filesystem::path& path, const Result<std::string>& 
     if (name.ok() && name.value().kind() == Id::Kind::object) object.name = name.value();
 
     if (!text.ok()) {
-        // Erased since the folder was listed.
+        // Erased since the folder was listed. For a scene's object, reread has looked again first.
         object.gone = text.error().code == "notFound";
         if (!object.gone) object.problems.push_back(problem(object.file, text.error()));
         return object;
@@ -259,7 +260,8 @@ static std::map<Id, std::string> leftovers(const std::vector<Entry>& objects, co
 static Scan scan(const Project& project, Id scene, const Schema& schema, const Migrations& migrations, const Prefabs& prefabs) {
     Scan found;
     auto& problems = found.loaded.problems;
-    auto listed = project.objects(scene);
+    // The listing has asked about links, so object reads without asking again.
+    auto listed = reread([&] { return project.objects(scene); }, [&](const std::filesystem::path& file) { return project.object(file); });
     if (!listed.ok()) {
         problems.push_back(folderProblem(listed.error()));
         return found;
@@ -267,8 +269,7 @@ static Scan scan(const Project& project, Id scene, const Schema& schema, const M
 
     const auto& files = listed.value().files;
     std::vector<Entry> objects(files.size());
-    // The listing has asked about links, so object reads without asking again.
-    each(files.size(), [&](size_t index) { objects[index] = checkObject(files[index], project.object(files[index]), schema, migrations); });
+    each(files.size(), [&](size_t index) { objects[index] = checkObject(files[index].file, files[index].text, schema, migrations); });
     std::erase_if(objects, [](const Entry& object) { return object.gone; });
     for (auto& object : objects) fit(project, object, prefabs, schema);
 
