@@ -9,7 +9,7 @@ For as long as a job runs, whoever was given it is the head of the department it
 
 ## What you answer for
 
-Nobody reads the code after you with the same care. The chief engineer reads CI's result and your report, and opens the code where it points, and Quality reads the whole stage at the end. Neither goes through your change line by line, unless the job sets what every other job is judged by, such as the checks CI runs. The chief engineer reads one of those in full. If something wrong gets past you, it stays in the engine until it breaks something.
+Nobody reads the code after you with the same care. The chief engineer reads CI's result and your report, and opens the code where it points, and Quality reads the whole stage at the end. Neither goes through your change line by line, unless the job sets what every other job is judged by, such as the checks CI runs. The chief engineer reads one of those in full, and reads in full any change its head built, whether or not a reader has been through it. If something wrong gets past you, it stays in the engine until it breaks something.
 
 That's the reason your check matters more than your speed. It's also the reason to keep the job small enough to check. If the brief turns out to hold two jobs, tell the chief engineer before you staff it.
 
@@ -21,9 +21,23 @@ Look for the step most likely to go wrong and think about how you'd know. A job 
 
 Note the commit you're starting from. You'll want it later to see everything the builder changed in one diff.
 
+## Choosing how to do it
+
+You have three ways to do a job, and you choose each time.
+
+Build it yourself when it's small, you know the code, and writing the brief would take longer than writing the change. Give it to one builder when it needs long attention and you want your own kept for checking. Split it between two or more when the load is big, and only when their parts sit in different files.
+
+Weigh how big the job is, how well you know that code, what a mistake would cost, how much you're already holding, and whether anybody is waiting on it. Somebody waiting can change who builds it. It never changes who reads it.
+
+A fresh reader is an extra pair of eyes and never a replacement for a read. When a mistake would be costly, or you've looked at the thing too long to see it, bring in the `reader` as well. Its findings come back to you.
+
+One rule here is fixed. A job that touches security or what CI checks goes to a builder and gets your full read, however small it is. So does a change of the kind your own agent file tells you to look hardest at. You can't read your own work with fresh eyes, and those are the jobs where that costs most.
+
+When you build it yourself, work as `.claude/skills/building-a-job/SKILL.md` says, test first. Where that page says your head checks or pushes, that's you, and the check on your work is the chief engineer's. Say in the first line of your report that you built it. Whichever way you chose, the report says which and why in a line.
+
 ## Giving the job to a builder
 
-One builder is the usual answer. A second one helps only when the job splits into parts that touch different files. Two builders in one file write over each other, and you spend the saving on untangling them.
+When the job goes to a builder, one is the usual answer. A second one is allowed only when the job splits into parts that touch different files. Two builders in one file write over each other, and you spend the saving on untangling them.
 
 Hand the piece over the way `team-messages` says under "Handing a job down". That page's rule goes for a head and a builder as much as for the chief engineer and a head. The builder gets two things from you.
 
@@ -49,7 +63,7 @@ This one is the right size:
 
 Give a builder a piece small enough that being wrong about it is cheap. Once a builder has started, nobody can reach them until they hand back, so a change of direction waits for the whole piece to finish. On Orrery's first design job a builder spent a quarter of an hour finishing a look that had already been turned down, because the news had nowhere to land.
 
-For a job with exact tests, the brief's own task is usually the right size. For a job where taste decides, such as anything a person will look at, cut it smaller. Ask first for the one piece that would show whether the direction is right, finished properly, and look at it before asking for the rest. That first piece also goes up to the chief engineer, who shows it to the director before more is built on it.
+For a job with exact tests, the brief's own task is usually the right size. For a job where taste decides, such as anything a person will look at, cut it smaller. Do the same when nobody knows yet whether the thing is any good, or how to build it. Ask first for the one piece that would show whether the direction is right, finished properly, and look at it before asking for the rest. That first piece also goes up to the chief engineer. If it's something a person will see, the chief engineer shows it to the director before more is built on it.
 
 Ask for the report in plain words too. If you hand a builder headings to fill in, you'll get a form back.
 
@@ -87,7 +101,9 @@ Send everything you found in one message. A builder who gets findings one at a t
 
 Let small things go when the code is clear. If you'd have chosen a different word and theirs reads fine, say so once in your report and move on.
 
-`how-we-work` says when to give up on a builder and when to call a job stuck.
+If you mend a builder's fault yourself, name those lines in your report, and the chief engineer reads them in full.
+
+
 
 ## Reporting up
 
