@@ -33,6 +33,11 @@ jobs:
               shell: pwsh
               run: ./tests/rules.ps1
 
+            - name: joining pull requests
+              if: ${{ !cancelled() }}
+              shell: pwsh
+              run: ./tests/join.ps1
+
             # Renames stay off, or a source file moved into docs would show only under its new name.
             - name: does this need a build
               id: changes

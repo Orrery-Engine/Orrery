@@ -1,11 +1,12 @@
-// orrery-run runs a scene's game with no window, alone or following a running hub, and takes the captures asked of it. It
-// prints what happened to stdout and errors to stderr, both as JSON. It exits with 0, with 1 when it can't do what was asked,
-// with 2 when there's no graphics card to take a capture on, and with 3 when a recording had to stop early.
-// What Direct3D's debug layer said about a capture goes to stderr as it is, and turns a 0 into a 1.
+// orrery-run runs a scene's game with no window, alone or following a running hub, takes the captures asked of it and draws
+// saved shaders again. It prints what happened to stdout and errors to stderr, both as JSON. It exits with 0, with 1 when it
+// can't do what was asked, with 2 when there's no graphics card to draw on, and with 3 when a recording had to stop early.
+// What Direct3D's debug layer said about a capture or a reload goes to stderr as it is, and turns a 0 into a 1.
 
 #include "capture.h"
 #include "follow.h"
 #include "game.h"
+#include "reload.h"
 
 #include "command/command.h"
 #include "core/hash.h"
@@ -50,6 +51,7 @@ constexpr uint64_t smallestSide = 16, largestSide = 8192;
 static const char* const usage = "orrery-run <workspace> scene=<name or ID> ticks=<n> [seed=<n>] [record=<file>] [pace=real]\n"
                                  "           [hub [frozen] [echo]] [sample]\n"
                                  "           [capture=<file.png> camera=<name or ID> size=<width>x<height> [at=<tick>[,<tick>...]]]\n"
+                                 "           [reload camera=<name or ID> size=<width>x<height>]\n"
                                  "orrery-run <workspace> replay=<file> [scene=<name or ID>] [sample]\n"
                                  "\n"
                                  "hub follows the project's running hub, and needs a maker from --maker <name> or else ORRERY_MAKER.\n"
@@ -59,17 +61,21 @@ static const char* const usage = "orrery-run <workspace> scene=<name or ID> tick
                                  "sample adds the velocity and wander components. A replay needs it when the recorded run had it.\n"
                                  "capture takes a picture from a camera after the last tick, or after each tick in at, where 0 is the\n"
                                  "level before anything has moved. Several ticks put each one in its file's name, as shot-5.png. A\n"
-                                 "capture's ms is from it being due to its file being in place, so the first one's has opening the\n"
-                                 "graphics card in it. With no graphics card that can take it, the exit code is 2.\n"
-                                 "With ORRERY_GRAPHICS_DEBUG=1, what Direct3D says of a capture is printed and fails the run.\n";
+                                 "capture's drawn is the ms from it being due to its pixels being in memory, and its ms goes on to\n"
+                                 "its file being in place. The first one's has opening the graphics card in both.\n"
+                                 "reload prints a line when it's ready, then looks for saved shaders four times a second. It prints a\n"
+                                 "line for a frame drawn with one, or for one that won't compile. With no graphics card for either, the\n"
+                                 "exit code is 2.\n"
+                                 "With ORRERY_GRAPHICS_DEBUG=1, what Direct3D says of either is printed and fails the run.\n";
 
 // What somebody typed.
 struct Typed {
     std::filesystem::path workspace;
     std::string scene, record, replay, maker;
     std::optional<uint64_t> ticks, seed;
-    bool real = false, hub = false, frozen = false, echo = false, sample = false;
+    bool real = false, hub = false, frozen = false, echo = false, sample = false, reload = false;
     std::string capture, camera, size, at;
+    platform::Sides sides; // what size says
     std::optional<Shots> shots;
 };
 
@@ -82,30 +88,17 @@ static Result<uint64_t> number(const std::string& name, const std::string& value
     return read;
 }
 
-// The captures that capture, camera, size and at ask for, over a run of this many ticks. Everything
-// but the camera is checked here, as that takes the level.
-static Result<Shots> pictured(const Typed& typed, uint64_t last) {
-    Shots shots;
-    shots.camera = typed.camera;
-
-    std::error_code unknown;
-    shots.file = std::filesystem::absolute(typed.capture, unknown);
-    if (unknown || shots.file.extension() != ".png") {
-        return Error{"invalid", "capture", "A capture is a PNG. End its name in .png.", "a .png file", typed.capture};
-    }
-    if (!std::filesystem::is_directory(shots.file.parent_path(), unknown)) {
-        return Error{"notFound", "capture", "The folder for that file isn't there. Make it first.", "", typed.capture};
-    }
-
-    const auto cross = typed.size.find('x');
+// The two sides that size asks a picture to have.
+static Result<platform::Sides> sized(const std::string& size) {
+    const auto cross = size.find('x');
     if (cross == std::string::npos) {
-        return Error{"invalid", "size", "Give the size as a width, an x and a height.", "<width>x<height>", typed.size};
+        return Error{"invalid", "size", "Give the size as a width, an x and a height.", "<width>x<height>", size};
     }
-    auto width = number("size", typed.size.substr(0, cross));
+    auto width = number("size", size.substr(0, cross));
     if (!width.ok()) {
         return width.error();
     }
-    auto height = number("size", typed.size.substr(cross + 1));
+    auto height = number("size", size.substr(cross + 1));
     if (!height.ok()) {
         return height.error();
     }
@@ -115,8 +108,26 @@ static Result<Shots> pictured(const Typed& typed, uint64_t last) {
             return Error{"range", "size", "That side of a capture is too short or too long.", want, std::to_string(side)};
         }
     }
-    shots.width = static_cast<int>(width.value());
-    shots.height = static_cast<int>(height.value());
+    return platform::Sides{static_cast<int>(width.value()), static_cast<int>(height.value())};
+}
+
+
+// The captures that capture, camera, size and at ask for, over a run of this many ticks. The camera
+// isn't checked here, as that takes the level.
+static Result<Shots> pictured(const Typed& typed, uint64_t last) {
+    Shots shots;
+    shots.camera = typed.camera;
+    shots.width = typed.sides.width;
+    shots.height = typed.sides.height;
+
+    std::error_code unknown;
+    shots.file = std::filesystem::absolute(typed.capture, unknown);
+    if (unknown || shots.file.extension() != ".png") {
+        return Error{"invalid", "capture", "A capture is a PNG. End its name in .png.", "a .png file", typed.capture};
+    }
+    if (!std::filesystem::is_directory(shots.file.parent_path(), unknown)) {
+        return Error{"notFound", "capture", "The folder for that file isn't there. Make it first.", "", typed.capture};
+    }
 
     if (typed.at.empty()) {
         shots.ticks = {last};
@@ -159,6 +170,8 @@ static Result<Typed> split(int argc, char** argv) {
             typed.echo = true;
         } else if (argument == "sample") {
             typed.sample = true;
+        } else if (argument == "reload") {
+            typed.reload = true;
         } else if (argument == "--maker") {
             if (each + 1 == argc || std::string_view(argv[each + 1]).starts_with("--"))
                 return Error{"invalid", "--maker", "Give --maker a name after it.", "--maker <name>", ""};
@@ -200,7 +213,7 @@ static Result<Typed> split(int argc, char** argv) {
     }
 
     if (!typed.replay.empty()) {
-        for (auto name : {"ticks", "seed", "record", "hub", "frozen", "echo", "pace", "capture", "camera", "size", "at"})
+        for (auto name : {"ticks", "seed", "record", "hub", "frozen", "echo", "pace", "capture", "camera", "size", "at", "reload"})
             if (given.contains(name)) return Error{"invalid", name, "A replay brings its own run. Leave that out.", "", ""};
     } else if (typed.scene.empty()) {
         return Error{"invalid", "scene", "Say which scene with scene=<name or ID>.", "", ""};
@@ -215,19 +228,37 @@ static Result<Typed> split(int argc, char** argv) {
     if (typed.hub && typed.maker.empty())
         return Error{"invalid", "maker", "A hub has to know who's asking. Add --maker <name>, or set ORRERY_MAKER.", "", ""};
 
-    for (auto name : {"camera", "size", "at"}) {
-        if (given.contains(name) && !given.contains("capture")) {
-            return Error{"invalid", name, "That only means something with capture. Add capture=<file.png>.", "", ""};
+    const bool capture = given.contains("capture");
+    if (typed.reload && capture) {
+        return Error{"invalid", "reload", "A run takes captures or reloads shaders. Leave one out.", "", ""};
+    }
+    for (auto name : {"camera", "size"}) {
+        if (given.contains(name) && !capture && !typed.reload) {
+            auto words = "That only means something with a picture. Add capture=<file.png> or reload.";
+            return Error{"invalid", name, words, "", ""};
         }
     }
-    if (given.contains("capture")) {
-        if (!given.contains("camera")) {
-            return Error{"invalid", "camera", "Say which camera to look through with camera=<name or ID>.", "", ""};
-        }
-        if (!given.contains("size")) {
-            return Error{"invalid", "size", "Say how big a picture to take with size=<width>x<height>.", "", ""};
-        }
-        // A replay has been refused all four above, so there are ticks.
+    if (given.contains("at") && !capture) {
+        return Error{"invalid", "at", "That only means something with capture. Add capture=<file.png>.", "", ""};
+    }
+    if (!capture && !typed.reload) {
+        return typed;
+    }
+
+    if (!given.contains("camera")) {
+        return Error{"invalid", "camera", "Say which camera to look through with camera=<name or ID>.", "", ""};
+    }
+    if (!given.contains("size")) {
+        return Error{"invalid", "size", "Say how big a picture to draw with size=<width>x<height>.", "", ""};
+    }
+    auto sides = sized(typed.size);
+    if (!sides.ok()) {
+        return sides.error();
+    }
+    typed.sides = sides.value();
+
+    if (capture) {
+        // A replay has been refused all of these above, so there are ticks.
         auto shots = pictured(typed, *typed.ticks);
         if (!shots.ok()) {
             return shots.error();
@@ -406,6 +437,11 @@ static int run(const Typed& typed, const Project& project, const Migrations& mig
         }
     }
 
+    std::optional<Reload> reload;
+    if (typed.reload) {
+        reload.emplace(typed.camera, typed.sides, project, migrations);
+    }
+
     // For pacing and for finding a hub, and the sim never sees either.
     double started = platform::now();
     double look = 0;
@@ -418,6 +454,16 @@ static int run(const Typed& typed, const Project& project, const Migrations& mig
             auto taken = captures->take(game->world, game->sim.tick());
             if (!taken.ok()) {
                 return refuse(taken.error());
+            }
+        }
+        // The first look, on the first tick, opens the card, and a wrong camera is refused there.
+        if (reload) {
+            auto looked = reload->look(game->world);
+            if (!looked.ok()) {
+                return refuse(looked.error());
+            }
+            if (looked.value()) {
+                tell(*looked.value());
             }
         }
         if (game->sim.tick() >= *typed.ticks) {
@@ -516,8 +562,8 @@ int main(int argc, char** argv) {
     int code = run(typed.value(), project.value(), migrations);
 
     // Asked once run has returned and closed the renderer, as the debug layer then reports what's
-    // still alive. Only of a run with captures, as asking can load Direct3D.
-    if (typed.value().shots) {
+    // still alive. Only of a run that draws, as asking can load Direct3D.
+    if (typed.value().shots || typed.value().reload) {
         for (const auto& message : render::direct3d::said()) {
             std::fprintf(stderr, "%s\n", message.c_str());
 
