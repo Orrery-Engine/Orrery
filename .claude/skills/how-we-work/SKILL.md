@@ -19,6 +19,8 @@ Each job has a department head. The head decides who builds it, reads what comes
 
 Builders do the building. A builder has one job and one head at a time.
 
+The architect is a session of its own that the director talks to directly. It keeps the map of how the engine's code is organised and holds us to the director's rules on it. Before merging a change that adds or moves a part of the engine, changes how the parts connect, or puts the structure of the code at risk, the chief engineer sends it to the architect. A head who thinks a change of theirs might be one of those says so in their report. The architect writes no code and merges nothing, and its page is `architect`.
+
 Editor has a team of five in place of the general builder: a frontend builder, a backend builder, a tester who uses what was built, a UI reviewer who judges how it looks, and a UX reviewer who judges how it behaves. All five answer to the head of Editor. The `editor` page says how a piece of work goes round them.
 
 ## Words you'll meet
