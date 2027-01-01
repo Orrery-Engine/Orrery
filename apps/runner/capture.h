@@ -2,18 +2,16 @@
 
 #pragma once
 
-#include "asset/cache.h"
-#include "asset/models.h"
+#include "card.h"
+
 #include "core/error.h"
 #include "core/json.h"
 #include "project/project.h"
-#include "render/renderer.h"
+#include "world/view.h"
 #include "world/world.h"
 
 #include <cstdint>
 #include <filesystem>
-#include <memory>
-#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -27,6 +25,10 @@ struct Shots {
     int width = 0, height = 0;
     std::set<uint64_t> ticks;
 };
+
+
+// What the camera of this name or ID sees, or why there's nothing to look through.
+Result<View> through(const World& world, const std::string& camera);
 
 
 // Takes the pictures. Nothing of the graphics card is made until the first one is due, and it's
@@ -53,20 +55,15 @@ private:
     struct Taken {
         std::filesystem::path file;
         uint64_t tick;
-        int64_t ms; // from being due to the file being in place
+        double drawn; // in ms, from being due to the pixels being in memory
+        int64_t ms;   // from being due to the file being in place
     };
-
-    Result<Ok> open();
 
     Shots shots;
     const Project& project;
     const Migrations& migrations;
     std::vector<Taken> taken;
-
-    // In this order, as each uses the ones above it.
-    std::optional<Cache> cache;
-    std::optional<Models> models;
-    std::unique_ptr<render::Renderer> renderer;
+    Card card;
 };
 
 } // namespace orrery::runner

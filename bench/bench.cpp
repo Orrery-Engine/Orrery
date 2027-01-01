@@ -16,6 +16,9 @@ Result<Figures> roundTrip();
 Result<Figures> runnerStart();
 Result<Figures> rebuild();
 Result<Figures> liveEdit();
+Result<Figures> firstCapture();
+Result<Figures> laterCapture();
+Result<Figures> shaderReload();
 
 
 struct Benchmark {
@@ -25,14 +28,17 @@ struct Benchmark {
     Result<Figures> (*measure)();
 };
 
-// The budgets are the design's, spec rule 10. liveEdit has none, as the design's 100 ms is to a
-// window and this stops at the tick.
+// The budgets are the design's, spec rule 10, and for captures and shaders the stage 1 plan's.
+// liveEdit has none, as the design's 100 ms is to a window and this stops at the tick.
 static const Benchmark table[] = {
     {"hubMemory", "MB", {{"memory", 200}}, hubMemory},
     {"roundTrip", "ms", {{"median", 1}, {"p99", 16.6}}, roundTrip},
     {"runnerStart", "ms", {{"median", 300}}, runnerStart},
     {"rebuild", "s", {{"median", 5}}, rebuild},
     {"liveEdit", "ms", {}, liveEdit},
+    {"firstCapture", "ms", {{"median", 1500}}, firstCapture},
+    {"laterCapture", "ms", {{"median", 50}}, laterCapture},
+    {"shaderReload", "ms", {{"median", 1000}}, shaderReload},
 };
 
 

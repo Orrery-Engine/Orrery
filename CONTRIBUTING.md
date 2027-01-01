@@ -70,3 +70,13 @@ It also checks that the commit messages follow the rule above and that the pull 
 ## Merge
 
 The chief engineer merges it with a merge commit once `gate` is green and they've read and run the work. A change that only adds tests, or only makes something safer, doesn't wait for anybody else, and the director is told the same day. Anything that touches the design or a budget, changes what the director pays, or loosens security goes to the director before it merges. Nobody else merges.
+
+`main` only takes a branch that's level with it, so each merge sends every other finished pull request round its checks again. When two or more are finished, the chief engineer joins them and GitHub tests them together once.
+
+```powershell
+tools/join.ps1 108 111
+```
+
+It takes them in the order given, brings each into a new branch by a merge commit and opens one pull request for them all. That starts a full check. Before it does anything it looks at each one's `rules`, `lint` and tests, and it takes a draft only when the Checked row of its box begins with "Finished, waiting to be joined". If one is turned away or clashes, it says which and why, and nothing is pushed. It can't tell whether anybody has read the work, or whether the director has to say yes first.
+
+It prints each one's last commit and whether its own tests last ran before `main` moved. After those come the check that each one landed and the lines to paste on the issues. It merges nothing itself. When the joined run is red, close that pull request and join again without the one at fault.

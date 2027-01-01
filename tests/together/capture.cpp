@@ -1,5 +1,5 @@
 // Takes pictures with orrery-run and with orrery capture, as somebody would, on copies of
-// samples/room.
+// samples/room, and saves shaders under a runner that has reload on.
 
 #include "running.h"
 
@@ -32,6 +32,14 @@ const std::string shooting = "scene=Room camera=Camera size=160x90 out=shot.png"
 constexpr int writers = 8;
 // In steps of a colour channel, how far two pictures of one level may be apart on one card.
 constexpr int alike = 2;
+// In s, how long a runner gets to open its card.
+constexpr double openLimit = 60;
+// In s, how long it gets to draw a saved shader.
+constexpr double drawLimit = 20;
+// The ticks of a reload run that a test sees to its end, 40 s of them, which outlasts the saves.
+constexpr int reloadTicks = 2400;
+// In s, how long it prints nothing before it's taken to have said all it will. That's eight looks.
+constexpr double silence = 2;
 
 // The cache every runner here shares, so that each shader is compiled once and no test touches the
 // real one.
@@ -93,6 +101,65 @@ struct Room : Folder {
 };
 
 
+// A room with shaders of its own, so that a test can save over one under a running runner.
+struct Reloading : Room {
+    const std::string surface = slurp(root / "shaders" / "surface.slang");
+
+    Reloading() { files::copy(root / "shaders", folder / "shaders", files::copy_options::recursive); }
+
+    const Named named{folder / "shaders"};
+
+    orrery::platform::Program start(int ticks) const {
+        auto started = orrery::platform::Program::start(root / "build" / "dev" / "orrery-run.exe",
+                                                        {orrery::platform::spell(folder), "scene=Room", "ticks=" + std::to_string(ticks),
+                                                         "pace=real", "reload", "camera=Camera", "size=160x90"});
+        REQUIRE(started.ok());
+        return std::move(started.value());
+    }
+
+    void save(const std::string& text) const { std::ofstream(folder / "shaders" / "surface.slang", std::ios::binary) << text; }
+
+    // Waits for the runner to say it can draw a saved shader.
+    void ready(orrery::platform::Program& runner) const {
+        const auto line = runner.line(openLimit);
+        REQUIRE(line);
+        REQUIRE(*line == R"({"reload": "ready"})");
+    }
+};
+
+
+// The next line a runner prints, or null when none comes in time.
+Json next(orrery::platform::Program& runner) {
+    const auto line = runner.line(drawLimit);
+    if (!line) {
+        return {};
+    }
+
+    INFO(*line);
+    auto read = orrery::parse(*line);
+    REQUIRE(read.ok());
+    return read.value();
+}
+
+
+// The surface shader, with its pixel part writing a fourth picture where three are bound for it.
+// Direct3D warns about that and still draws. It says nothing of a bound picture that's left unwritten.
+std::string upsetting(std::string text) {
+    const auto put = [&](const std::string& after, const std::string& line) {
+        const auto at = text.find(after);
+        REQUIRE(at != std::string::npos);
+        text.insert(at + after.size(), "\n" + line);
+    };
+    put("uint object : SV_Target2;", "float4 extra : SV_Target3;");
+    put("buffers.object = shaded.object;", "buffers.extra = 0;");
+
+    return text;
+}
+
+// What the debug layer's warning of it has in it.
+const std::string upset = "Render Target View bound to slot 3";
+
+
 int apart(const Picture& one, const Picture& other) {
     auto difference = orrery::differ(one, other);
     REQUIRE(difference.ok());
@@ -120,6 +187,10 @@ TEST_CASE_FIXTURE(Room, "a capture is a PNG of the size asked for" * doctest::sk
     CHECK(ran.out["captures"][0]["file"] == Json(orrery::platform::spell(folder / "shot.png")));
     CHECK(ran.out["captures"][0]["tick"] == Json(3));
     CHECK(ran.out["captures"][0]["ms"].asInt() > 0);
+    // drawn stops before the PNG, and ms is the whole time rounded.
+    const double drawn = ran.out["captures"][0]["drawn"].asNumber();
+    CHECK(drawn > 0);
+    CHECK(drawn <= ran.out["captures"][0]["ms"].asNumber() + 0.5);
 }
 
 TEST_CASE_FIXTURE(Room, "a run with no capture opens no GPU") {
@@ -163,12 +234,18 @@ TEST_CASE_FIXTURE(Room, "a capture that can't be made is refused before a GPU is
     refused(shot + small + "at=-1", "range", "at");
     refused(shot + small + "at=1,,2", "invalid", "at");
     refused(shot + small + "at=1,", "invalid", "at");
+    refused("reload size=160x90", "invalid", "camera");
+    refused("reload camera=Camera", "invalid", "size");
+    refused("reload camera=Camera size=15x90", "range", "size");
+    refused("reload at=1" + small, "invalid", "at");
+    refused(shot + small + "reload", "invalid", "reload");
+    refused("reload camera=Nobody size=160x90", "notFound", "camera");
 
     CHECK_FALSE(files::exists(cache));
 }
 
 TEST_CASE_FIXTURE(Room, "a replay takes no capture") {
-    for (const std::string argument : {"capture=a.png", "camera=Camera", "size=16x16", "at=1"}) {
+    for (const std::string argument : {"capture=a.png", "camera=Camera", "size=16x16", "at=1", "reload"}) {
         auto ran = run("replay=none.replay " + argument);
 
         CHECK(ran.exit == 1);
@@ -354,24 +431,14 @@ TEST_CASE_FIXTURE(Room,
     const auto shaders = folder / "shaders";
     files::copy(root / "shaders", shaders, files::copy_options::recursive);
 
-    // The surface's pixel shader writes a fourth picture, where three are bound for it. Direct3D
-    // warns about that and still draws. It says nothing of a bound picture that's left unwritten.
-    auto text = slurp(shaders / "surface.slang");
-    const auto put = [&](const std::string& after, const std::string& line) {
-        const auto at = text.find(after);
-        REQUIRE(at != std::string::npos);
-        text.insert(at + after.size(), "\n" + line);
-    };
-    put("uint object : SV_Target2;", "float4 extra : SV_Target3;");
-    put("buffers.object = shaded.object;", "buffers.extra = 0;");
-    std::ofstream(shaders / "surface.slang", std::ios::binary) << text;
+    std::ofstream(shaders / "surface.slang", std::ios::binary) << upsetting(slurp(root / "shaders" / "surface.slang"));
 
     Named named(shaders);
     auto ran = run("scene=Room ticks=0" + small + capture("shot.png"));
 
     INFO(ran.complaint);
     CHECK(ran.exit == 1);
-    CHECK(ran.complaint.find("Render Target View bound to slot 3") != std::string::npos);
+    CHECK(ran.complaint.find(upset) != std::string::npos);
     // The run got to its end, so the words are all that failed it.
     CHECK(ran.out["captures"].asList().size() == 1);
     CHECK(files::exists(folder / "shot.png"));
@@ -628,4 +695,66 @@ TEST_CASE_FIXTURE(Room, "with no GPU orrery capture exits with the runner's code
     CHECK(ran.out.isNull());
     CHECK(ran.err["path"] == Json("gpu"));
     CHECK_FALSE(files::exists(folder / "shot.png"));
+}
+
+TEST_CASE_FIXTURE(Reloading, "a shader saved while a runner has reload on is drawn with no restart" * doctest::skip(!gpu())) {
+    auto runner = start(36000);
+    ready(runner);
+
+    save(surface + "// saved\n");
+    const Json line = next(runner);
+
+    CHECK(line["reload"] == Json(true));
+    CHECK(line["ms"].asNumber() > 0);
+    CHECK_FALSE(runner.line(silence));
+    CHECK_FALSE(runner.wait(0));
+}
+
+TEST_CASE_FIXTURE(Reloading, "a broken shader is named once and the runner keeps ticking" * doctest::skip(!gpu())) {
+    auto runner = start(reloadTicks);
+    ready(runner);
+
+    const std::string colour = "float4(push.colour.rgb, 1)";
+    std::string broken = surface;
+    REQUIRE(broken.find(colour) != std::string::npos);
+    broken.replace(broken.find(colour), colour.size(), "missing");
+    save(broken);
+    const Json said = next(runner);
+
+    CHECK(said["reload"] == Json(false));
+    CHECK(said["path"] == Json("surface.slang"));
+    CHECK(said["detail"].asText().starts_with("surface.slang, line "));
+    CHECK_FALSE(runner.line(silence));
+
+    save(surface + "// mended\n");
+    CHECK(next(runner)["reload"] == Json(true));
+
+    std::string document;
+    while (auto line = runner.line(openLimit)) {
+        document += *line + "\n";
+    }
+    CHECK(runner.wait(drawLimit) == 0);
+    INFO(document);
+    auto ended = orrery::parse(document);
+    REQUIRE(ended.ok());
+    CHECK(ended.value()["ticks"] == Json(reloadTicks));
+}
+
+TEST_CASE_FIXTURE(Reloading,
+                  "a reload that upsets the debug layer prints what it said and exits with 1" * doctest::skip(!gpu() || !listening())) {
+    auto runner = start(reloadTicks);
+    ready(runner);
+
+    save(upsetting(surface));
+    CHECK(next(runner)["reload"] == Json(true));
+
+    // A program's errors come in the same lines as the rest.
+    std::string said;
+    while (auto line = runner.line(openLimit)) {
+        said += *line + "\n";
+    }
+    INFO(said);
+    CHECK(runner.wait(drawLimit) == 1);
+    CHECK(said.find("\"ticks\": " + std::to_string(reloadTicks)) != std::string::npos);
+    CHECK(said.find(upset) != std::string::npos);
 }
