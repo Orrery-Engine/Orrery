@@ -33,6 +33,8 @@ Stage 1's plan went to the director as 2,400 lines of builders' briefs. "It was 
 
 That page was first made in a plain light style. They asked for "the same design that we have settled to, not a generic AI slop of plan, so we have consistency throughout the project". It was redone in the editor's colours, flat and grey, and came back again: "It looks very bland and boring, it needs improvement." The colours were right, and the depth, light and movement they'd liked in the editor were missing. Pages start from `reports/page.html`, and `judging-the-look` has how to tell when one is bland.
 
+Two pages reached the director on 26 December read by nobody but the chief engineer who wrote them. The director asked that a page be read for machine writing before they see it, "using like a review or whatever to read". The reader then found a question missing from one, lost in an edit, and a line in the other telling the director their own feeling couldn't be trusted, which the research behind it didn't say. A page now goes past the reader first.
+
 ## How things look
 
 The first editor prototype was dark and flat, and offered three layouts in three looks. The director said it had no taste and looked like Unreal from the early 2000s. They wanted the modern taste of Apple's pro apps, with rounded corners, depth, proper icons, hierarchy and movement, in one finished design.
@@ -66,6 +68,8 @@ GitHub's stock workflow templates were turned down before anybody tried them. Th
 An estimate came at the pace of a team of people: "Your timing is based on if somebody was to create this engine without agentic AI work." We estimate from how long our own jobs have taken.
 
 A finished job sat for an hour with nobody looking at it, and the director doesn't want to be "sitting here twirling our thumbs". A builder's piece now has a time to be back by, which `heading-a-department` explains.
+
+Every job went from the chief engineer to a head to a builder and back, however small. A change of 16 lines did that on 26 December, and the director said "sometimes it doesn't all have to be done like a whole full system". They don't want one fixed way of working, either: "it could be having several ways". The chief engineer's first answer was a fixed size under which a head builds a thing themself, and that was one more rigid rule. Each of us now chooses by the job, and `how-we-work` says what stays fixed.
 
 ## Adding to this page
 

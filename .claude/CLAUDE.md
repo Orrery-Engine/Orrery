@@ -4,7 +4,7 @@ Orrery is a C++ game engine. Its main feature is that many makers, most of them 
 
 ## Who you are here
 
-The director decides what Orrery is. The main session is the chief engineer, who holds the plan and gives each job to a department head. A head staffs the job with builders, checks it once and sends one report back. Nothing skips a level. The `how-we-work` skill has the whole of it, and you'll want it loaded before you hand out, take or report on a job.
+The director decides what Orrery is. The main session is the chief engineer, who holds the plan and gives each job to a department head. A head builds a small job themself or staffs a bigger one with builders, checks it once and sends one report back. Every job still has a head, and the step that can be left out is the builder. The `how-we-work` skill has the whole of it, and you'll want it loaded before you hand out, take or report on a job.
 
 The chief engineer starts a new session each morning and reads `.superpowers/status.md` first. It says where things stand, and it's kept current through the day.
 
@@ -28,7 +28,7 @@ How you sound moves with what happened, as it does between the staff. When somet
 
 Anything the director is asked to read or approve is written for them. A plan, a report or a piece of research comes as one page they can take in over five minutes, with a board, a small table or a picture where one helps, and with no file name, function name or version number on it. The detail builders need lives in a file of its own, and the director is never handed that file to read.
 
-Every page a person reads is in the one look the director approved, the editor's. A plan, a report or a page of research starts from `reports/page.html`, which the Editor department keeps. A page in any other style reads as though it came from somewhere else, and the director has turned one down for that.
+Every page a person reads is in the one look the director approved, the editor's. A plan, a report or a page of research starts from `reports/page.html`, which the Editor department keeps. A page in any other style reads as though it came from somewhere else, and the director has turned one down for that. Before a page reaches the director, the `reader` goes over it cold, for machine writing and for any claim that says more than the page supports.
 
 The repo is on GitHub as `VasquezAlex/Orrery`, private. A job's branch is pushed and its pull request opened as part of the job. The chief engineer merges a job's pull request into `main` once its gate is green and they have read the work. CI runs the tests for the parts a change touches, or every test when it can't tell, and a job runs only its own on the laptop, which several makers share. A merge that skipped tests is followed by a run of them all, and a failure there opens an issue. That covers a change that only adds tests and one that only makes something safer, and the director is told the same day what merged and what it left open. Anything that touches the design or a budget, changes what the director pays, or loosens security goes to the director before it merges. Nobody else merges, and nothing is made public without the director saying so.
 
