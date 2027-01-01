@@ -11,7 +11,8 @@ CONTRIBUTING.md has the rest. -->
 
 <!-- The box is what somebody reads who reads nothing else. Part is the word the title starts with. Checked is one
 line saying which you have: it compiles, its tests pass, or you saw it running, and what you didn't run. Size is the
-count of files and lines, as GitHub gives them. Keep the box on a small change too. -->
+count of files and lines, as GitHub gives them. Keep the box on a small change too. When the job is finished and
+still a draft, Checked begins with the words Finished, waiting to be joined, and then says the rest. -->
 
 Part of #
 

@@ -39,7 +39,7 @@ tools/dev.ps1 test world
 
 Run it once more before you commit, along with the tests of anything else your change reaches. If you changed how the world stores a parent, the commands that move objects are worth a run too.
 
-The whole suite is CI's to run. When your head marks the pull request ready, it builds from nothing and runs the tests for the parts your change touches, or every test when it can't tell, and a merge that skipped any gets them all afterwards. Several makers share this laptop, and a full run here takes the processor from all of them to prove what CI is about to prove anyway. Say in your report which tests you ran by name.
+The whole suite is CI's to run. When your job is joined with other finished ones, CI builds from nothing and runs the tests for the parts your change touches, or every test when it can't tell, and a merge that skipped any gets them all afterwards. Several makers share this laptop, and a full run here takes the processor from all of them to prove what CI is about to prove anyway. Say in your report which tests you ran by name.
 
 A build uses the whole machine, so gather your changes and build once where you can.
 
