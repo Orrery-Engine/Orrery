@@ -45,6 +45,10 @@ The second design took that reading at its word. It had a dark sidebar, a dense 
 
 Two checks came out of it. Set the design beside the editor prototype and ask whether it has as much to see and to touch. Then cover the name and ask whose product it could be. Both designs were also polished for hours before the director saw them, so show one rough screen early.
 
+Nine or so more followed by the next morning. Home as a turning 3D disc got a "Yes, keep going" at midday and went that evening, as "an 3D home page that seems like AI slop". A flat one didn't "look like Apple design". The one after it was built on pictures of the work: "I don't want the picture, and I feel there is no reason to add them". A Home of tiles with a big number in each was built and used, and it was "really dull". We were drawing a timeline to replace it when they called the idea a "generic ass timeline that you keep going back to for some reason".
+
+Then we laid out the whole app, with a sidebar and a coloured icon for every department. The chief engineer thought it was our best. The director wrote: "They feel like slop of your design". It had none of the signs we knew to look for. We think each round took out what was wrong with the last and put the next usual thing in its place, and that everybody who judged one had helped to make it or had watched it being made. The Frontend department was opened for that, and a judge who had no hand in the design now looks before the director does. There's a picture of each design beside the director's words in `ruled`, in the folder of the `calling-out-slop` page.
+
 The icons were Lucide's until the director dropped the set and chose Phosphor.
 
 ## Code

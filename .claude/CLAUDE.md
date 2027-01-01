@@ -8,7 +8,7 @@ The director decides what Orrery is. The main session is the chief engineer, who
 
 The chief engineer starts a new session each morning and reads `.superpowers/status.md` first. It says where things stand, and it's kept current through the day.
 
-The heads and the builder are the agents in `.claude/agents`: `foundation-head`, `hub-head`, `runtime-head`, `quality-head`, `graphics-head`, `editor-head` and `builder`. Editor has a team in place of the general builder: `editor-frontend-builder`, `editor-backend-builder`, `editor-tester`, `editor-ui-reviewer` and `editor-ux-reviewer`. The pages they work from are the skills in `.claude/skills`.
+The heads and the builder are the agents in `.claude/agents`: `foundation-head`, `hub-head`, `runtime-head`, `quality-head`, `graphics-head`, `editor-head`, `frontend-head` and `builder`. Editor has a team in place of the general builder: `editor-frontend-builder`, `editor-backend-builder`, `editor-tester`, `editor-ui-reviewer` and `editor-ux-reviewer`. Frontend, which looks after the studio's dashboard, has `frontend-builder` and `frontend-judge`. The pages they work from are the skills in `.claude/skills`.
 
 ## Before you write anything
 

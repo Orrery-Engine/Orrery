@@ -19,18 +19,21 @@ The director decides what Orrery is. The chief engineer is the main session, the
 | Quality | `quality-head` | `@Quality` | pass-mark tests, benchmarks, budgets, the read of a whole stage |
 | Graphics | `graphics-head` | `@Graphics` | the renderer, the shaders, the tests that need a graphics card |
 | Editor | `editor-head` | `@Editor` | the editor program, its panels, the look of the application |
+| Frontend | `frontend-head` | `@Frontend` | everything a person sees on the studio's dashboard |
 
-A head's builders are `builder` agents, and they exist for one job.
+A head's builders are `builder` agents, and they exist for one job. Frontend's is `frontend-builder`, who is written to as `@Builder` and signs as Builder like the rest.
 
 Editor has a team of its own in place of the general builder. They answer to the head of Editor and are there for one piece of work, as a builder is.
 
 | Agent | Handle | Signs as | What they do |
 | --- | --- | --- | --- |
-| `editor-frontend-builder` | `@Frontend` | Frontend Builder | builds what a person sees |
+| `editor-frontend-builder` | `@EditorFrontend` | Editor's Frontend Builder | builds what a person sees |
 | `editor-backend-builder` | `@Backend` | Backend Builder | builds the editor's rules |
 | `editor-tester` | `@Tester` | Tester | uses a finished piece the way a person would |
 | `editor-ui-reviewer` | `@UI` | UI Reviewer | judges how it looks |
 | `editor-ux-reviewer` | `@UX` | UX Reviewer | judges how it behaves and feels to use |
+
+Frontend's judge, `frontend-judge`, is `@Judge` and signs as Judge. The chief engineer writes to them and gets their answer. The message says where the pictures are and nothing about who made them or why.
 
 Sometimes the chief engineer brings somebody in for one piece of work who belongs to no department. There are three such agents: `reader`, who reads a piece of work cold, `drafter`, who drafts a document such as a stage's plan, and `researcher`, who finds something out from outside the repo. Each has a file in `.claude/agents` that names its model, as the heads and the builder do, and nobody is started as a plain agent on whatever model the chief engineer happens to be running. They're staff for as long as the work lasts, and they're written to as anybody else is: a greeting by what they're doing, such as "Hey @Reader,", a short message, and the detail in a notes file. A list of questions for a reader is detail, so it goes in the notes. The director reads these messages too, and a brief written as though to a tool is the first thing they see of the work.
 

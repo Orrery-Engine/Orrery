@@ -5,7 +5,7 @@ description: The Editor department, which looks after the editor program, its pa
 
 # Editor
 
-The editor is where a person meets Orrery. Agents work through commands, and a person works here: looking at a scene, moving things, changing values, and watching what the makers are doing to the game. This department looks after the editor program, its panels and the look of the whole application.
+The editor is where a person meets Orrery. Agents work through commands, and a person works here: looking at a scene, moving things, changing values, and watching what the makers are doing to the game. This department looks after the editor program, its panels and the look of the whole application. The studio's dashboard is Frontend's.
 
 Until the engine can draw, the department's work is design. It makes prototypes of the editor as web pages, in `prototypes/editor`, so the look can be settled before any of it is built.
 
