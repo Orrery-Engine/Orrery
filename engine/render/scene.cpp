@@ -41,6 +41,7 @@ static Model standIn() {
     warning.colour[1] = 0;
     model.surfaces = {warning};
     model.parts = {{0, uint32_t(model.indices.size()), 0}};
+    model.box = {{-0.5, -0.5, -0.5}, {0.5, 0.5, 0.5}};
 
     return model;
 }
@@ -73,6 +74,7 @@ static void upload(nvrhi::IDevice& device,
     shape.traced = nullptr;
     shape.parts = model.parts;
     shape.surfaces = model.surfaces;
+    shape.box = model.box;
 
     // The card refuses a buffer with no size.
     if (model.vertices.empty() || model.indices.empty() || model.parts.empty()) {
@@ -108,12 +110,17 @@ Id Scene::read(const World& world, Id object) {
         before = held->second.model;
         objects.erase(held);
     }
+    bare.erase(object);
 
     const Mesh* mesh = world.has(object) ? world.read<Mesh>(object) : nullptr;
     Id after = mesh ? mesh->model : Id{};
     if (after) {
-        objects.emplace(object, Placed{after, pose(world, object)});
+        objects.emplace(object, Placed{after, pose(world, object), world.parent(object)});
         shapes.try_emplace(after);
+    } else if (world.has(object)) {
+        if (Id parent = world.parent(object)) {
+            bare.emplace(object, parent);
+        }
     }
 
     return before == after ? Id{} : before;
@@ -169,6 +176,7 @@ void Scene::refresh(nvrhi::IDevice& device, nvrhi::ICommandList& commands, const
     }
 
     objects.clear();
+    bare.clear();
     suns.clear();
     for (Id object : world.all()) {
         read(world, object);

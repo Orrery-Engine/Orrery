@@ -39,15 +39,27 @@ Lens lens(const View& view, int width, int height) {
 }
 
 
-// Where an object is for the card. It's worked out from the camera in doubles and made floats last,
-// so that an object far from the origin draws as cleanly as one beside it.
+void rows(const Mat4& pose, const Lens& camera, float view[3][4]) {
+    Vec3 from = Vec3{pose.cell[12], pose.cell[13], pose.cell[14]} - camera.position;
+
+    for (int row = 0; row < 3; row++) {
+        Vec3 axis = camera.axes[row];
+        for (int column = 0; column < 3; column++) {
+            const double* cell = pose.cell + column * 4;
+            view[row][column] = float(dot(axis, Vec3{cell[0], cell[1], cell[2]}));
+        }
+        view[row][3] = float(dot(axis, from));
+    }
+}
+
+
+// Where an object is, and how its normals turn, as surface.slang reads it.
 static Instance place(const Mat4& pose, const Lens& camera) {
     const double* cell = pose.cell;
     Vec3 columns[3]{// Where the object's own X, Y and Z go.
                     {cell[0], cell[1], cell[2]},
                     {cell[4], cell[5], cell[6]},
                     {cell[8], cell[9], cell[10]}};
-    Vec3 from = Vec3{cell[12], cell[13], cell[14]} - camera.position;
 
     // A normal goes through the cofactors of the object's matrix, which keeps it square to its
     // face under skew and uneven scale. A mirrored object turns their sign.
@@ -59,13 +71,7 @@ static Instance place(const Mat4& pose, const Lens& camera) {
     };
 
     Instance instance{};
-    for (int row = 0; row < 3; row++) {
-        Vec3 axis = camera.axes[row];
-        for (int column = 0; column < 3; column++) {
-            instance.view[row][column] = float(dot(axis, columns[column]));
-        }
-        instance.view[row][3] = float(dot(axis, from));
-    }
+    rows(pose, camera, instance.view);
 
     for (int column = 0; column < 3; column++) {
         instance.normal[0][column] = float(cofactors[column].x);

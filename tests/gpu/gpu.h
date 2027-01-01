@@ -230,6 +230,20 @@ inline auto opened(Level& level, Cache& cache = shared()) {
 }
 
 
+// Writes a picture as a PNG at this path from the repository's root, for a person to look at.
+inline void save(const orrery::Picture& picture, const std::filesystem::path& where) {
+    auto file = orrery::platform::encode(picture);
+    REQUIRE(file.ok());
+
+    auto path = repository() / where;
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream out(path, std::ios::binary);
+    auto bytes = reinterpret_cast<const char*>(file.value().data());
+    out.write(bytes, std::streamsize(file.value().size()));
+    CHECK(out.good());
+}
+
+
 // The red, green and blue of one pixel.
 inline std::vector<int> colour(const orrery::Picture& picture, int x, int y) {
     auto at = size_t(y * picture.width + x) * 4;

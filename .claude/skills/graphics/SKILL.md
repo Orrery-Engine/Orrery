@@ -86,3 +86,5 @@ NVRHI leaves depth clipping off unless a pipeline asks for it. A level camera ex
 A shadow ray that starts on its own surface doesn't always show. With job 22's 1 mm bias taken out, a flat floor under a sun 45 degrees up still passed, speck count and all. Only a sun 10 degrees up caught it, so a test of shadow rays has a low sun in it.
 
 Time a small cost against a noisy laptop inside one program, taking turns. Two builds of job 22 gave `refresh` anything from 11 to 27 ms, and once the branch came out faster than `main`. The same program doing it both ways, 400 times each in turn, gave a steady 3.5 to 4 ms.
+
+NVRHI ignores a draw's scissor rectangle unless the pipeline has scissoring on, as it does with depth clipping. Job 27 held the outline's pass to a small part of the picture, every test passed, and the pass still ran over all of it. Only timing it again showed that. `Pipelines::make` now turns both on.

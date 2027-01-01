@@ -8,6 +8,7 @@
 #include "core/picture.h"
 #include "render/device.h"
 #include "window/window.h"
+#include "world/overlay.h"
 #include "world/view.h"
 #include "world/world.h"
 
@@ -90,8 +91,10 @@ public:
     // is under 16 or over 8,192.
     std::unique_ptr<Eye> eye(int width, int height);
 
-    // Draws what was last refreshed into the eye, with one layer of it as the picture.
-    Result<Ok> draw(Eye& eye, const View& view, Layer layer = Layer::lit);
+    // Draws what was last refreshed into the eye, with one layer of it as the picture and the
+    // overlay on top, its outlines under its strokes.
+    Result<Ok> draw(Eye& eye, const View& view, const Overlay& overlay = {}, // drawn on top
+                    Layer layer = Layer::lit);
 
     // The eye's picture, read back from the card.
     Result<Picture> read(Eye& eye);

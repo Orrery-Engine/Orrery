@@ -45,7 +45,7 @@ struct Drawing {
 
     // Draws what the renderer holds as it is, with nothing read from the world first.
     Picture drawn(Layer layer = Layer::colour, const View& view = {}) {
-        REQUIRE(renderer->draw(*eye, view, layer).ok());
+        REQUIRE(renderer->draw(*eye, view, {}, layer).ok());
 
         auto read = renderer->read(*eye);
         REQUIRE(read.ok());
@@ -390,7 +390,7 @@ TEST_CASE_FIXTURE(Drawing, "two eyes of different "
     REQUIRE(other != nullptr);
     picture();
 
-    REQUIRE(renderer->draw(*other, {}, Layer::colour).ok());
+    REQUIRE(renderer->draw(*other, {}, {}, Layer::colour).ok());
     auto second = renderer->read(*other);
     auto first = renderer->read(*eye);
 

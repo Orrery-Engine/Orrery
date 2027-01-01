@@ -67,7 +67,34 @@ static std::vector<Listed> listed() {
         nvrhi::BindingLayoutItem::StructuredBuffer_SRV(5),
     };
 
-    return {surface, layer, light};
+    Listed stroke{"stroke", "overlay.slang", "vertex", "pixel"};
+    stroke.colours = {pictureFormat};
+    stroke.blended = true;
+    stroke.bindings = {
+        nvrhi::BindingLayoutItem::PushConstants(0, sizeof(OverlayPush)),
+        nvrhi::BindingLayoutItem::StructuredBuffer_SRV(0),
+        nvrhi::BindingLayoutItem::Texture_SRV(1),
+    };
+
+    Listed mark{"mark", "mark.slang", "vertex", "pixel"};
+    mark.colours = {objectFormat};
+    mark.depth = depthFormat;
+    mark.samples = outlineSamples;
+    mark.attributes = {surface.attributes[0]};
+    mark.bindings = {
+        nvrhi::BindingLayoutItem::PushConstants(0, sizeof(MarkPush)),
+        nvrhi::BindingLayoutItem::StructuredBuffer_SRV(0),
+    };
+
+    Listed outline{"outline", "outline.slang", "vertex", "pixel"};
+    outline.colours = {pictureFormat};
+    outline.blended = true;
+    outline.bindings = {
+        nvrhi::BindingLayoutItem::StructuredBuffer_SRV(0),
+        nvrhi::BindingLayoutItem::Texture_SRV(1),
+    };
+
+    return {surface, layer, light, stroke, mark, outline};
 }
 
 
@@ -239,9 +266,10 @@ static void plain(nvrhi::ICommandList& commands, // open, and left open
 }
 
 
-// Draws the surfaces, then lights them or puts the layer asked for in the picture. It uses only
-// what open made, so that nothing is compiled while a frame is drawn.
-Result<Ok> Renderer::draw(Eye& eye, const View& view, Layer layer) {
+// Draws the surfaces, then lights them or puts the layer asked for in the picture, then draws the
+// overlay over that. It uses only what open made, so that nothing is compiled while a frame is
+// drawn.
+Result<Ok> Renderer::draw(Eye& eye, const View& view, const Overlay& overlay, Layer layer) {
     nvrhi::IDevice& device = *inside->device.nvrhi;
     nvrhi::ICommandList& commands = *inside->commands;
     Buffers& buffers = *eye.buffers;
@@ -274,6 +302,28 @@ Result<Ok> Renderer::draw(Eye& eye, const View& view, Layer layer) {
         }
     } else {
         plain(commands, inside->pipelines.find("layer"), buffers, layer);
+    }
+
+    // Before the strokes, so that a gizmo stays on top of an outline.
+    if (!overlay.outlines.empty()) {
+        const auto& mark = inside->pipelines.find("mark");
+        const auto& line = inside->pipelines.find("outline");
+        auto ringed = outlines(device, commands, inside->scene, mark, line, buffers,
+                               view, // of the same frame as the picture
+                               overlay.outlines);
+        if (!ringed.ok()) {
+            run(device, commands);
+            return direct3d::removed(device).value_or(ringed.error());
+        }
+    }
+
+    if (!overlay.strokes.empty()) {
+        const auto& line = inside->pipelines.find("stroke");
+        auto drawn = strokes(device, commands, inside->scene, line, buffers, view, overlay.strokes);
+        if (!drawn.ok()) {
+            run(device, commands);
+            return direct3d::removed(device).value_or(drawn.error());
+        }
     }
 
     run(device, commands);
@@ -371,7 +421,7 @@ Result<Picture> Renderer::capture(const View& view, int width, int height, Layer
         return direct3d::removed(*inside->device.nvrhi).value_or(unmade());
     }
 
-    auto drawn = draw(*fresh, view, layer);
+    auto drawn = draw(*fresh, view, {}, layer);
     if (!drawn.ok()) {
         return drawn.error();
     }
