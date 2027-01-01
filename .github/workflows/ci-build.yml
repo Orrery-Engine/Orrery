@@ -19,7 +19,7 @@ jobs:
         # Named by version, so that the compiler changes when somebody changes this line.
         runs-on: windows-2025-vs2026
         # Full runs took 19 to 29 minutes on 26 December 2026, and one with nothing wrong was cancelled
-        # at 30. This comes back down once the libraries are no longer compiled in every run.
+        # at 30. Those compiled the libraries. This stays until a few runs that didn't have been timed.
         timeout-minutes: 45
         outputs:
             covered: ${{ steps.test.outputs.covered }}
@@ -31,18 +31,22 @@ jobs:
                   # HEAD^1 is what the pull request's changed files are listed against.
                   fetch-depth: 2
 
-            # The libraries' sources, and nothing compiled: a build folder kept between runs could pass on old code. The
-            # subbuild folders are how FetchContent knows a source is already there, and without them it clones again.
-            # The key is made from cmake/deps.cmake, where every library is declared, and there's no fallback key, so a
-            # change to that file starts from nothing. FetchContent still checks each source against its pin after the
-            # cache comes back, so a pin the key missed costs a fetch and never builds old code. libraries.yml saves the
-            # same cache on main.
+            # The compiler, the Windows SDK and CMake come with the image and can change under the same
+            # name. A change compiles the libraries again, and under an unchanged key they would never
+            # be saved.
+            - id: toolset
+              shell: pwsh
+              run: '"version=$(./.github/scripts/toolset.ps1)" >> $env:GITHUB_OUTPUT'
+
+            # The libraries, as sources and compiled, and nothing of ours: a kept build of our own code
+            # could pass on old code. Each compiled folder is named after everything that goes into it, so
+            # one that doesn't fit is never linked, and the run compiles its own. There's no fallback key,
+            # so a change to what the key is made from starts from nothing. libraries.yml saves the same
+            # cache on main.
             - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
-                  path: |
-                      build/dev/_deps/*-src
-                      build/dev/_deps/*-subbuild
-                  key: deps-windows-2025-vs2026-${{ hashFiles('cmake/deps.cmake') }}
+                  path: build/shared
+                  key: deps-windows-2025-vs2026-${{ steps.toolset.outputs.version }}-${{ hashFiles('cmake/deps.cmake', 'cmake/libraries.cmake', 'cmake/libraries/CMakeLists.txt', 'CMakePresets.json') }}
 
             # The runner has no graphics card. The first setting lets the tests that draw use Windows'
             # software renderer, without which they're skipped, and the second turns on the debug layer.

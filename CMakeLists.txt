@@ -8,7 +8,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # the libraries so that theirs aren't read either.
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
-include(cmake/deps.cmake)
+include(cmake/libraries.cmake)
 
 # Comes after the libraries so that only our own targets get these.
 add_compile_options(/W4 /WX /permissive- /utf-8)

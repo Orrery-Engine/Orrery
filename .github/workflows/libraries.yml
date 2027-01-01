@@ -1,14 +1,19 @@
 name: libraries
 
-# Saves the libraries' sources on main. A pull request can read a cache that main saved or that it saved itself, and
-# never another pull request's, so without this each one fetches every library on its first run.
+# Saves the libraries, fetched and compiled, on main. A pull request can read a cache that main saved
+# or that it saved itself, and never another pull request's, so without this each one fetches and
+# compiles every library on its first run.
 on:
     push:
         branches: [main]
         # What the key below is made from, and this file.
         paths:
             - cmake/deps.cmake
+            - cmake/libraries.cmake
+            - cmake/libraries/CMakeLists.txt
+            - CMakePresets.json
             - .github/workflows/libraries.yml
+            - .github/scripts/toolset.ps1
 
 # A later merge has the newer pins, so the run before it is saving something nobody will ask for.
 concurrency:
@@ -27,19 +32,24 @@ jobs:
               with:
                   persist-credentials: false
 
+            # The compiler, the Windows SDK and CMake come with the image and can change under the same
+            # name. A change compiles the libraries again, and under an unchanged key they would never
+            # be saved.
+            - id: toolset
+              shell: pwsh
+              run: '"version=$(./.github/scripts/toolset.ps1)" >> $env:GITHUB_OUTPUT'
+
             # The same machine and the same cache as in ci-build.yml, which says why the key is as it is. A build only
             # finds what's saved here when both match, and tests/rules.ps1 fails when they don't.
             - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-              id: sources
+              id: libraries
               with:
-                  path: |
-                      build/dev/_deps/*-src
-                      build/dev/_deps/*-subbuild
-                  key: deps-windows-2025-vs2026-${{ hashFiles('cmake/deps.cmake') }}
+                  path: build/shared
+                  key: deps-windows-2025-vs2026-${{ steps.toolset.outputs.version }}-${{ hashFiles('cmake/deps.cmake', 'cmake/libraries.cmake', 'cmake/libraries/CMakeLists.txt', 'CMakePresets.json') }}
 
-            # Configuring is what fetches them. The cache is saved after the last step.
-            - name: fetch the libraries
-              if: steps.sources.outputs.cache-hit != 'true'
+            # Configuring is what fetches and compiles them. The cache is saved after the last step.
+            - name: fetch and compile the libraries
+              if: steps.libraries.outputs.cache-hit != 'true'
               shell: pwsh
               run: |
                   $env:Path = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer;$env:Path"

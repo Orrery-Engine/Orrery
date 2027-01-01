@@ -30,9 +30,9 @@ When that full run doesn't pass, `main.yml` opens an issue called "main is red",
 
 ## What's kept between runs
 
-Only the libraries' sources are kept. Everything is compiled from nothing on every run, because a kept build folder could pass on old code.
+Only the outside libraries are kept, as sources and compiled. Our own code is compiled from nothing on every run, because a kept build of it could pass on old code. The compiled libraries sit in a folder named after everything that goes into them, so a change to any of it compiles them again.
 
-A pull request can read what it saved itself and what `main` saved. `libraries.yml` does the saving on `main`, when a merge changes a CMake file. A pull request that changes one itself fetches everything once and then finds its own. GitHub drops a cache nobody has read for seven days, and the oldest ones once they pass 10 GB together. If builds start fetching again with no CMake file changed, run the latest `libraries` run again by hand.
+A pull request can read what it saved itself and what `main` saved. `libraries.yml` does the saving on `main`, when a merge changes one of the files the cache's key is made from. A pull request that changes one itself fetches and compiles everything once and then finds its own. GitHub drops a cache nobody has read for seven days, and the oldest ones once they pass 10 GB together. If builds start fetching or compiling libraries with none of those files changed, run the latest `libraries` run again by hand.
 
 ## Adding a suite
 
@@ -65,6 +65,8 @@ A new folder in the engine needs a line in `$allowed` in `.github/scripts/rules.
 The job summary counts the cases of every test ctest runs whose name ends in `Tests`, and of `gpu`. A new test program named that way needs no line in `summary.ps1`, and none in `reach.ps1`.
 
 A change in a new folder at the top of the repo gets built, unless it's only Markdown. That stays so until somebody lists the folder in `.github/scripts/builds.ps1` among the things that can't change the build. A CMake file outside `prototypes` can't name anything on that list, and `tests/rules.ps1` fails if one does. It follows paths from the top of the repo or the file's own folder, and not one held in another variable.
+
+A library's settings live in `cmake/deps.cmake`. One given with `-D` doesn't reach the libraries, and CMake warns that the variable wasn't used. `TRACY_ENABLE` is the one that does reach them. A library's source edited by hand in `build/shared` isn't compiled again either, until you delete the `compiled-` folder beside it.
 
 A new version of an action arrives as a pull request from Dependabot, once a month and at least a week after the release. It doesn't have to name an issue. If it changes `ci-build.yml`, it costs a Windows build.
 

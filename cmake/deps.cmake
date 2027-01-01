@@ -1,40 +1,11 @@
-# The libraries the engine builds on. Each is pinned to the commit of a release tag, or to the
-# SHA256 of a release's download. NVRHI tags no releases, so it has a commit alone.
+# The libraries the engine builds on, read by cmake/libraries/CMakeLists.txt. Each is pinned to the
+# commit of a release tag, or to the SHA256 of a release's download. NVRHI tags no releases, so it
+# has a commit alone.
 include(FetchContent)
 
-# Seconds one worktree waits while another fetches, long enough for all of them on a busy laptop.
-set(lockWait 3600)
-
-# The sources are fetched once for the whole clone, into the main worktree's build/shared, and each
-# worktree compiles its own copy under its own build/dev/_deps. CI caches the sources in
-# build/dev/_deps, and a copy without Git has nobody to share with, so both keep theirs there.
+# Where the sources are and who may write them is settled by libraries.cmake, which hands both to
+# the small project that reads this.
 set(compiled ${CMAKE_BINARY_DIR}/_deps)
-if(NOT DEFINED ENV{CI} AND EXISTS ${CMAKE_SOURCE_DIR}/.git)
-    find_package(Git REQUIRED)
-    execute_process(
-        COMMAND ${GIT_EXECUTABLE} rev-parse --path-format=absolute --git-common-dir
-        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-        OUTPUT_VARIABLE gitDir
-        OUTPUT_STRIP_TRAILING_WHITESPACE
-        COMMAND_ERROR_IS_FATAL ANY)
-    cmake_path(GET gitDir PARENT_PATH clone)
-
-    # Named after the repositories, commits, addresses and hashes declared below, so a branch with
-    # other pins can't change the sources under a build. Nothing else in this file counts, comments
-    # included, as a new name costs a quarter of an hour of fetching.
-    file(READ ${CMAKE_CURRENT_LIST_FILE} pins)
-    string(REGEX REPLACE "#[^\n]*" "" pins "${pins}")
-    string(REGEX MATCHALL "(GIT_REPOSITORY|GIT_TAG|URL|URL_HASH) +[^ \r\n]+" pins "${pins}")
-    string(SHA256 pins "${pins}")
-    string(SUBSTRING ${pins} 0 12 pins)
-
-    # Not a cache variable, so it wins over the one an older build folder has saved.
-    set(FETCHCONTENT_BASE_DIR ${clone}/build/shared/${pins})
-
-    # Says every source is in this folder. It's only believed here, where the folder's name changes
-    # with the pins. build/dev/_deps keeps its name, so one there would leave old sources in place.
-    set(ready ${FETCHCONTENT_BASE_DIR}/ready)
-endif()
 
 # Cache variables, because flecs asks for CMake 3.10, where option() throws a plain variable away.
 set(FLECS_SHARED OFF CACHE BOOL "")
@@ -144,51 +115,10 @@ FetchContent_Declare(dxc
     URL_HASH SHA256=c3a3a2ae487b80907671eb2b141749a875fe316f50de228d1bf20eb96374f113 # v1.10.2611
     BINARY_DIR ${compiled}/dxc-build)
 
-message(STATUS "Libraries come from ${FETCHCONTENT_BASE_DIR}.")
-
-# Two worktrees can configure at the same moment, and only one may write the shared sources.
-if(DEFINED ready AND NOT EXISTS ${ready})
-    message(STATUS "They may not all be there yet. "
-        "If another worktree is fetching them, this waits for it.")
-    file(LOCK ${FETCHCONTENT_BASE_DIR}/lock TIMEOUT ${lockWait} RESULT_VARIABLE locked)
-    if(NOT locked STREQUAL "0")
-        message(FATAL_ERROR
-            "Gave up after ${lockWait} seconds waiting for another configure to fetch libraries "
-            "into ${FETCHCONTENT_BASE_DIR}. Run this again when it has finished. "
-            "CMake said: ${locked}")
-    endif()
-endif()
-
-# Looked for after the wait too, since whoever held the lock has probably just fetched everything.
-if(DEFINED ready AND EXISTS ${ready})
-    # CMake then takes the sources as they lie and writes nothing to the shared folder, so there is
-    # nothing to take turns over. A plain variable, so no build folder saves it past a new pin.
-    set(FETCHCONTENT_FULLY_DISCONNECTED ON)
-    file(LOCK ${FETCHCONTENT_BASE_DIR}/lock RELEASE)
-endif()
-
 # The order matters. NVRHI looks for the DirectX-Headers targets, and fastgltf for simdjson's and
 # simdutf's, at the moment each is configured.
 FetchContent_MakeAvailable(flecs yyjson httplib enkits doctest tracy
     directxheaders nvrhi sdl simdjson simdutf fastgltf imgui slang dxc)
-
-if(DEFINED ready AND NOT FETCHCONTENT_FULLY_DISCONNECTED)
-    file(TOUCH ${ready})
-    file(LOCK ${FETCHCONTENT_BASE_DIR}/lock RELEASE)
-endif()
-
-# The shader compilers have no build of their own, so they're described here. Slang's own
-# slangConfig.cmake isn't used: it saves where it found slangc in the cache, and a later pin would
-# go on running the old one.
-add_library(slang SHARED IMPORTED)
-set_target_properties(slang PROPERTIES
-    IMPORTED_LOCATION ${slang_SOURCE_DIR}/bin/slang.dll
-    IMPORTED_IMPLIB ${slang_SOURCE_DIR}/lib/slang.lib
-    INTERFACE_INCLUDE_DIRECTORIES ${slang_SOURCE_DIR}/include)
-
-# Only its headers. Slang loads dxcompiler.dll itself.
-add_library(dxc INTERFACE IMPORTED)
-set_target_properties(dxc PROPERTIES INTERFACE_INCLUDE_DIRECTORIES ${dxc_SOURCE_DIR}/inc)
 
 # Dear ImGui has no CMake file of its own either. Its backends are left out, as editor/ui draws with
 # NVRHI and hears a window's input from ours.
